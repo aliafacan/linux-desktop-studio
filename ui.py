@@ -31,6 +31,7 @@ from studio.core.history import ActionHistoryStore
 from studio.ui.navigation import FOOTER_ITEMS, NAV_GROUPS, PAGE_ORDER
 from studio.ui.pages.diagnostics_page import DiagnosticsPageController
 from studio.ui.pages.history_page import HistoryPageController
+from studio.ui.pages.profiles_page import ProfilesPageController
 from studio.ui.pages.services_page import ServicesPageController
 from studio.ui.pages.startup_page import StartupPageController
 from studio.ui.theme_bridge import build_studio_css
@@ -591,7 +592,7 @@ class IconSettingsWindow(Gtk.Window):
         self.startup_page = StartupPageController(self, self._page_builders["startup"], self.history_store)
         self.services_page = ServicesPageController(self, self._page_builders["services"], self.history_store)
         self.diagnostics_page = DiagnosticsPageController(self, self._page_builders["diagnostics"])
-        self._build_placeholder_page("profiles", "folder-saved-search-symbolic")
+        self.profiles_page = ProfilesPageController(self, self._page_builders["profiles"], self.history_store)
         self.history_page = HistoryPageController(self, self._page_builders["history"], self.history_store)
         self._build_help_page(self._page_builders["help"])
 
@@ -624,6 +625,8 @@ class IconSettingsWindow(Gtk.Window):
             self.services_page.reload_async()
         elif page_key == "diagnostics" and hasattr(self, "diagnostics_page"):
             self.diagnostics_page.reload_async()
+        elif page_key == "profiles" and hasattr(self, "profiles_page"):
+            self.profiles_page.reload()
         elif page_key == "history" and hasattr(self, "history_page"):
             self.history_page.reload()
         elif page_key == "overview":
@@ -1706,6 +1709,8 @@ class IconSettingsWindow(Gtk.Window):
             self.services_page.refresh_texts()
         if hasattr(self, "diagnostics_page"):
             self.diagnostics_page.refresh_texts()
+        if hasattr(self, "profiles_page"):
+            self.profiles_page.refresh_texts()
         if hasattr(self, "history_page"):
             self.history_page.refresh_texts()
         self.refresh_overview_metrics()
