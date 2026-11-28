@@ -4,3 +4,6 @@ dist/
 build/
 *.deb
 .build-tmp.*/
+.venv/
+.pytest_cache/
+artifacts/
