@@ -516,24 +516,29 @@ class IconSettingsWindow(Gtk.Window):
 
         self.sidebar_scroller = Gtk.ScrolledWindow()
         self.sidebar_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.sidebar_scroller.set_size_request(260, -1)
+        self.sidebar_scroller.set_propagate_natural_width(False)
+        self.sidebar_scroller.set_min_content_width(250)
+        self.sidebar_scroller.set_size_request(250, -1)
         root.pack_start(self.sidebar_scroller, False, False, 0)
 
         self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.sidebar.get_style_context().add_class("kit-sidebar")
+        self.sidebar.set_size_request(250, -1)
         self.sidebar_scroller.add(self.sidebar)
 
         self.sidebar_toggle = Gtk.Button()
         self.sidebar_toggle.get_style_context().add_class("kit-logo-button")
-        brand_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self._brand_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         brand_icon = Gtk.Image.new_from_icon_name(APP_ICON_NAME, Gtk.IconSize.DND)
         brand_icon.set_pixel_size(24)
-        brand_box.pack_start(brand_icon, False, False, 0)
+        self._brand_box.pack_start(brand_icon, False, False, 0)
         self.brand_label = Gtk.Label(label="Desktop Studio", xalign=0)
-        brand_box.pack_start(self.brand_label, True, True, 0)
-        self.sidebar_toggle.add(brand_box)
+        self.brand_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self._brand_box.pack_start(self.brand_label, True, True, 0)
+        self.sidebar_toggle.add(self._brand_box)
         self.sidebar_toggle.connect("clicked", self._on_sidebar_toggle)
         self.sidebar.pack_start(self.sidebar_toggle, False, False, 0)
+        self._nav_rows: list[Gtk.Box] = []
 
         for group_key, items in NAV_GROUPS:
             group_lbl = Gtk.Label(xalign=0)
@@ -572,6 +577,8 @@ class IconSettingsWindow(Gtk.Window):
         for page_key in PAGE_ORDER:
             scroller = Gtk.ScrolledWindow()
             scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+            scroller.set_propagate_natural_width(False)
+            scroller.set_min_content_width(360)
             page_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
             page_box.set_margin_top(12)
             page_box.set_margin_bottom(18)
@@ -607,6 +614,7 @@ class IconSettingsWindow(Gtk.Window):
         lbl.set_ellipsize(Pango.EllipsizeMode.END)
         row.pack_start(lbl, True, True, 0)
         btn.add(row)
+        self._nav_rows.append(row)
         return btn, lbl
 
     def _navigate_to(self, page_key: str) -> None:
@@ -647,16 +655,42 @@ class IconSettingsWindow(Gtk.Window):
         if compact == self._compact_sidebar:
             return
         self._compact_sidebar = compact
+        target_w = 60 if compact else 250
         if hasattr(self, "sidebar_scroller"):
-            self.sidebar_scroller.set_size_request(56 if compact else 260, -1)
-        self.brand_label.set_visible(not compact)
-        for lbl in self._nav_labels.values():
-            lbl.set_visible(not compact)
-        for grp in self._nav_group_labels.values():
-            grp.set_visible(not compact)
+            self.sidebar_scroller.set_propagate_natural_width(False)
+            self.sidebar_scroller.set_min_content_width(target_w)
+            self.sidebar_scroller.set_size_request(target_w, -1)
+        if hasattr(self, "sidebar"):
+            self.sidebar.set_size_request(target_w, -1)
+            ctx = self.sidebar.get_style_context()
+            if compact:
+                ctx.add_class("kit-sidebar-compact")
+            else:
+                ctx.remove_class("kit-sidebar-compact")
+        if hasattr(self, "_brand_box"):
+            self._brand_box.set_halign(Gtk.Align.CENTER if compact else Gtk.Align.FILL)
+        for row in getattr(self, "_nav_rows", []):
+            row.set_halign(Gtk.Align.CENTER if compact else Gtk.Align.FILL)
+        for widget in (
+            self.brand_label,
+            *self._nav_labels.values(),
+            *self._nav_group_labels.values(),
+        ):
+            widget.set_no_show_all(compact)
+            widget.set_visible(not compact)
+        GLib.idle_add(self._queue_sidebar_reflow)
+
+    def _queue_sidebar_reflow(self) -> bool:
+        if hasattr(self, "sidebar") and self.sidebar.get_visible():
+            self.sidebar.queue_resize()
+        if hasattr(self, "sidebar_scroller") and self.sidebar_scroller.get_visible():
+            self.sidebar_scroller.queue_resize()
+        self.queue_resize()
+        return False
 
     def _on_shell_size_allocate(self, _widget: Gtk.Widget, allocation: Gdk.Rectangle) -> None:
-        if allocation.width < 1000:
+        width = allocation.width if allocation is not None and allocation.width > 0 else self.get_size()[0]
+        if width < 1000:
             self._set_sidebar_compact(True)
         elif self._sidebar_collapsed_override is not None:
             self._set_sidebar_compact(self._sidebar_collapsed_override)

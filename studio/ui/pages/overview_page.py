@@ -58,21 +58,26 @@ class OverviewPageController:
         self.warning_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.container.pack_start(self.warning_box, False, False, 0)
 
-        # Top cards: System Info + SourceDock Integration
+        # 1. Metric cards as first visible content section
+        self.metrics_flow = responsive_flowbox(spacing=10, max_per_line=3)
+        self.metrics_flow.set_homogeneous(True)
+        self.container.pack_start(self.metrics_flow, False, False, 0)
+
+        # 2. Compact System Info + SourceDock Integration cards
         top_flow = responsive_flowbox(spacing=12, max_per_line=2)
         top_flow.set_homogeneous(True)
         self.container.pack_start(top_flow, False, False, 0)
 
-        self.sys_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.sys_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.sys_card.get_style_context().add_class("kit-card")
         self.sys_title = Gtk.Label(xalign=0)
         self.sys_title.get_style_context().add_class("kit-section-title")
         self.sys_card.pack_start(self.sys_title, False, False, 0)
-        self.sys_grid = Gtk.Grid(column_spacing=16, row_spacing=6)
+        self.sys_grid = Gtk.Grid(column_spacing=18, row_spacing=4)
         self.sys_card.pack_start(self.sys_grid, False, False, 0)
         top_flow.add(self.sys_card)
 
-        self.sd_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.sd_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.sd_card.get_style_context().add_class("kit-card")
         self.sd_title = Gtk.Label(xalign=0)
         self.sd_title.get_style_context().add_class("kit-section-title")
@@ -82,6 +87,7 @@ class OverviewPageController:
         self.sd_desc.get_style_context().add_class("dim-label")
         self.sd_card.pack_start(self.sd_desc, False, False, 0)
         self.sd_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.sd_actions.set_margin_top(2)
         self.sd_open_btn = Gtk.Button(label="SourceDock")
         self.sd_open_btn.connect("clicked", lambda _b: self._launch_sourcedock())
         self.sd_updates_btn = Gtk.Button(label=self._tr("Güncellemeler", "Updates"))
@@ -90,11 +96,6 @@ class OverviewPageController:
         self.sd_actions.pack_start(self.sd_updates_btn, False, False, 0)
         self.sd_card.pack_start(self.sd_actions, False, False, 0)
         top_flow.add(self.sd_card)
-
-        # Metric cards
-        self.metrics_flow = responsive_flowbox(spacing=12, max_per_line=3)
-        self.metrics_flow.set_homogeneous(True)
-        self.container.pack_start(self.metrics_flow, False, False, 0)
 
         # Bottom cards: Quick Actions + Recent Actions
         bottom_flow = responsive_flowbox(spacing=12, max_per_line=2)
@@ -161,18 +162,18 @@ class OverviewPageController:
         sess = os.environ.get("XDG_SESSION_TYPE", self._tr("Bilinmiyor", "Unknown")).upper()
         gnome_v = self._gnome_ver or self._tr("Bilinmiyor", "Unknown")
         rows = (
-            (self._tr("İşletim Sistemi", "OS"), distro_id.title()),
-            (self._tr("Masaüstü Ortamı", "Desktop"), de),
-            (self._tr("GNOME Sürümü", "GNOME"), gnome_v),
-            (self._tr("Oturum", "Session"), sess),
+            (self._tr("İşletim Sistemi", "OS"), distro_id.title(), 0, 0),
+            (self._tr("Masaüstü", "Desktop"), de, 0, 2),
+            (self._tr("GNOME Sürümü", "GNOME"), gnome_v, 1, 0),
+            (self._tr("Oturum", "Session"), sess, 1, 2),
         )
-        for idx, (k, v) in enumerate(rows):
-            kl = Gtk.Label(label=k, xalign=0)
+        for k, v, r, c in rows:
+            kl = Gtk.Label(label=f"{k}:", xalign=0)
             kl.get_style_context().add_class("dim-label")
             vl = Gtk.Label(label=v, xalign=0)
             vl.set_ellipsize(Pango.EllipsizeMode.END)
-            self.sys_grid.attach(kl, 0, idx, 1, 1)
-            self.sys_grid.attach(vl, 1, idx, 1, 1)
+            self.sys_grid.attach(kl, c, r, 1, 1)
+            self.sys_grid.attach(vl, c + 1, r, 1, 1)
         self.sys_grid.show_all()
 
         # SourceDock Card
@@ -207,23 +208,22 @@ class OverviewPageController:
         startup_val = str(sum(1 for e in startup_entries if e.enabled)) if startup_entries else "…"
         units = getattr(self.window.services_page, "user_units", [])
         if getattr(self.window.services_page, "_loading", False):
-            svc_val = "…"
+            svc_run_val = svc_fail_val = "…"
         elif units:
-            svc_val = f"{sum(1 for u in units if u.active_state == 'active')} / {sum(1 for u in units if u.active_state == 'failed')}"
+            svc_run_val = str(sum(1 for u in units if u.active_state == "active"))
+            svc_fail_val = str(sum(1 for u in units if u.active_state == "failed" or u.sub_state == "failed"))
         else:
-            svc_val = self._tr("Bilinmiyor", "Unknown")
+            svc_run_val = svc_fail_val = "—"
         layouts_val = str(len(self.window.layout_store.load_all()))
         profiles_val = str(len(self.window.profiles_page.profiles)) if hasattr(self.window, "profiles_page") else "0"
-        diag_list = getattr(self.window.diagnostics_page, "diagnostics", None)
-        diag_val = str(len(diag_list)) if diag_list is not None else "…"
 
         cards = (
             (self._tr("Kurulu Uygulamalar", "Installed Apps"), apps_val, "view-app-grid-symbolic", "applications"),
             (self._tr("Etkin Başlangıç", "Active Startup"), startup_val, "system-run-symbolic", "startup"),
-            (self._tr("Servisler (Aktif/Hata)", "Services (Run/Fail)"), svc_val, "preferences-system-symbolic", "services"),
+            (self._tr("Çalışan Servisler", "Running Services"), svc_run_val, "media-playback-start-symbolic", "services"),
+            (self._tr("Başarısız Servisler", "Failed Services"), svc_fail_val, "dialog-error-symbolic", "services"),
             (self._tr("Kayıtlı Düzenler", "Saved Layouts"), layouts_val, "view-paged-symbolic", "layouts"),
             (self._tr("Kayıtlı Profiller", "Saved Profiles"), profiles_val, "user-bookmarks-symbolic", "profiles"),
-            (self._tr("Tanılama Sorunları", "Diagnostic Issues"), diag_val, "dialog-information-symbolic", "diagnostics"),
         )
         for title, val, icon_n, target in cards:
             self.metrics_flow.add(

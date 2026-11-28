@@ -57,3 +57,29 @@ Bu aşamada yalnızca ilk üç ekran yeniden tasarlandı ve ana pencereye (`ui.p
 - **Testler**: `tests/test_faz6_2_three_pages.py` dahil `37/37` test geçti (`xvfb-run -a env PYTHONPATH=. /home/ali/Desktop/projeler/zorin/zorin-ui-kit/.venv/bin/pytest -v tests/`).
 - **Görsel Doğrulama**: Açık/koyu tema, `800×600`, `1024×768`, `1366×768`, `%100`/`%125` ölçek, seçili ayrıntı paneli, boş durum ve erişilemeyen systemd durumu için 21 ekran görüntüsü `artifacts/ui-review-v3/` ve `artifacts/desktop-studio-v3-ui-review-v3.zip` altında üretilip incelendi.
 - **Paketleme**: `bash build_deb.sh` ile `dist/zorin-icon-settings_3.0.0_all.deb` yeniden derlendi.
+
+---
+
+# Faz 6.2.1 – Kritik UI Hataları ve Görsel Kabul Raporu
+
+## 1. Çözülen Kritik Sorunlar
+
+- **Kompakt Kenar Çubuğu & Responsive Pencere (`ui.py`, `studio/ui/theme_bridge.py`)**:
+  - `Gtk.Notebook` alt sayfalarındaki `Gtk.ScrolledWindow` kapsayıcılarına `set_propagate_natural_width(False)` ve `set_min_content_width(360)` uygulanarak pencerenin `800×600` boyutuna gerçek anlamda küçülmesi sağlandı.
+  - `_set_sidebar_compact()` içinde `set_propagate_natural_width(False)`, `set_min_content_width(60|250)`, `set_size_request(60|250, -1)`, `set_no_show_all(compact)`, ikon hizalama (`Gtk.Align.CENTER`) ve `GLib.idle_add(_queue_sidebar_reflow)` eklendi; `800×600` çözünürlükte kenar çubuğu gerçek allocation genişliği `63px`, `1024×768` ve `1366×768` çözünürlükte `250px` ölçüldü.
+- **Koyu Tema Seçili Satır Kontrastı (`zorin-ui-kit/src/zorin_ui/gtk3/theme.py`, `studio/ui/theme_bridge.py`)**:
+  - UI Kit GTK3 temasına `.kit-list-card` ve `row:selected` (`:focus`, `:hover`, `:backdrop`, `background-image: none`, `@kit_selection`, `@kit_text`, rozet renk koruması) eklendi; koyu temada koyu arduvaz-mavi seçim yüzeyi (`#364650`) ve açık okunabilir metin doğrulandı.
+- **Metrik Değerleri ve Hata Rozetleri (`studio/ui/theme_bridge.py`)**:
+  - `.kit-window label.kit-metric-value` seçicisiyle `22pt` kalın metrik değerleri sağlandı; `.kit-window label.kit-badge-danger` eklendi.
+- **Sayfa Yerleşimleri**:
+  - **Genel Bakış**: 6 temel metrik kartı (`Kurulu Uygulamalar`, `Etkin Başlangıç`, `Çalışan Servisler`, `Başarısız Servisler`, `Kayıtlı Düzenler`, `Kayıtlı Profiller`) ilk görünür bölüm yapıldı; `Sistem Bilgileri` 2×2 kompakt ızgaraya indirildi.
+  - **Uygulama Envanteri & Arka Plan Servisleri**: Gerçek uygulama ikonları (`32px`), standart `page_header` ve `< 1000px` dar pencerelerde kesilmeyi önleyen modal detay diyalogu eklendi.
+- **Görsel Test Betiği & Ölçüm Raporu**:
+  - Tüm pencere (`gdk_win.get_width() × gdk_win.get_height()`) yakalandı; `realize`/`map`/layout beklenip siyah/boş görüntü kontrolü (`min_luma..max_luma`) yapıldı. `overview_light_scale125_1366x768.png` dahil 21 görüntünün tamamı geçti.
+
+## 2. Kabul Doğrulaması
+
+- **UI Kit Testleri**: `23 passed, 5 skipped` (`zorin-ui-kit`).
+- **Desktop Studio Testleri**: `37/37` geçti (`tests/test_faz6_2_three_pages.py` dahil).
+- **Ekran Görüntüleri & Ölçümler**: `artifacts/ui-review-v4/` (`report.json`, `report.csv`) ve `artifacts/desktop-studio-v3-ui-review-v4.zip` (21 yakalama).
+- **Debian Paketi**: `bash build_deb.sh` ile `dist/zorin-icon-settings_3.0.0_all.deb` yeniden derlendi.

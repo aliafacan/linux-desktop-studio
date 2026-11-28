@@ -80,11 +80,14 @@ def test_overview_page_never_shows_zero_before_load_and_navigates_on_click() -> 
         labels_by_card.append(texts)
 
     apps_texts = next(t for t in labels_by_card if "Kurulu Uygulamalar" in t)
-    svc_texts = next(t for t in labels_by_card if "Servisler (Aktif/Hata)" in t)
+    svc_run_texts = next(t for t in labels_by_card if "Çalışan Servisler" in t)
+    svc_fail_texts = next(t for t in labels_by_card if "Başarısız Servisler" in t)
     assert "…" in apps_texts
     assert "0" not in apps_texts
-    assert "Bilinmiyor" in svc_texts
-    assert "0" not in svc_texts
+    assert "—" in svc_run_texts
+    assert "0" not in svc_run_texts
+    assert "—" in svc_fail_texts
+    assert "0" not in svc_fail_texts
 
     # Clicking the first metric card navigates to "applications"
     cards[0].clicked()

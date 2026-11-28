@@ -7,7 +7,7 @@ import subprocess
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, Pango
+from gi.repository import GdkPixbuf, Gtk, Pango
 
 from zorin_ui.gtk3 import empty_state, inline_banner, page_header, resolve_symbolic_icon
 
@@ -67,7 +67,7 @@ class ApplicationsPageController:
         self.error_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.container.pack_start(self.error_box, False, False, 0)
 
-        toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Uygulama veya paket kimliği ara...", "Search app or package ID..."))
         self.search_entry.set_hexpand(True)
@@ -275,10 +275,7 @@ class ApplicationsPageController:
             hbox.set_margin_start(8)
             hbox.set_margin_end(8)
 
-            icon = Gtk.Image.new_from_icon_name(
-                resolve_symbolic_icon(app.icon or "application-x-executable"),
-                Gtk.IconSize.LARGE_TOOLBAR,
-            )
+            icon = self._build_app_icon(app.icon)
             hbox.pack_start(icon, False, False, 0)
 
             col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -308,6 +305,36 @@ class ApplicationsPageController:
         self.listbox.show_all()
         self.stack.set_visible_child_name("list")
 
+    def _build_app_icon(self, icon_name: str) -> Gtk.Image:
+        size = 32
+        if icon_name:
+            if Path(icon_name).is_file():
+                try:
+                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(icon_name, size, size, True)
+                    return Gtk.Image.new_from_pixbuf(pb)
+                except Exception:
+                    pass
+            theme = Gtk.IconTheme.get_default()
+            if theme is not None and theme.has_icon(icon_name):
+                img = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.DND)
+                img.set_pixel_size(size)
+                return img
+        img = Gtk.Image.new_from_icon_name(
+            resolve_symbolic_icon(icon_name or "application-x-executable"),
+            Gtk.IconSize.DND,
+        )
+        img.set_pixel_size(size)
+        return img
+
+    def _is_narrow_window(self) -> bool:
+        get_size = getattr(self.window, "get_size", None)
+        if callable(get_size):
+            try:
+                return int(get_size()[0]) < 1000
+            except Exception:
+                return False
+        return False
+
     def _on_row_selected(self, _lb: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         self.selected_app = getattr(row, "_app_item", None) if row is not None else None
         if self.selected_app is None:
@@ -315,18 +342,64 @@ class ApplicationsPageController:
             return
         app = self.selected_app
         sd_ok = bool(find_sourcedock_command())
-        self.detail_title.set_text(f"{app.name} ({app.source.upper()})")
-        self.detail_meta.set_text(
+        meta_text = (
             f"{self._tr('Paket', 'Package')}: {app.package_name or app.id}  •  "
             f"{self._tr('Sürüm', 'Version')}: {app.version or '—'}\n"
             f"{self._tr('Masaüstü Dosyası', 'Desktop File')}: {app.desktop_file or '—'}\n"
             f"{self._tr('Kurulum Yolu', 'Install Path')}: {app.install_path or '—'}"
         )
+        if self._is_narrow_window():
+            self.detail_card.hide()
+            self._show_detail_dialog(app, meta_text, sd_ok)
+            return
+
+        self.detail_title.set_text(f"{app.name} ({app.source.upper()})")
+        self.detail_meta.set_text(meta_text)
         self.launch_btn.set_sensitive(bool(app.executable))
         self.sd_details_btn.set_sensitive(sd_ok)
         self.sd_remove_btn.set_sensitive(sd_ok)
         self.detail_card.set_no_show_all(False)
         self.detail_card.show_all()
+
+    def _show_detail_dialog(self, app: UnifiedApplication, meta_text: str, sd_ok: bool) -> None:
+        dialog = Gtk.Dialog(
+            title=f"{app.name} ({app.source.upper()})",
+            transient_for=self.window if isinstance(self.window, Gtk.Window) else None,
+            flags=Gtk.DialogFlags.MODAL,
+        )
+        dialog.get_style_context().add_class("kit-window")
+        dialog.add_button(self._tr("Kapat", "Close"), Gtk.ResponseType.CLOSE)
+        dialog.set_default_size(460, 260)
+        area = dialog.get_content_area()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.set_margin_top(14)
+        box.set_margin_bottom(14)
+        box.set_margin_start(16)
+        box.set_margin_end(16)
+        lbl = Gtk.Label(label=meta_text, xalign=0)
+        lbl.set_line_wrap(True)
+        lbl.set_selectable(True)
+        box.pack_start(lbl, True, True, 0)
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        b_launch = Gtk.Button(label=self._tr("Başlat", "Launch"))
+        b_launch.set_sensitive(bool(app.executable))
+        b_launch.connect("clicked", self._on_launch_app)
+        b_det = Gtk.Button(label=self._tr("SourceDock'ta Ayrıntılar", "Details in SourceDock"))
+        b_det.get_style_context().add_class("suggested-action")
+        b_det.set_sensitive(sd_ok)
+        b_det.connect("clicked", self._on_sourcedock_details)
+        b_rem = Gtk.Button(label=self._tr("SourceDock ile Kaldır", "Uninstall via SourceDock"))
+        b_rem.get_style_context().add_class("destructive-action")
+        b_rem.set_sensitive(sd_ok)
+        b_rem.connect("clicked", self._on_sourcedock_uninstall)
+        actions.pack_start(b_launch, False, False, 0)
+        actions.pack_start(b_det, False, False, 0)
+        actions.pack_start(b_rem, False, False, 0)
+        box.pack_start(actions, False, False, 0)
+        area.pack_start(box, True, True, 0)
+        dialog.show_all()
+        dialog.run()
+        dialog.destroy()
 
     def _on_launch_app(self, _btn: Gtk.Button) -> None:
         if self.selected_app and self.selected_app.executable:

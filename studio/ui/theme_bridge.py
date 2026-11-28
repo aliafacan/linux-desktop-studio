@@ -113,6 +113,16 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   opacity: 1.0;
 }
 
+.kit-sidebar.kit-sidebar-compact {
+  padding: 10px 6px;
+}
+
+.kit-sidebar.kit-sidebar-compact button.kit-logo-button,
+.kit-sidebar.kit-sidebar-compact button.kit-nav-btn {
+  padding: 8px 6px;
+  min-width: 36px;
+}
+
 .kit-sidebar-group {
   color: @kit_muted;
   font-weight: 600;
@@ -203,15 +213,30 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
 
 .kit-window list.kit-list-card row:selected,
 .kit-window list.kit-list-card row:selected:focus,
+.kit-window list.kit-list-card row:selected:hover,
+.kit-window list.kit-list-card row:selected:backdrop,
 .kit-window listbox.kit-list-card row:selected,
-.kit-window listbox.kit-list-card row:selected:focus {
-  background-color: alpha(@kit_accent, 0.22);
+.kit-window listbox.kit-list-card row:selected:focus,
+.kit-window listbox.kit-list-card row:selected:hover,
+.kit-window listbox.kit-list-card row:selected:backdrop {
+  background-color: @kit_selection;
+  background-image: none;
   color: @kit_text;
 }
 
-.kit-window list.kit-list-card row:selected label,
-.kit-window listbox.kit-list-card row:selected label {
+.kit-window list.kit-list-card row:selected label:not(.kit-badge):not(.dim-label),
+.kit-window list.kit-list-card row:selected:backdrop label:not(.kit-badge):not(.dim-label),
+.kit-window listbox.kit-list-card row:selected label:not(.kit-badge):not(.dim-label),
+.kit-window listbox.kit-list-card row:selected:backdrop label:not(.kit-badge):not(.dim-label) {
   color: @kit_text;
+}
+
+.kit-window list.kit-list-card row:selected label.dim-label,
+.kit-window list.kit-list-card row:selected:backdrop label.dim-label,
+.kit-window listbox.kit-list-card row:selected label.dim-label,
+.kit-window listbox.kit-list-card row:selected:backdrop label.dim-label {
+  color: @kit_muted;
+  opacity: 1.0;
 }
 
 .kit-window textview,
@@ -361,13 +386,14 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   color: @kit_warning;
 }
 
-.kit-badge-error {
+.kit-window label.kit-badge-error,
+.kit-window label.kit-badge-danger {
   background-color: alpha(@kit_error, 0.16);
   color: @kit_error;
 }
 
-.kit-metric-value {
-  font-size: 24pt;
+.kit-window label.kit-metric-value {
+  font-size: 22pt;
   font-weight: 700;
   color: @kit_text;
 }

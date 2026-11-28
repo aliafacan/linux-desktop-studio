@@ -11,6 +11,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk, Pango
 
+from zorin_ui.gtk3 import page_header
+
 from studio.core.history import ActionHistoryStore
 from studio.startup.journal_reader import export_journal_text, query_user_journal
 from studio.startup.process_metrics import (
@@ -120,28 +122,17 @@ class ServicesPageController:
         self._build_ui()
 
     def _build_ui(self) -> None:
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.title_label = Gtk.Label(label="Arka Plan Servisleri")
-        self.title_label.set_xalign(0)
-        self.title_label.get_style_context().add_class("kit-page-title")
-
-        self.subtitle_label = Gtk.Label(
-            label="Kullanıcı ve sistem systemd arka plan servislerini güvenli şekilde izleyin ve yönetin."
-        )
-        self.subtitle_label.set_xalign(0)
-        self.subtitle_label.set_line_wrap(True)
-        self.subtitle_label.get_style_context().add_class("dim-label")
-        title_box.pack_start(self.title_label, False, False, 0)
-        title_box.pack_start(self.subtitle_label, False, False, 0)
-        header.pack_start(title_box, True, True, 0)
-
         self.refresh_btn = Gtk.Button(label="Yenile")
         self.refresh_btn.get_style_context().add_class("kit-secondary-action")
         self.refresh_btn.set_valign(Gtk.Align.CENTER)
         self.refresh_btn.connect("clicked", lambda *_: self.reload_async())
-        header.pack_end(self.refresh_btn, False, False, 0)
-        self.container.pack_start(header, False, False, 0)
+
+        self.header = page_header(
+            "Arka Plan Servisleri",
+            "Kullanıcı ve sistem systemd arka plan servislerini güvenli şekilde izleyin ve yönetin.",
+            actions=self.refresh_btn,
+        )
+        self.container.pack_start(self.header, False, False, 0)
 
         # Summary cards row (populated in _render_summary)
         self.summary_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -614,9 +605,90 @@ class ServicesPageController:
             self.listbox.select_row(selected_row)
         self.list_stack.set_visible_child_name("list")
 
+    def _is_narrow_window(self) -> bool:
+        get_size = getattr(self.window, "get_size", None)
+        if callable(get_size):
+            try:
+                return int(get_size()[0]) < 1000
+            except Exception:
+                return False
+        return False
+
     def _on_row_selected(self, _listbox: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         self.selected_unit = getattr(row, "unit_info", None) if row is not None else None
+        if self.selected_unit is not None and self._is_narrow_window():
+            self.detail_card.set_visible(False)
+            self._show_detail_dialog(self.selected_unit)
+            return
         self._render_detail_panel()
+
+    def _show_detail_dialog(self, unit: SystemdUnitInfo) -> None:
+        dialog = Gtk.Dialog(
+            title=unit.name,
+            transient_for=self.window if isinstance(self.window, Gtk.Window) else None,
+            flags=Gtk.DialogFlags.MODAL,
+        )
+        dialog.get_style_context().add_class("kit-window")
+        dialog.add_button("Kapat", Gtk.ResponseType.CLOSE)
+        dialog.set_default_size(480, 320)
+        area = dialog.get_content_area()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.set_margin_top(14)
+        box.set_margin_bottom(14)
+        box.set_margin_start(16)
+        box.set_margin_end(16)
+
+        desc = Gtk.Label(label=unit.description or "Açıklama sağlanmadı", xalign=0)
+        desc.set_line_wrap(True)
+        desc.get_style_context().add_class("dim-label")
+        box.pack_start(desc, False, False, 0)
+
+        badges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        en_text, en_role = localize_enablement_state(unit.unit_file_state)
+        rt_text, rt_role = localize_runtime_state(unit.active_state, unit.sub_state)
+        badges.pack_start(status_badge(en_text, en_role), False, False, 0)
+        badges.pack_start(status_badge(rt_text, rt_role), False, False, 0)
+        box.pack_start(badges, False, False, 0)
+
+        pid_text = str(unit.main_pid) if unit.main_pid else "Yok"
+        info = Gtk.Label(
+            label=(
+                f"Ana PID: {pid_text}\n"
+                f"Son Başlatma: {unit.active_enter or 'Bilinmiyor'}\n"
+                f"Sonuç: {localize_result_state(unit.result)}\n"
+                f"Birim Dosyası: {unit.fragment_path or 'Bilinmiyor'}"
+            ),
+            xalign=0,
+        )
+        info.set_line_wrap(True)
+        info.set_selectable(True)
+        box.pack_start(info, True, True, 0)
+
+        mutable = can_mutate_unit(unit)[0]
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        if mutable:
+            if unit.active_state == "active":
+                b_stop = Gtk.Button(label="Durdur")
+                b_stop.get_style_context().add_class("destructive-action")
+                b_stop.connect("clicked", lambda *_: (dialog.response(Gtk.ResponseType.CLOSE), self._run_action("stop")))
+                actions.pack_start(b_stop, False, False, 0)
+            else:
+                b_start = Gtk.Button(label="Başlat")
+                b_start.get_style_context().add_class("suggested-action")
+                b_start.connect("clicked", lambda *_: (dialog.response(Gtk.ResponseType.CLOSE), self._run_action("start")))
+                actions.pack_start(b_start, False, False, 0)
+            b_restart = Gtk.Button(label="Yeniden Başlat")
+            b_restart.connect("clicked", lambda *_: (dialog.response(Gtk.ResponseType.CLOSE), self._run_action("restart")))
+            actions.pack_start(b_restart, False, False, 0)
+        b_logs = Gtk.Button(label="Günlükler")
+        b_logs.connect("clicked", lambda *_: self._on_logs_clicked(b_logs))
+        actions.pack_end(b_logs, False, False, 0)
+        box.pack_start(actions, False, False, 0)
+
+        area.pack_start(box, True, True, 0)
+        dialog.show_all()
+        dialog.run()
+        dialog.destroy()
 
     def _render_detail_panel(self) -> None:
         unit = self.selected_unit
