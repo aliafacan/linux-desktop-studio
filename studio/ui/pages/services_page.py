@@ -1,354 +1,754 @@
-"""Background Services (systemd user/system) page (Faz 3)."""
+"""Redesigned Background Services page controller (Faz 6.2)."""
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 import threading
+
 import gi
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk, Pango
 
-from zorin_ui.gtk3 import empty_state, inline_banner, page_header
-
 from studio.core.history import ActionHistoryStore
-from studio.ui.components import responsive_flowbox, status_badge
 from studio.startup.journal_reader import export_journal_text, query_user_journal
-from studio.startup.process_metrics import ProcessSample, match_process_confidence, measure_cpu_percent
+from studio.startup.process_metrics import (
+    ProcessSample,
+    match_process_confidence,
+    measure_cpu_percent,
+    read_proc_sample,
+)
 from studio.startup.systemd_user import (
     SystemdUnitInfo,
     can_mutate_unit,
     list_systemd_units,
     run_user_unit_action,
 )
+from studio.ui.components import metric_card, status_badge
+
+
+_ENABLEMENT_MAP: dict[str, tuple[str, str]] = {
+    "enabled": ("Etkin", "success"),
+    "enabled-runtime": ("Geçici Etkin", "info"),
+    "disabled": ("Devre Dışı", "neutral"),
+    "static": ("Statik", "info"),
+    "masked": ("Maskeli", "warning"),
+    "masked-runtime": ("Geçici Maskeli", "warning"),
+    "generated": ("Üretilmiş", "info"),
+    "transient": ("Geçici", "info"),
+    "indirect": ("Dolaylı", "neutral"),
+    "alias": ("Takma Ad", "neutral"),
+    "linked": ("Bağlı", "info"),
+}
+
+_RESULT_MAP: dict[str, str] = {
+    "success": "Başarılı",
+    "resources": "Kaynak Hatası",
+    "timeout": "Zaman Aşımı",
+    "exit-code": "Çıkış Kodu Hatası",
+    "signal": "Sinyal ile Sonlandı",
+    "core-dump": "Çökme (Core Dump)",
+    "watchdog": "Watchdog Zaman Aşımı",
+    "start-limit-hit": "Başlatma Limiti Aşıldı",
+}
+
+
+def localize_enablement_state(state: str) -> tuple[str, str]:
+    """Return localized (label, role) for a systemd unit file state."""
+    key = (state or "").strip().lower()
+    if key in _ENABLEMENT_MAP:
+        return _ENABLEMENT_MAP[key]
+    return (state.strip() if state else "Bilinmiyor", "neutral")
+
+
+def localize_runtime_state(active_state: str, sub_state: str) -> tuple[str, str]:
+    """Return localized (label, role) for a systemd active/sub state pair."""
+    active = (active_state or "").strip().lower()
+    sub = (sub_state or "").strip().lower()
+
+    if active == "failed" or sub == "failed":
+        return ("Başarısız", "danger")
+    if active == "active":
+        if sub == "running":
+            return ("Çalışıyor", "success")
+        if sub == "exited":
+            return ("Tamamlandı", "info")
+        if sub == "waiting":
+            return ("Beklemede", "info")
+        if sub == "listening":
+            return ("Dinliyor", "info")
+        return ("Etkin", "success")
+    if active == "activating":
+        return ("Başlatılıyor", "warning")
+    if active == "deactivating":
+        return ("Durduruluyor", "warning")
+    if active == "reloading":
+        return ("Yeniden Yükleniyor", "info")
+    if active == "inactive":
+        return ("Etkin Değil", "neutral")
+    return (active_state.strip() if active_state else "Bilinmiyor", "neutral")
+
+
+def localize_result_state(result: str) -> str:
+    """Return localized label for a systemd Result property."""
+    key = (result or "").strip().lower()
+    if not key:
+        return "Bilinmiyor"
+    return _RESULT_MAP.get(key, result)
 
 
 class ServicesPageController:
-    """Manages the Background Services (systemd user & read-only system) page."""
+    """UI controller for the Background Services page."""
 
-    def __init__(self, window, container: Gtk.Box, history_store: ActionHistoryStore) -> None:
+    def __init__(self, window, container: Gtk.Box, history_store: ActionHistoryStore | None = None):
         self.window = window
         self.container = container
         self.history_store = history_store
+
+        self.scope = "user"
+        self.status_filter = "all"
+        self.search_query = ""
         self.user_units: list[SystemdUnitInfo] = []
         self.system_units: list[SystemdUnitInfo] = []
         self.selected_unit: SystemdUnitInfo | None = None
-        self.filter_mode = "user_service"
-        self.search_text = ""
+        self._has_loaded = False
         self._loading = False
-        self._proc_samples: dict[int, tuple[ProcessSample | None, int | None]] = {}
-        self._cpu_pct_cache: dict[int, float | None] = {}
+        self._unavailable_reason = ""
+        self._prev_samples: dict[int, tuple[ProcessSample | None, int | None]] = {}
+
         self._build_ui()
 
-    def _lang(self) -> str:
-        return self.window.preferences.language
-
-    def _tr(self, tr_text: str, en_text: str) -> str:
-        return tr_text if self._lang() == "tr" else en_text
-
     def _build_ui(self) -> None:
-        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.refresh_btn = Gtk.Button(label=self._tr("Yenile", "Refresh"))
-        self.refresh_btn.connect("clicked", lambda _b: self.reload_async())
-        actions.pack_start(self.refresh_btn, False, False, 0)
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.title_label = Gtk.Label(label="Arka Plan Servisleri")
+        self.title_label.set_xalign(0)
+        self.title_label.get_style_context().add_class("kit-page-title")
 
-        self.header = page_header(
-            self._tr("Arka Plan Servisleri", "Background Services"),
-            self._tr(
-                "Kullanıcı systemd servisleri, timer'lar ve salt okunur sistem birimleri.",
-                "User systemd services, timers, and read-only system units.",
-            ),
-            actions=actions,
+        self.subtitle_label = Gtk.Label(
+            label="Kullanıcı ve sistem systemd arka plan servislerini güvenli şekilde izleyin ve yönetin."
         )
-        self.container.pack_start(self.header, False, False, 0)
+        self.subtitle_label.set_xalign(0)
+        self.subtitle_label.set_line_wrap(True)
+        self.subtitle_label.get_style_context().add_class("dim-label")
+        title_box.pack_start(self.title_label, False, False, 0)
+        title_box.pack_start(self.subtitle_label, False, False, 0)
+        header.pack_start(title_box, True, True, 0)
 
-        self.banner_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.container.pack_start(self.banner_box, False, False, 0)
+        self.refresh_btn = Gtk.Button(label="Yenile")
+        self.refresh_btn.get_style_context().add_class("kit-secondary-action")
+        self.refresh_btn.set_valign(Gtk.Align.CENTER)
+        self.refresh_btn.connect("clicked", lambda *_: self.reload_async())
+        header.pack_end(self.refresh_btn, False, False, 0)
+        self.container.pack_start(header, False, False, 0)
 
+        # Summary cards row (populated in _render_summary)
+        self.summary_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.summary_row.set_homogeneous(True)
+        self.container.pack_start(self.summary_row, False, False, 0)
+        self._render_summary()
+
+        # Toolbar: scope switcher, status filter, search (wraps cleanly on narrow widths)
         toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.search_entry = Gtk.SearchEntry()
-        self.search_entry.set_placeholder_text(self._tr("Servis veya birim ara...", "Search services or units..."))
-        self.search_entry.set_hexpand(True)
-        self.search_entry.connect("search-changed", self._on_search_changed)
-        toolbar.pack_start(self.search_entry, False, False, 0)
+        top_controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        scope_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        scope_box.get_style_context().add_class("linked")
+        self.user_scope_btn = Gtk.RadioButton.new_with_label_from_widget(None, "Kullanıcı")
+        self.user_scope_btn.set_mode(False)
+        self.user_scope_btn.set_active(True)
+        self.user_scope_btn.connect("toggled", self._on_scope_toggled, "user")
 
-        chip_flow = responsive_flowbox(spacing=6, max_per_line=6)
-        self.filter_buttons: dict[str, Gtk.ToggleButton] = {}
-        for key, tr_lbl, en_lbl in (
-            ("user_service", "Servisler", "Services"),
-            ("user_timer", "Timer'lar", "Timers"),
-            ("user_socket", "Socket'ler", "Sockets"),
-            ("failed", "Başarısız", "Failed"),
-            ("system", "Sistem (Salt Okunur)", "System (Read-Only)"),
-        ):
-            btn = Gtk.ToggleButton(label=self._tr(tr_lbl, en_lbl))
-            btn.get_style_context().add_class("filter-chip")
-            if key == "user_service":
-                btn.set_active(True)
-            btn.connect("toggled", self._on_filter_toggled, key)
-            chip_flow.add(btn)
-            self.filter_buttons[key] = btn
-        toolbar.pack_start(chip_flow, False, False, 0)
+        self.system_scope_btn = Gtk.RadioButton.new_with_label_from_widget(
+            self.user_scope_btn, "Sistem (Salt Okunur)"
+        )
+        self.system_scope_btn.set_mode(False)
+        self.system_scope_btn.connect("toggled", self._on_scope_toggled, "system")
+
+        scope_box.pack_start(self.user_scope_btn, False, False, 0)
+        scope_box.pack_start(self.system_scope_btn, False, False, 0)
+        top_controls.pack_start(scope_box, False, False, 0)
+
+        self.status_combo = Gtk.ComboBoxText()
+        self.status_combo.append("all", "Tüm Durumlar")
+        self.status_combo.append("running", "Çalışanlar")
+        self.status_combo.append("failed", "Başarısızlar")
+        self.status_combo.append("enabled", "Etkinleştirilmiş")
+        self.status_combo.append("disabled", "Devre Dışı")
+        self.status_combo.set_active_id("all")
+        self.status_combo.connect("changed", self._on_status_combo_changed)
+        top_controls.pack_start(self.status_combo, False, False, 0)
+
+        self.search_entry = Gtk.SearchEntry()
+        self.search_entry.set_placeholder_text("Servis adı veya açıklama ara...")
+        self.search_entry.connect("search-changed", self._on_search_changed)
+        toolbar.pack_start(top_controls, False, False, 0)
+        toolbar.pack_start(self.search_entry, False, False, 0)
         self.container.pack_start(toolbar, False, False, 0)
 
+        # Content stack: loading / list / empty / unavailable
         self.list_stack = Gtk.Stack()
-        self.list_stack.set_vexpand(True)
+        self.list_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+
+        loading_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        loading_box.set_valign(Gtk.Align.CENTER)
+        loading_box.set_halign(Gtk.Align.CENTER)
+        loading_box.set_margin_top(36)
+        loading_box.set_margin_bottom(36)
+        self.loading_spinner = Gtk.Spinner()
+        self.loading_spinner.set_size_request(28, 28)
+        loading_label = Gtk.Label(label="Servis listesi yükleniyor...")
+        loading_label.get_style_context().add_class("dim-label")
+        loading_box.pack_start(self.loading_spinner, False, False, 0)
+        loading_box.pack_start(loading_label, False, False, 0)
+        self.list_stack.add_named(loading_box, "loading")
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_min_content_height(260)
+        self.listbox = Gtk.ListBox()
+        self.listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.listbox.get_style_context().add_class("kit-list-card")
+        self.listbox.connect("row-selected", self._on_row_selected)
+        scroll.add(self.listbox)
+        self.list_stack.add_named(scroll, "list")
+
+        # Empty state
+        empty_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        empty_card.set_valign(Gtk.Align.CENTER)
+        empty_card.set_halign(Gtk.Align.CENTER)
+        empty_card.set_margin_top(28)
+        empty_card.set_margin_bottom(28)
+        empty_card.get_style_context().add_class("kit-card")
+        empty_icon = Gtk.Image.new_from_icon_name("system-run-symbolic", Gtk.IconSize.DIALOG)
+        empty_icon.set_pixel_size(40)
+        empty_icon.get_style_context().add_class("dim-label")
+        self.empty_title_label = Gtk.Label(label="Görüntülenecek servis yok")
+        self.empty_title_label.get_style_context().add_class("kit-section-title")
+        self.empty_desc_label = Gtk.Label(label="Bu kapsamda henüz servis bulunamadı.")
+        self.empty_desc_label.get_style_context().add_class("dim-label")
+        self.empty_desc_label.set_line_wrap(True)
+        self.clear_filters_btn = Gtk.Button(label="Filtreleri Temizle")
+        self.clear_filters_btn.get_style_context().add_class("kit-secondary-action")
+        self.clear_filters_btn.set_halign(Gtk.Align.CENTER)
+        self.clear_filters_btn.connect("clicked", lambda *_: self._clear_filters())
+        empty_card.pack_start(empty_icon, False, False, 0)
+        empty_card.pack_start(self.empty_title_label, False, False, 0)
+        empty_card.pack_start(self.empty_desc_label, False, False, 0)
+        empty_card.pack_start(self.clear_filters_btn, False, False, 0)
+        self.list_stack.add_named(empty_card, "empty")
+
+        # Unavailable / systemd error state
+        unavail_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        unavail_card.set_valign(Gtk.Align.CENTER)
+        unavail_card.set_halign(Gtk.Align.CENTER)
+        unavail_card.set_margin_top(28)
+        unavail_card.set_margin_bottom(28)
+        unavail_card.get_style_context().add_class("kit-card")
+        unavail_icon = Gtk.Image.new_from_icon_name("dialog-warning-symbolic", Gtk.IconSize.DIALOG)
+        unavail_icon.set_pixel_size(40)
+        self.unavail_title_label = Gtk.Label(label="Systemd servis yöneticisine erişilemiyor")
+        self.unavail_title_label.get_style_context().add_class("kit-section-title")
+        self.unavail_desc_label = Gtk.Label(
+            label="Bu oturumda systemctl veya kullanıcı D-Bus oturumu kullanılamıyor."
+        )
+        self.unavail_desc_label.get_style_context().add_class("dim-label")
+        self.unavail_desc_label.set_line_wrap(True)
+        self.unavail_desc_label.set_max_width_chars(60)
+        retry_btn = Gtk.Button(label="Tekrar Dene")
+        retry_btn.get_style_context().add_class("kit-secondary-action")
+        retry_btn.set_halign(Gtk.Align.CENTER)
+        retry_btn.connect("clicked", lambda *_: self.reload_async())
+        unavail_card.pack_start(unavail_icon, False, False, 0)
+        unavail_card.pack_start(self.unavail_title_label, False, False, 0)
+        unavail_card.pack_start(self.unavail_desc_label, False, False, 0)
+        unavail_card.pack_start(retry_btn, False, False, 0)
+        self.list_stack.add_named(unavail_card, "unavailable")
+
         self.container.pack_start(self.list_stack, True, True, 0)
 
-        scroller = Gtk.ScrolledWindow()
-        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroller.set_min_content_height(260)
-        self.listbox = Gtk.ListBox()
-        self.listbox.get_style_context().add_class("kit-list-card")
-        self.listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
-        self.listbox.connect("row-selected", self._on_row_selected)
-        scroller.add(self.listbox)
-        self.list_stack.add_named(scroller, "list")
+        # Selected service detail card (hidden until a row is selected)
+        self.detail_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.detail_card.get_style_context().add_class("kit-card")
+        self.detail_card.set_no_show_all(True)
+        self.detail_card.set_visible(False)
 
-        self.empty_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.list_stack.add_named(self.empty_holder, "empty")
+        detail_top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        detail_title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.detail_name_label = Gtk.Label(label="")
+        self.detail_name_label.set_xalign(0)
+        self.detail_name_label.get_style_context().add_class("kit-section-title")
+        self.detail_desc_label = Gtk.Label(label="")
+        self.detail_desc_label.set_xalign(0)
+        self.detail_desc_label.set_line_wrap(True)
+        self.detail_desc_label.get_style_context().add_class("dim-label")
+        detail_title_box.pack_start(self.detail_name_label, False, False, 0)
+        detail_title_box.pack_start(self.detail_desc_label, False, False, 0)
+        detail_top.pack_start(detail_title_box, True, True, 0)
 
-        action_bar = responsive_flowbox(spacing=6, max_per_line=6)
-        self.start_btn = Gtk.Button(label=self._tr("Başlat", "Start"))
-        self.stop_btn = Gtk.Button(label=self._tr("Durdur", "Stop"))
-        self.restart_btn = Gtk.Button(label=self._tr("Yeniden Başlat", "Restart"))
-        self.enable_btn = Gtk.Button(label=self._tr("Etkinleştir", "Enable"))
-        self.disable_btn = Gtk.Button(label=self._tr("Devre Dışı Bırak", "Disable"))
-        self.logs_btn = Gtk.Button(label=self._tr("Günlükler", "Logs"))
+        self.detail_badges_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.detail_badges_box.set_valign(Gtk.Align.START)
+        detail_top.pack_end(self.detail_badges_box, False, False, 0)
+        self.detail_card.pack_start(detail_top, False, False, 0)
 
-        for btn, act in (
-            (self.start_btn, "start"),
-            (self.stop_btn, "stop"),
-            (self.restart_btn, "restart"),
-            (self.enable_btn, "enable"),
-            (self.disable_btn, "disable"),
-        ):
-            btn.connect("clicked", self._on_unit_action, act)
-            btn.set_sensitive(False)
-            action_bar.add(btn)
+        self.detail_grid = Gtk.Grid(column_spacing=24, row_spacing=6)
+        self.detail_fields: dict[str, Gtk.Label] = {}
+        field_defs = [
+            ("pid", "Ana PID", 0, 0),
+            ("cpu", "CPU Kullanımı", 0, 1),
+            ("ram", "Bellek (RAM)", 0, 2),
+            ("uptime", "Son Başlatma", 1, 0),
+            ("result", "Sonuç Durumu", 1, 1),
+            ("unit_file", "Birim Dosyası", 1, 2),
+        ]
+        for key, caption, row, col in field_defs:
+            cell = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            cap_lbl = Gtk.Label(label=caption)
+            cap_lbl.set_xalign(0)
+            cap_lbl.get_style_context().add_class("dim-label")
+            val_lbl = Gtk.Label(label="—")
+            val_lbl.set_xalign(0)
+            val_lbl.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+            val_lbl.set_selectable(True)
+            cell.pack_start(cap_lbl, False, False, 0)
+            cell.pack_start(val_lbl, False, False, 0)
+            self.detail_grid.attach(cell, col, row, 1, 1)
+            self.detail_fields[key] = val_lbl
+        self.detail_card.pack_start(self.detail_grid, False, False, 0)
 
-        self.logs_btn.connect("clicked", self._on_view_logs)
-        self.logs_btn.set_sensitive(False)
-        action_bar.add(self.logs_btn)
-        self.container.pack_start(action_bar, False, False, 0)
+        # Action row inside detail card
+        self.detail_actions_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.readonly_notice_label = Gtk.Label(label="Sistem veya korumalı birimler salt okunurdur.")
+        self.readonly_notice_label.get_style_context().add_class("dim-label")
+        self.readonly_notice_label.set_xalign(0)
+        self.detail_actions_row.pack_start(self.readonly_notice_label, False, False, 0)
 
-        self.detail_label = Gtk.Label(xalign=0)
-        self.detail_label.set_line_wrap(True)
-        self.detail_label.get_style_context().add_class("dim-label")
-        self.container.pack_start(self.detail_label, False, False, 0)
+        self.logs_btn = Gtk.Button(label="Günlükler")
+        self.logs_btn.get_style_context().add_class("kit-secondary-action")
+        self.logs_btn.connect("clicked", self._on_logs_clicked)
+        self.detail_actions_row.pack_end(self.logs_btn, False, False, 0)
+
+        self.toggle_enable_btn = Gtk.Button(label="Etkinleştir")
+        self.toggle_enable_btn.get_style_context().add_class("kit-secondary-action")
+        self.toggle_enable_btn.connect("clicked", self._on_toggle_enable_clicked)
+        self.detail_actions_row.pack_end(self.toggle_enable_btn, False, False, 0)
+
+        self.restart_btn = Gtk.Button(label="Yeniden Başlat")
+        self.restart_btn.get_style_context().add_class("kit-secondary-action")
+        self.restart_btn.connect("clicked", lambda *_: self._run_action("restart"))
+        self.detail_actions_row.pack_end(self.restart_btn, False, False, 0)
+
+        self.stop_btn = Gtk.Button(label="Durdur")
+        self.stop_btn.get_style_context().add_class("destructive-action")
+        self.stop_btn.connect("clicked", lambda *_: self._run_action("stop"))
+        self.detail_actions_row.pack_end(self.stop_btn, False, False, 0)
+
+        self.start_btn = Gtk.Button(label="Başlat")
+        self.start_btn.get_style_context().add_class("suggested-action")
+        self.start_btn.connect("clicked", lambda *_: self._run_action("start"))
+        self.detail_actions_row.pack_end(self.start_btn, False, False, 0)
+
+        self.detail_card.pack_start(self.detail_actions_row, False, False, 0)
+        self.container.pack_start(self.detail_card, False, False, 0)
 
     def refresh_texts(self) -> None:
-        self.header.set_texts(
-            self._tr("Arka Plan Servisleri", "Background Services"),
-            self._tr(
-                "Kullanıcı systemd servisleri, timer'lar ve salt okunur sistem birimleri.",
-                "User systemd services, timers, and read-only system units.",
-            ),
-        )
-        self.refresh_btn.set_label(self._tr("Yenile", "Refresh"))
-        self.search_entry.set_placeholder_text(self._tr("Servis veya birim ara...", "Search services or units..."))
-        self.start_btn.set_label(self._tr("Başlat", "Start"))
-        self.stop_btn.set_label(self._tr("Durdur", "Stop"))
-        self.restart_btn.set_label(self._tr("Yeniden Başlat", "Restart"))
-        self.enable_btn.set_label(self._tr("Etkinleştir", "Enable"))
-        self.disable_btn.set_label(self._tr("Devre Dışı Bırak", "Disable"))
-        self.logs_btn.set_label(self._tr("Günlükler", "Logs"))
+        self._render_summary()
+        self._render_list()
+        self._render_detail_panel()
+
+    def _set_status_filter(self, key: str) -> None:
+        self.status_filter = key
+        if self.status_combo.get_active_id() != key:
+            self.status_combo.set_active_id(key)
+        self._render_list()
+
+    def _clear_filters(self) -> None:
+        self.status_filter = "all"
+        self.search_query = ""
+        self.status_combo.set_active_id("all")
+        self.search_entry.set_text("")
+        self._render_list()
+
+    def _on_scope_toggled(self, btn: Gtk.ToggleButton, scope: str) -> None:
+        if not btn.get_active():
+            return
+        self.scope = scope
+        self.selected_unit = None
+        self._render_detail_panel()
+        if scope == "system" and not self.system_units:
+            self.reload_async()
+        else:
+            self._render_summary()
+            self._render_list()
+
+    def _on_status_combo_changed(self, combo: Gtk.ComboBoxText) -> None:
+        self.status_filter = combo.get_active_id() or "all"
+        self._render_list()
+
+    def _on_search_changed(self, entry: Gtk.SearchEntry) -> None:
+        self.search_query = entry.get_text().strip().lower()
+        self._render_list()
+
+    def _probe_systemd_unavailable(self, scope: str) -> str:
+        if shutil.which("systemctl") is None:
+            return "Sistemde 'systemctl' komutu bulunamadı."
+        flag = "--user" if scope == "user" else "--system"
+        try:
+            res = subprocess.run(
+                ["systemctl", flag, "list-units", "--type=service", "--no-pager"],
+                capture_output=True,
+                text=True,
+                timeout=4,
+                check=False,
+            )
+            if res.returncode != 0:
+                detail = (res.stderr or res.stdout or "").strip()
+                return detail or f"systemctl {flag} komutu hata kodu {res.returncode} ile sonlandı."
+        except Exception as exc:
+            return str(exc)
+        return ""
 
     def reload_async(self) -> None:
         if self._loading:
             return
         self._loading = True
+        self._unavailable_reason = ""
         self.refresh_btn.set_sensitive(False)
+        self.list_stack.set_visible_child_name("loading")
+        self.loading_spinner.start()
+
+        scope = self.scope
 
         def worker() -> None:
-            usr = list_systemd_units(scope="user", include_details=True)
-            sys_u = list_systemd_units(scope="system", include_details=False)
-            for u in usr:
-                if u.main_pid > 0:
-                    prev_s, prev_t = self._proc_samples.get(u.main_pid, (None, None))
-                    pct, new_s, new_t = measure_cpu_percent(u.main_pid, prev_s, prev_t)
-                    self._proc_samples[u.main_pid] = (new_s, new_t)
-                    self._cpu_pct_cache[u.main_pid] = pct
-            GLib.idle_add(self._on_loaded, usr, sys_u)
+            error_reason = ""
+            units: list[SystemdUnitInfo] = []
+            try:
+                if shutil.which("systemctl") is None:
+                    error_reason = "Sistemde 'systemctl' komutu bulunamadı."
+                else:
+                    units = list_systemd_units(scope=scope, include_details=True)
+                    if not units:
+                        error_reason = self._probe_systemd_unavailable(scope)
+            except Exception as exc:
+                error_reason = str(exc)
+            GLib.idle_add(self._on_loaded, scope, units, error_reason)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_loaded(self, usr: list[SystemdUnitInfo], sys_u: list[SystemdUnitInfo]) -> bool:
+    def _on_loaded(
+        self, scope: str, units: list[SystemdUnitInfo], error_reason: str = ""
+    ) -> bool:
         self._loading = False
+        self._has_loaded = True
+        self.loading_spinner.stop()
         self.refresh_btn.set_sensitive(True)
-        self.user_units = usr
-        self.system_units = sys_u
+        self._unavailable_reason = error_reason
+
+        if scope == "user":
+            self.user_units = units
+        else:
+            self.system_units = units
+
+        # Keep selection synced if unit still exists
+        if self.selected_unit is not None:
+            current_name = self.selected_unit.name
+            self.selected_unit = next((u for u in units if u.name == current_name), None)
+
+        self._render_summary()
         self._render_list()
-        if hasattr(self.window, "refresh_overview_metrics"):
-            self.window.refresh_overview_metrics()
+        self._render_detail_panel()
         return False
 
-    def _on_search_changed(self, entry: Gtk.SearchEntry) -> None:
-        self.search_text = entry.get_text().strip().casefold()
-        self._render_list()
+    def _current_units(self) -> list[SystemdUnitInfo]:
+        return self.user_units if self.scope == "user" else self.system_units
 
-    def _on_filter_toggled(self, button: Gtk.ToggleButton, key: str) -> None:
-        if not button.get_active():
-            if self.filter_mode == key:
-                button.set_active(True)
-            return
-        self.filter_mode = key
-        for other_key, other_btn in self.filter_buttons.items():
-            if other_key != key and other_btn.get_active():
-                other_btn.set_active(False)
-        self._render_list()
+    def _filtered_units(self) -> list[SystemdUnitInfo]:
+        units = self._current_units()
+        filtered: list[SystemdUnitInfo] = []
+        for unit in units:
+            if self.search_query:
+                haystack = f"{unit.name} {unit.description}".lower()
+                if self.search_query not in haystack:
+                    continue
+            if self.status_filter == "running":
+                if not (unit.active_state == "active" and unit.sub_state == "running"):
+                    continue
+            elif self.status_filter == "failed":
+                if unit.active_state != "failed" and unit.sub_state != "failed":
+                    continue
+            elif self.status_filter == "enabled":
+                if not unit.unit_file_state.startswith("enabled"):
+                    continue
+            elif self.status_filter == "disabled":
+                if unit.unit_file_state != "disabled":
+                    continue
+            filtered.append(unit)
+        return filtered
 
-    def _visible_units(self) -> list[SystemdUnitInfo]:
-        if self.filter_mode == "system":
-            pool = self.system_units
-        elif self.filter_mode == "failed":
-            pool = [u for u in self.user_units if u.active_state == "failed"]
-        elif self.filter_mode == "user_timer":
-            pool = [u for u in self.user_units if u.unit_type == "timer"]
-        elif self.filter_mode == "user_socket":
-            pool = [u for u in self.user_units if u.unit_type == "socket"]
+    def _render_summary(self) -> None:
+        for child in list(self.summary_row.get_children()):
+            self.summary_row.remove(child)
+
+        if not self._has_loaded or self._unavailable_reason:
+            run_val = fail_val = en_val = "—"
         else:
-            pool = [u for u in self.user_units if u.unit_type == "service"]
+            units = self._current_units()
+            run_val = str(
+                sum(1 for u in units if u.active_state == "active" and u.sub_state == "running")
+            )
+            fail_val = str(
+                sum(1 for u in units if u.active_state == "failed" or u.sub_state == "failed")
+            )
+            en_val = str(sum(1 for u in units if u.unit_file_state.startswith("enabled")))
 
-        if not self.search_text:
-            return pool
-        return [u for u in pool if self.search_text in f"{u.name} {u.description}".casefold()]
+        self.running_card = metric_card(
+            "Çalışan Servisler",
+            run_val,
+            icon_name="media-playback-start-symbolic",
+            on_click=lambda *_: self._set_status_filter("running"),
+        )
+        self.failed_card = metric_card(
+            "Başarısız Servisler",
+            fail_val,
+            icon_name="dialog-error-symbolic",
+            on_click=lambda *_: self._set_status_filter("failed"),
+        )
+        self.enabled_card = metric_card(
+            "Etkin Birimler",
+            en_val,
+            icon_name="emblem-ok-symbolic",
+            on_click=lambda *_: self._set_status_filter("enabled"),
+        )
+        self.summary_row.pack_start(self.running_card, True, True, 0)
+        self.summary_row.pack_start(self.failed_card, True, True, 0)
+        self.summary_row.pack_start(self.enabled_card, True, True, 0)
+        self.summary_row.show_all()
+
+    def _unit_icon_name(self, unit: SystemdUnitInfo) -> str:
+        if unit.active_state == "failed" or unit.sub_state == "failed":
+            return "dialog-error-symbolic"
+        if unit.scope == "system" or not can_mutate_unit(unit)[0]:
+            return "emblem-readonly-symbolic"
+        if unit.active_state == "active" and unit.sub_state == "running":
+            return "media-playback-start-symbolic"
+        return "system-run-symbolic"
 
     def _render_list(self) -> None:
-        for child in self.listbox.get_children():
+        for child in list(self.listbox.get_children()):
             self.listbox.remove(child)
-        units = self._visible_units()
-        self.selected_unit = None
-        self._update_action_buttons()
+
+        if self._unavailable_reason:
+            self.unavail_desc_label.set_text(self._unavailable_reason)
+            self.list_stack.set_visible_child_name("unavailable")
+            return
+
+        all_units = self._current_units()
+        units = self._filtered_units()
 
         if not units:
-            for child in self.empty_holder.get_children():
-                self.empty_holder.remove(child)
-            self.empty_holder.pack_start(
-                empty_state(
-                    self._tr("Birim bulunamadı", "No units found"),
-                    self._tr("Bu filtre için eşleşen systemd birimi yok.", "No systemd units match this filter."),
-                    icon_name="preferences-system-symbolic",
-                ),
-                True,
-                True,
-                0,
-            )
-            self.empty_holder.show_all()
+            if all_units and (self.search_query or self.status_filter != "all"):
+                self.empty_title_label.set_text("Eşleşen servis bulunamadı")
+                self.empty_desc_label.set_text(
+                    "Arama terimini veya durum filtresini temizleyip yeniden deneyin."
+                )
+                self.clear_filters_btn.set_visible(True)
+            else:
+                self.empty_title_label.set_text("Görüntülenecek servis yok")
+                self.empty_desc_label.set_text(
+                    "Bu kapsamda kayıtlı systemd servis birimi bulunamadı."
+                )
+                self.clear_filters_btn.set_visible(False)
             self.list_stack.set_visible_child_name("empty")
             return
 
+        selected_row: Gtk.ListBoxRow | None = None
         for unit in units:
             row = Gtk.ListBoxRow()
-            row._systemd_unit = unit  # type: ignore[attr-defined]
+            row.unit_info = unit  # type: ignore[attr-defined]
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-            box.set_margin_top(8)
-            box.set_margin_bottom(8)
-            box.set_margin_start(10)
-            box.set_margin_end(10)
+            box.set_margin_top(10)
+            box.set_margin_bottom(10)
+            box.set_margin_start(14)
+            box.set_margin_end(14)
+
+            icon = Gtk.Image.new_from_icon_name(
+                self._unit_icon_name(unit), Gtk.IconSize.LARGE_TOOLBAR
+            )
+            icon.set_pixel_size(24)
+            box.pack_start(icon, False, False, 0)
 
             text_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            title = Gtk.Label(label=unit.name, xalign=0)
-            title.set_ellipsize(Pango.EllipsizeMode.END)
-            text_col.pack_start(title, False, False, 0)
+            name_lbl = Gtk.Label(label=unit.name)
+            name_lbl.set_xalign(0)
+            name_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            name_lbl.get_style_context().add_class("kit-card-title")
 
-            meta_parts = [
-                f"{self._tr('Etkinlik', 'UnitFile')}: {unit.unit_file_state}",
-                f"{self._tr('Çalışma', 'Active')}: {unit.active_state}/{unit.sub_state}",
-            ]
-            if unit.main_pid > 0:
-                cpu = self._cpu_pct_cache.get(unit.main_pid)
-                cpu_str = f"{cpu:.1f}%" if cpu is not None else self._tr("Bilinmiyor", "Unknown")
-                meta_parts.append(f"PID {unit.main_pid} • CPU: {cpu_str}")
-            if unit.autostart_desktop_source:
-                meta_parts.append(f"XDG: {unit.autostart_desktop_source}")
-            if unit.is_read_only:
-                meta_parts.append(self._tr("Salt Okunur", "Read-Only"))
-
-            sub = Gtk.Label(label=" • ".join(meta_parts), xalign=0)
-            sub.set_ellipsize(Pango.EllipsizeMode.END)
-            sub.get_style_context().add_class("dim-label")
-            text_col.pack_start(sub, False, False, 0)
+            desc_text = unit.description or "Açıklama sağlanmadı"
+            desc_lbl = Gtk.Label(label=desc_text)
+            desc_lbl.set_xalign(0)
+            desc_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            desc_lbl.get_style_context().add_class("dim-label")
+            text_col.pack_start(name_lbl, False, False, 0)
+            text_col.pack_start(desc_lbl, False, False, 0)
             box.pack_start(text_col, True, True, 0)
+
+            badges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            badges.set_valign(Gtk.Align.CENTER)
+            en_text, en_role = localize_enablement_state(unit.unit_file_state)
+            rt_text, rt_role = localize_runtime_state(unit.active_state, unit.sub_state)
+            badges.pack_start(status_badge(en_text, en_role), False, False, 0)
+            badges.pack_start(status_badge(rt_text, rt_role), False, False, 0)
+            if unit.scope == "system":
+                badges.pack_start(status_badge("Salt Okunur", "warning"), False, False, 0)
+            elif not can_mutate_unit(unit)[0]:
+                badges.pack_start(status_badge("Korumalı", "warning"), False, False, 0)
+            box.pack_end(badges, False, False, 0)
+
             row.add(box)
             self.listbox.add(row)
+            if self.selected_unit is not None and unit.name == self.selected_unit.name:
+                selected_row = row
 
         self.listbox.show_all()
+        if selected_row is not None:
+            self.listbox.select_row(selected_row)
         self.list_stack.set_visible_child_name("list")
 
-    def _on_row_selected(self, _lb: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
-        self.selected_unit = getattr(row, "_systemd_unit", None) if row is not None else None
-        self._update_action_buttons()
+    def _on_row_selected(self, _listbox: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
+        self.selected_unit = getattr(row, "unit_info", None) if row is not None else None
+        self._render_detail_panel()
 
-    def _update_action_buttons(self) -> None:
-        u = self.selected_unit
-        if u is None:
-            for b in (self.start_btn, self.stop_btn, self.restart_btn, self.enable_btn, self.disable_btn, self.logs_btn):
-                b.set_sensitive(False)
-            self.detail_label.set_text("")
+    def _render_detail_panel(self) -> None:
+        unit = self.selected_unit
+        if unit is None:
+            self.detail_card.set_visible(False)
             return
 
-        mutable, reason = can_mutate_unit(u)
-        self.start_btn.set_sensitive(mutable and u.active_state != "active")
-        self.stop_btn.set_sensitive(mutable and u.active_state == "active")
-        self.restart_btn.set_sensitive(mutable)
-        self.enable_btn.set_sensitive(mutable and u.unit_file_state != "enabled")
-        self.disable_btn.set_sensitive(mutable and u.unit_file_state == "enabled")
-        self.logs_btn.set_sensitive(u.scope == "user")
+        self.detail_name_label.set_text(unit.name)
+        self.detail_desc_label.set_text(unit.description or "Açıklama sağlanmadı")
 
-        mem_str = (
-            f"{u.memory_bytes / (1024 * 1024):.1f} MB"
-            if u.memory_bytes is not None
-            else self._tr("Bilinmiyor", "Unknown")
-        )
-        sample_pair = self._proc_samples.get(u.main_pid, (None, None))
-        conf = match_process_confidence(
-            sample_pair[0], expected_unit=u.name, expected_main_pid=u.main_pid
-        )
-        details = [
-            f"{self._tr('Bellek', 'Memory')}: {mem_str}",
-            f"{self._tr('Sonuç', 'Result')}: {u.result or '—'}",
-            f"{self._tr('Süreç Eşleşmesi', 'Process Match')}: {conf}",
-        ]
-        if u.unit_type == "timer":
-            details.append(f"Next: {u.next_trigger or '—'}")
-        if not mutable:
-            details.append(f"[{reason}]")
-        self.detail_label.set_text("  •  ".join(details))
-
-    def _on_unit_action(self, _btn: Gtk.Button, action: str) -> None:
-        u = self.selected_unit
-        if u is None:
-            return
-        try:
-            run_user_unit_action(u, action)
-            self.history_store.record(
-                category="systemd", action=action, target=u.name, status="success"
+        for child in list(self.detail_badges_box.get_children()):
+            self.detail_badges_box.remove(child)
+        en_text, en_role = localize_enablement_state(unit.unit_file_state)
+        rt_text, rt_role = localize_runtime_state(unit.active_state, unit.sub_state)
+        self.detail_badges_box.pack_start(status_badge(en_text, en_role), False, False, 0)
+        self.detail_badges_box.pack_start(status_badge(rt_text, rt_role), False, False, 0)
+        if unit.scope == "system":
+            self.detail_badges_box.pack_start(
+                status_badge("Salt Okunur", "warning"), False, False, 0
             )
-            self.reload_async()
-        except Exception as exc:
-            self.history_store.record(
-                category="systemd", action=action, target=u.name, status="error", detail=str(exc)
+        elif not can_mutate_unit(unit)[0]:
+            self.detail_badges_box.pack_start(
+                status_badge("Korumalı", "warning"), False, False, 0
             )
+        self.detail_badges_box.show_all()
 
-    def _on_view_logs(self, _btn: Gtk.Button) -> None:
-        u = self.selected_unit
-        if u is None:
+        # Populate process/runtime fields
+        pid_text = str(unit.main_pid) if unit.main_pid else "Yok"
+        cpu_text = "Bilinmiyor"
+        ram_text = "Bilinmiyor"
+        if unit.main_pid:
+            prev_sample, prev_total = self._prev_samples.get(unit.main_pid, (None, None))
+            cpu_pct, cur_sample, total_now = measure_cpu_percent(
+                unit.main_pid, prev_sample, prev_total
+            )
+            sample = cur_sample or read_proc_sample(unit.main_pid)
+            self._prev_samples[unit.main_pid] = (sample, total_now)
+            confidence = match_process_confidence(
+                sample, expected_unit=unit.name, expected_main_pid=unit.main_pid
+            )
+            if sample is not None and confidence != "unknown":
+                ram_text = f"{sample.rss_kib / 1024.0:.1f} MB"
+                if cpu_pct is not None:
+                    cpu_text = f"%{cpu_pct:.1f}"
+
+        self.detail_fields["pid"].set_text(pid_text)
+        self.detail_fields["cpu"].set_text(cpu_text)
+        self.detail_fields["ram"].set_text(ram_text)
+        self.detail_fields["uptime"].set_text(unit.active_enter or "Bilinmiyor")
+        self.detail_fields["result"].set_text(localize_result_state(unit.result))
+        self.detail_fields["unit_file"].set_text(unit.fragment_path or "Bilinmiyor")
+
+        # Update action buttons visibility/sensitivity
+        mutable = can_mutate_unit(unit)[0]
+        is_active = unit.active_state == "active"
+        is_enabled = unit.unit_file_state.startswith("enabled")
+
+        self.readonly_notice_label.set_visible(not mutable)
+        self.start_btn.set_visible(mutable and not is_active)
+        self.stop_btn.set_visible(mutable and is_active)
+        self.restart_btn.set_visible(mutable)
+        self.toggle_enable_btn.set_visible(mutable)
+        self.toggle_enable_btn.set_label("Devre Dışı Bırak" if is_enabled else "Etkinleştir")
+        self.logs_btn.set_visible(True)
+
+        self.detail_card.set_no_show_all(False)
+        self.detail_card.show_all()
+        # Re-apply conditional visibility after show_all()
+        self.readonly_notice_label.set_visible(not mutable)
+        self.start_btn.set_visible(mutable and not is_active)
+        self.stop_btn.set_visible(mutable and is_active)
+        self.restart_btn.set_visible(mutable)
+        self.toggle_enable_btn.set_visible(mutable)
+
+    def _on_toggle_enable_clicked(self, _btn: Gtk.Button) -> None:
+        if self.selected_unit is None:
             return
-        records = query_user_journal(unit=u.name, limit=100)
-        text = export_journal_text(records) or self._tr(
-            "Bu birim için kullanıcı günlüğü bulunamadı.",
-            "No user journal logs found for this unit.",
+        action = "disable" if self.selected_unit.unit_file_state.startswith("enabled") else "enable"
+        self._run_action(action)
+
+    def _run_action(self, action: str) -> None:
+        unit = self.selected_unit
+        if unit is None or not can_mutate_unit(unit)[0]:
+            return
+        res = run_user_unit_action(unit, action)
+        if self.history_store is not None:
+            self.history_store.record(
+                category="services",
+                action=action,
+                target=unit.name,
+                status="ok" if res.ok else "failed",
+                detail=res.stderr or res.stdout or res.message,
+            )
+        if not res.ok:
+            dialog = Gtk.MessageDialog(
+                transient_for=self.window,
+                flags=Gtk.DialogFlags.MODAL,
+                message_type=Gtk.MessageType.ERROR,
+                buttons=Gtk.ButtonsType.OK,
+                text="Servis işlemi başarısız oldu",
+            )
+            dialog.format_secondary_text(res.stderr or res.message)
+            dialog.run()
+            dialog.destroy()
+        self.reload_async()
+
+    def _on_logs_clicked(self, _btn: Gtk.Button) -> None:
+        unit = self.selected_unit
+        if unit is None:
+            return
+        records = query_user_journal(unit=unit.name, limit=200)
+        text = export_journal_text(records) if records else "Bu birim için kullanıcı günlüğü kaydı bulunamadı."
+
+        dialog = Gtk.Dialog(
+            title=f"Günlükler — {unit.name}",
+            transient_for=self.window,
+            flags=Gtk.DialogFlags.MODAL,
         )
-        dialog = Gtk.Dialog(title=f"{u.name} — Logs", transient_for=self.window, modal=True)
-        dialog.set_default_size(760, 460)
-        dialog.add_button(self._tr("Kapat", "Close"), Gtk.ResponseType.CLOSE)
-        scroller = Gtk.ScrolledWindow()
-        tv = Gtk.TextView()
-        tv.set_editable(False)
-        tv.set_monospace(True)
-        tv.get_buffer().set_text(text)
-        scroller.add(tv)
-        dialog.get_content_area().pack_start(scroller, True, True, 0)
+        dialog.add_button("Kapat", Gtk.ResponseType.CLOSE)
+        dialog.set_default_size(720, 440)
+        area = dialog.get_content_area()
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_margin_top(10)
+        scroll.set_margin_bottom(10)
+        scroll.set_margin_start(10)
+        scroll.set_margin_end(10)
+        view = Gtk.TextView()
+        view.set_editable(False)
+        view.set_monospace(True)
+        view.get_buffer().set_text(text)
+        scroll.add(view)
+        area.pack_start(scroll, True, True, 0)
         dialog.show_all()
         dialog.run()
         dialog.destroy()

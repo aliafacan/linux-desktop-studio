@@ -35,6 +35,8 @@ from studio.ui.navigation import FOOTER_ITEMS, NAV_GROUPS, PAGE_ORDER
 from studio.ui.pages.diagnostics_page import DiagnosticsPageController
 from studio.ui.pages.history_page import HistoryPageController
 from studio.ui.pages.profiles_page import ProfilesPageController
+from studio.ui.pages.applications_page import ApplicationsPageController
+from studio.ui.pages.overview_page import OverviewPageController
 from studio.ui.pages.services_page import ServicesPageController
 from studio.ui.pages.startup_page import StartupPageController
 from studio.ui.theme_bridge import apply_studio_theme, build_studio_css
@@ -663,89 +665,19 @@ class IconSettingsWindow(Gtk.Window):
 
     def _on_header_search_changed(self, entry: Gtk.SearchEntry) -> None:
         query = entry.get_text().strip()
-        if hasattr(self, "applications_search_entry"):
+        if hasattr(self, "applications_page"):
+            self.applications_page.search_entry.set_text(query)
+        elif hasattr(self, "applications_search_entry"):
             self.applications_search_entry.set_text(query)
         if query and self._current_page_key == "overview":
             self._navigate_to("applications")
 
     def _build_overview_page(self, container: Gtk.Box) -> None:
-        self.overview_header = page_header()
-        container.pack_start(self.overview_header, False, False, 0)
-
-        self.overview_warning_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        container.pack_start(self.overview_warning_box, False, False, 0)
-
-        self.overview_sys_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.overview_sys_card.get_style_context().add_class("kit-card")
-        self.overview_sys_label = Gtk.Label(xalign=0)
-        self.overview_sys_label.set_line_wrap(True)
-        self.overview_sys_card.pack_start(self.overview_sys_label, False, False, 0)
-        container.pack_start(self.overview_sys_card, False, False, 0)
-
-        self.overview_metrics_flow = responsive_flowbox(spacing=12, max_per_line=4)
-        self.overview_metrics_flow.set_homogeneous(True)
-        container.pack_start(self.overview_metrics_flow, False, False, 0)
-
-        self.overview_quick_box = responsive_flowbox(spacing=8, max_per_line=5)
-        container.pack_start(self.overview_quick_box, False, False, 0)
-
-        self.overview_recent_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        container.pack_start(self.overview_recent_box, False, False, 0)
+        self.overview_page = OverviewPageController(self, container)
 
     def refresh_overview_metrics(self) -> None:
-        lang = self.preferences.language
-        tr = lang == "tr"
-        distro_id, _ = detect_distro_info()
-        de = os.environ.get("XDG_CURRENT_DESKTOP", "GNOME")
-        sess = os.environ.get("XDG_SESSION_TYPE", "x11").upper()
-        if hasattr(self, "overview_sys_label"):
-            self.overview_sys_label.set_text(
-                f"{'Sistem' if tr else 'System'}: {distro_id.title()}  •  "
-                f"{'Masaüstü' if tr else 'Desktop'}: {de}  •  "
-                f"{'Oturum' if tr else 'Session'}: {sess}"
-            )
-
-        if hasattr(self, "overview_metrics_flow"):
-            for child in self.overview_metrics_flow.get_children():
-                self.overview_metrics_flow.remove(child)
-
-            apps_val = str(len(self.applications)) if not self.applications_loading else "…"
-            startup_entries = getattr(self.startup_page, "entries", [])
-            enabled_startup = str(sum(1 for e in startup_entries if e.enabled))
-            units = getattr(self.services_page, "user_units", [])
-            svc_val = f"{sum(1 for u in units if u.active_state == 'active')} / {sum(1 for u in units if u.active_state == 'failed')}" if units else ("Bilinmiyor" if tr else "Unknown")
-            layouts_val = str(len(self.layout_store.load_all()))
-            profiles_val = str(len(self.profiles_page.profiles)) if hasattr(self, "profiles_page") else "0"
-            diag_val = str(len(getattr(self.diagnostics_page, "diagnostics", [])))
-            sd_val = ("Kurulu" if tr else "Installed") if find_sourcedock_binary() else ("Kurulu değil" if tr else "Absent")
-
-            cards = (
-                ("Uygulamalar" if tr else "Applications", apps_val, "view-app-grid-symbolic", "applications"),
-                ("Etkin Başlangıç" if tr else "Active Startup", enabled_startup, "system-run-symbolic", "startup"),
-                ("Servis (Aktif/Hata)" if tr else "Services (Run/Fail)", svc_val, "preferences-system-symbolic", "services"),
-                ("Kayıtlı Düzenler" if tr else "Saved Layouts", layouts_val, "view-paged-symbolic", "layouts"),
-                ("Profiller" if tr else "Profiles", profiles_val, "document-properties-symbolic", "profiles"),
-                ("Tanılama" if tr else "Diagnostics", diag_val, "dialog-information-symbolic", "diagnostics"),
-                ("SourceDock", sd_val, "folder-remote-symbolic", "applications"),
-            )
-            for title, val, icon_n, target in cards:
-                self.overview_metrics_flow.add(
-                    metric_card(title, val, icon_name=icon_n, on_click=lambda t_key=target: self._navigate_to(t_key))
-                )
-            self.overview_metrics_flow.show_all()
-
-        if hasattr(self, "overview_quick_box"):
-            for child in self.overview_quick_box.get_children():
-                self.overview_quick_box.remove(child)
-            for lbl_tr, lbl_en, target in (
-                ("Yeni Profil", "New Profile", "profiles"),
-                ("Başlangıç Girdileri", "Startup Apps", "startup"),
-                ("Tanılamayı Aç", "Open Diagnostics", "diagnostics"),
-            ):
-                b = Gtk.Button(label=lbl_tr if tr else lbl_en)
-                b.connect("clicked", lambda _b, t_key=target: self._navigate_to(t_key))
-                self.overview_quick_box.add(b)
-            self.overview_quick_box.show_all()
+        if hasattr(self, "overview_page"):
+            self.overview_page.refresh()
 
     def _build_placeholder_page(self, page_key: str, icon_name: str) -> None:
         container = self._page_builders[page_key]
@@ -1060,229 +992,8 @@ class IconSettingsWindow(Gtk.Window):
         container.pack_start(self.layouts_status, False, False, 0)
 
     def _build_applications_page(self, container: Gtk.Box) -> None:
-        self.applications_title_label = Gtk.Label()
-        self.applications_title_label.set_xalign(0)
-        container.pack_start(self.applications_title_label, False, False, 0)
-
-        self.applications_subtitle_label = Gtk.Label()
-        self.applications_subtitle_label.set_xalign(0)
-        self.applications_subtitle_label.set_line_wrap(True)
-        self.applications_subtitle_label.get_style_context().add_class("dim-label")
-        container.pack_start(self.applications_subtitle_label, False, False, 0)
-
-        toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        container.pack_start(toolbar, False, False, 0)
-
-        search_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        toolbar.pack_start(search_row, False, False, 0)
-
-        self.applications_search_entry = Gtk.SearchEntry()
-        self.applications_search_entry.set_hexpand(True)
-        self.applications_search_entry.connect("search-changed", self.on_applications_search_changed)
-        search_row.pack_start(self.applications_search_entry, True, True, 0)
-
-        self.applications_refresh_btn = Gtk.Button()
-        self.applications_refresh_btn.connect("clicked", self.on_reload_applications)
-        search_row.pack_start(self.applications_refresh_btn, False, False, 0)
-
-        self.applications_check_updates_btn = Gtk.Button()
-        self.applications_check_updates_btn.set_no_show_all(True)
-        self.applications_check_updates_btn.hide()
-
-        self.applications_update_all_btn = Gtk.Button()
-        self.applications_update_all_btn.set_no_show_all(True)
-        self.applications_update_all_btn.hide()
-
-        self.applications_export_btn = Gtk.Button(
-            label="Envanteri Dışa Aktar" if self.preferences.language == "tr" else "Export Inventory"
-        )
-        self.applications_export_btn.connect("clicked", self.on_export_applications_inventory)
-        search_row.pack_start(self.applications_export_btn, False, False, 0)
-
-        self.applications_sourcedock_btn = Gtk.Button(
-            label="SourceDock'ta Aç" if self.preferences.language == "tr" else "Open in SourceDock"
-        )
-        self.applications_sourcedock_btn.get_style_context().add_class("suggested-action")
-        self.applications_sourcedock_btn.set_sensitive(bool(find_sourcedock_binary()))
-        self.applications_sourcedock_btn.connect("clicked", self.on_open_selected_in_sourcedock)
-        search_row.pack_start(self.applications_sourcedock_btn, False, False, 0)
-
-        self.applications_sd_updates_btn = Gtk.Button(
-            label="Güncellemeler (SourceDock)" if self.preferences.language == "tr" else "Updates (SourceDock)"
-        )
-        self.applications_sd_updates_btn.set_sensitive(bool(find_sourcedock_binary()))
-        self.applications_sd_updates_btn.connect("clicked", lambda _b: open_sourcedock_updates())
-        search_row.pack_start(self.applications_sd_updates_btn, False, False, 0)
-
-        filter_row = Gtk.FlowBox()
-        filter_row.set_selection_mode(Gtk.SelectionMode.NONE)
-        filter_row.set_column_spacing(6)
-        filter_row.set_row_spacing(6)
-        filter_row.set_max_children_per_line(10)
-        toolbar.pack_start(filter_row, False, False, 0)
-        for source in ("all", "updates", SOURCE_APT, SOURCE_FLATPAK, SOURCE_SNAP, SOURCE_APPIMAGE):
-            button = Gtk.ToggleButton()
-            button.get_style_context().add_class("filter-chip")
-            button.connect("toggled", self.on_application_filter_toggled, source)
-            filter_row.add(button)
-            self.application_filter_buttons[source] = button
-        self.application_filter_buttons["all"].set_active(True)
-
-        self.applications_summary_label = Gtk.Label()
-        self.applications_summary_label.set_xalign(0)
-        self.applications_summary_label.get_style_context().add_class("dim-label")
-        container.pack_start(self.applications_summary_label, False, False, 0)
-
-        # TreeView store
-        self.applications_store = Gtk.ListStore(
-            GdkPixbuf.Pixbuf,     # _AC_ICON
-            str,                   # _AC_NAME
-            str,                   # _AC_SOURCE
-            str,                   # _AC_VERSION
-            int,                   # _AC_SIZE_KIB
-            str,                   # _AC_SIZE_STR
-            str,                   # _AC_LAST_UPDATED
-            str,                   # _AC_LOCATION
-            GObject.TYPE_PYOBJECT, # _AC_APP
-        )
-
-        self.applications_tree = Gtk.TreeView(model=self.applications_store)
-        self.applications_tree.set_headers_visible(True)
-        self.applications_tree.set_activate_on_single_click(False)
-        self.applications_tree.set_enable_search(False)
-        self.applications_tree.set_rubber_banding(False)
-        self.applications_tree.get_style_context().add_class("applications-tree")
-        self.applications_tree.connect("row-activated", self.on_application_tree_activated)
-        self.applications_tree.connect("button-press-event", self.on_application_tree_button_press)
-
-        selection = self.applications_tree.get_selection()
-        selection.set_mode(Gtk.SelectionMode.SINGLE)
-        selection.connect("changed", self.on_application_selection_changed)
-
-        # Column: App (icon + name)
-        app_col = Gtk.TreeViewColumn()
-        self.applications_tree_col_app = app_col
-        icon_renderer = Gtk.CellRendererPixbuf()
-        icon_renderer.set_property("xpad", 4)
-        icon_renderer.set_property("ypad", 3)
-        icon_renderer.set_fixed_size(34, 34)
-        name_renderer = Gtk.CellRendererText()
-        name_renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
-        app_col.pack_start(icon_renderer, False)
-        app_col.pack_start(name_renderer, True)
-        app_col.add_attribute(icon_renderer, "pixbuf", _AC_ICON)
-        app_col.add_attribute(name_renderer, "text", _AC_NAME)
-        app_col.set_sort_column_id(_AC_NAME)
-        app_col.set_resizable(True)
-        app_col.set_expand(True)
-        app_col.set_min_width(180)
-        self.applications_tree.append_column(app_col)
-
-        # Column: Source
-        source_renderer = Gtk.CellRendererText()
-        source_col = Gtk.TreeViewColumn()
-        self.applications_tree_col_source = source_col
-        source_col.pack_start(source_renderer, True)
-        source_col.add_attribute(source_renderer, "text", _AC_SOURCE)
-        source_col.set_sort_column_id(_AC_SOURCE)
-        source_col.set_resizable(True)
-        source_col.set_fixed_width(90)
-        self.applications_tree.append_column(source_col)
-
-        # Column: Version
-        version_renderer = Gtk.CellRendererText()
-        version_renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
-        version_col = Gtk.TreeViewColumn()
-        self.applications_tree_col_version = version_col
-        version_col.pack_start(version_renderer, True)
-        version_col.add_attribute(version_renderer, "text", _AC_VERSION)
-        version_col.set_sort_column_id(_AC_VERSION)
-        version_col.set_resizable(True)
-        version_col.set_fixed_width(100)
-        self.applications_tree.append_column(version_col)
-
-        # Column: Size
-        size_renderer = Gtk.CellRendererText()
-        size_col = Gtk.TreeViewColumn()
-        self.applications_tree_col_size = size_col
-        size_col.pack_start(size_renderer, True)
-        size_col.add_attribute(size_renderer, "text", _AC_SIZE_STR)
-        size_col.set_sort_column_id(_AC_SIZE_KIB)
-        size_col.set_resizable(True)
-        size_col.set_fixed_width(90)
-        self.applications_tree.append_column(size_col)
-
-        # Column: Last Updated
-        date_renderer = Gtk.CellRendererText()
-        date_col = Gtk.TreeViewColumn()
-        self.applications_tree_col_date = date_col
-        date_col.pack_start(date_renderer, True)
-        date_col.add_attribute(date_renderer, "text", _AC_LAST_UPDATED)
-        date_col.set_sort_column_id(_AC_LAST_UPDATED)
-        date_col.set_resizable(True)
-        date_col.set_fixed_width(130)
-        self.applications_tree.append_column(date_col)
-
-        # Column: Location
-        location_renderer = Gtk.CellRendererText()
-        location_renderer.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
-        location_col = Gtk.TreeViewColumn()
-        self.applications_tree_col_location = location_col
-        location_col.pack_start(location_renderer, True)
-        location_col.add_attribute(location_renderer, "text", _AC_LOCATION)
-        location_col.set_sort_column_id(_AC_LOCATION)
-        location_col.set_resizable(True)
-        location_col.set_expand(True)
-        location_col.set_min_width(120)
-        self.applications_tree.append_column(location_col)
-
-        applications_scroller = Gtk.ScrolledWindow()
-        applications_scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        applications_scroller.add(self.applications_tree)
-        container.pack_start(applications_scroller, True, True, 0)
-
-        # Action bar below tree
-        action_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        action_bar.get_style_context().add_class("action-bar")
-        container.pack_start(action_bar, False, False, 0)
-
-        self.applications_launch_btn = Gtk.Button()
-        self.applications_launch_btn.connect("clicked", lambda _b: self._on_selected_app_action(self.on_launch_application))
-        action_bar.pack_start(self.applications_launch_btn, False, False, 0)
-
-        self.applications_action_update_btn = Gtk.Button()
-        self.applications_action_update_btn.connect("clicked", lambda _b: self._on_selected_app_action(self.on_update_application))
-        action_bar.pack_start(self.applications_action_update_btn, False, False, 0)
-
-        self.applications_action_location_btn = Gtk.Button()
-        self.applications_action_location_btn.connect("clicked", lambda _b: self._on_selected_app_action(self.on_open_application_location))
-        action_bar.pack_start(self.applications_action_location_btn, False, False, 0)
-
-        self.applications_action_remove_btn = Gtk.Button()
-        self.applications_action_remove_btn.get_style_context().add_class("outline-danger")
-        self.applications_action_remove_btn.connect("clicked", lambda _b: self._on_selected_app_action(self.on_remove_application))
-        action_bar.pack_start(self.applications_action_remove_btn, False, False, 0)
-
-        # All action bar buttons start disabled
-        for btn in (self.applications_launch_btn, self.applications_action_update_btn,
-                    self.applications_action_location_btn, self.applications_action_remove_btn):
-            btn.set_sensitive(False)
-
-        self.applications_diagnostics_expander = Gtk.Expander()
-        self.applications_diagnostics_expander.get_style_context().add_class("diagnostics-expander")
-        diagnostics_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        diagnostics_box.set_border_width(8)
-        self.applications_diagnostics_label = Gtk.Label()
-        self.applications_diagnostics_label.set_xalign(0)
-        self.applications_diagnostics_label.set_line_wrap(True)
-        self.applications_diagnostics_label.get_style_context().add_class("dim-label")
-        diagnostics_box.pack_start(self.applications_diagnostics_label, False, False, 0)
-        self.applications_diagnostics_list = Gtk.ListBox()
-        self.applications_diagnostics_list.set_selection_mode(Gtk.SelectionMode.NONE)
-        diagnostics_box.pack_start(self.applications_diagnostics_list, False, False, 0)
-        self.applications_diagnostics_expander.add(diagnostics_box)
-        container.pack_start(self.applications_diagnostics_expander, False, False, 0)
-
+        self.applications_page = ApplicationsPageController(self, container)
+        self.application_filter_buttons = self.applications_page.filter_buttons
         self.applications_status = Gtk.Label()
         self.applications_status.set_xalign(0)
         self.applications_status.set_line_wrap(True)
@@ -1405,7 +1116,8 @@ class IconSettingsWindow(Gtk.Window):
         return items
 
     def _render_applications_list(self) -> None:
-        if not hasattr(self, "applications_store"):
+        if hasattr(self, "applications_page"):
+            self.applications_page.render()
             return
 
         self.applications_store.clear()
@@ -1493,6 +1205,9 @@ class IconSettingsWindow(Gtk.Window):
         return canvas
 
     def _render_application_diagnostics(self) -> None:
+        if hasattr(self, "applications_page"):
+            self.applications_page.render()
+            return
         for row in self.applications_diagnostics_list.get_children():
             self.applications_diagnostics_list.remove(row)
 
@@ -1525,6 +1240,9 @@ class IconSettingsWindow(Gtk.Window):
         self.applications_diagnostics_list.show_all()
 
     def _set_application_controls_sensitive(self, enabled: bool) -> None:
+        if hasattr(self, "applications_page"):
+            self.applications_page.render()
+            return
         sensitive = enabled and not self.applications_loading
         for widget in (
             self.applications_refresh_btn,
@@ -1564,25 +1282,8 @@ class IconSettingsWindow(Gtk.Window):
                     btn.set_tooltip_text(text)
                     btn.get_accessible().set_name(text)
 
-        self.overview_header.set_texts(t(language, "overview_title"), t(language, "overview_subtitle"))
-        for child in self.overview_warning_box.get_children():
-            self.overview_warning_box.remove(child)
-        if self.backend is None:
-            self.overview_warning_box.pack_start(
-                inline_banner(
-                    t(language, "icon_backend_unavailable_body"),
-                    role="warning",
-                    title=t(language, "icon_backend_unavailable_title"),
-                    language=language,
-                ),
-                False,
-                False,
-                0,
-            )
-            self.overview_warning_box.show_all()
-
-        if hasattr(self, "overview_cards"):
-            pass
+        if hasattr(self, "overview_header"):
+            self.overview_header.set_texts(t(language, "overview_title"), t(language, "overview_subtitle"))
 
         for child in self.icon_backend_banner_box.get_children():
             self.icon_backend_banner_box.remove(child)
@@ -1678,29 +1379,9 @@ class IconSettingsWindow(Gtk.Window):
         self.layouts_reload_btn.set_label(t(language, "menu_refresh_layouts"))
         self.layouts_desktop_count_label.set_text(t(language, "layouts_desktop_summary").format(count=self.desktop_item_count))
         self.layouts_startup_label.set_text(self._startup_summary_text())
-        self.applications_refresh_btn.set_label(t(language, "applications_refresh"))
-        self.applications_check_updates_btn.set_label(t(language, "applications_check_updates"))
-        self.applications_update_all_btn.set_label(t(language, "applications_update_all"))
-        self.applications_title_label.set_markup(f'<span size="large" weight="bold">{t(language, "applications_title")}</span>')
-        self.applications_subtitle_label.set_text(t(language, "applications_subtitle"))
-        self.applications_search_entry.set_placeholder_text(t(language, "applications_search_placeholder"))
-        # Column headers
-        self.applications_tree_col_app.set_title(t(language, "applications_col_app"))
-        self.applications_tree_col_source.set_title(t(language, "applications_col_source"))
-        self.applications_tree_col_version.set_title(t(language, "applications_col_version"))
-        self.applications_tree_col_size.set_title(t(language, "applications_col_size"))
-        self.applications_tree_col_date.set_title(t(language, "applications_col_date"))
-        self.applications_tree_col_location.set_title(t(language, "applications_col_location"))
-        # Action bar
-        self.applications_launch_btn.set_label(t(language, "applications_launch"))
-        self.applications_action_update_btn.set_label(t(language, "applications_update"))
-        self.applications_action_location_btn.set_label(t(language, "applications_open_location"))
-        self.applications_action_remove_btn.set_label(t(language, "applications_remove"))
-        self.applications_diagnostics_expander.set_label(t(language, "applications_diagnostics"))
-        # Filter chips
-        for source, button in self.application_filter_buttons.items():
-            button.set_label(self._application_source_label(source))
-        self._render_applications_list()
+        if hasattr(self, "applications_page"):
+            self.applications_page.refresh_texts()
+            self.applications_page.render()
         if not self.selected_desktop_path:
             self._set_desktop_status(t(language, "desktop_select_hint"), "#666666")
         if not self.selected_layout_key:

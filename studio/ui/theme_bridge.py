@@ -205,7 +205,12 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
 .kit-window list.kit-list-card row:selected:focus,
 .kit-window listbox.kit-list-card row:selected,
 .kit-window listbox.kit-list-card row:selected:focus {
-  background-color: @kit_selection;
+  background-color: alpha(@kit_accent, 0.22);
+  color: @kit_text;
+}
+
+.kit-window list.kit-list-card row:selected label,
+.kit-window listbox.kit-list-card row:selected label {
   color: @kit_text;
 }
 
@@ -362,7 +367,7 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
 }
 
 .kit-metric-value {
-  font-size: 20pt;
+  font-size: 24pt;
   font-weight: 700;
   color: @kit_text;
 }
@@ -371,7 +376,8 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   background-color: @kit_surface;
   border: 1px solid @kit_border;
   border-radius: 10px;
-  padding: 14px 16px;
+  padding: 16px 18px;
+  min-width: 190px;
 }
 
 .kit-window button.kit-metric-card:hover {

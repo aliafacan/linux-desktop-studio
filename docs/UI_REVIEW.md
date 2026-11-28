@@ -28,3 +28,32 @@
 - **Testler**: `34/34` test geçti (`xvfb-run -a env PYTHONPATH=. pytest -v tests/`).
 - **Ekran Görüntüleri**: `artifacts/ui-review-v2/` ve `artifacts/desktop-studio-v3-ui-review-v2.zip`.
 - **Debian Paketi**: `dist/zorin-icon-settings_3.0.0_all.deb` yeniden derlendi.
+
+---
+
+# Faz 6.2 – Sayfa Bazlı UI Yeniden Tasarımı (Genel Bakış, Uygulama Envanteri, Arka Plan Servisleri)
+
+## 1. Kapsam ve Yapılan Değişiklikler
+
+Bu aşamada yalnızca ilk üç ekran yeniden tasarlandı ve ana pencereye (`ui.py`) bağlandı:
+
+- **Genel Bakış (`studio/ui/pages/overview_page.py`, `OverviewPageController`)**:
+  - Ayrı `Sistem Bilgileri` ızgara kartı (`İşletim Sistemi`, `Masaüstü Ortamı`, `GNOME Sürümü`, `Oturum`), `SourceDock Entegrasyonu` kartı (`SourceDock` ve `Güncellemeler` düğmeleri), tıklanabilir `metric_card()` özet kartları (`24pt` değerler), `Hızlı İşlemler` ve `Son İşlemler` bölümleri eklendi.
+  - Yükleme tamamlanmadan önce `0` yerine `…` / `Bilinmiyor` gösterilmesi sağlandı.
+- **Uygulama Envanteri (`studio/ui/pages/applications_page.py`, `ApplicationsPageController`)**:
+  - Eski `Gtk.TreeView` + alt eylem çubuğu kaldırılarak modern `Gtk.ListBox` + seçili uygulama ayrıntı kartı (`detail_card`) yapısına geçildi.
+  - Her satırda ikon, uygulama adı, paket kimliği + kurulum kapsamı (`Kullanıcı` / `Sistem`), sürüm, kaynak rozeti (`APT`/`FLATPAK`/`SNAP`/`APPIMAGE`) ve başlangıç ilişkisi rozeti (`Başlangıçta`) gösterilir.
+  - Seçim yapıldığında açılan ayrıntı kartı üzerinden `Başlat`, `SourceDock'ta Ayrıntılar` (`--details`), `SourceDock ile Kaldır` (`--uninstall`) ve üst araç çubuğundaki `SourceDock Güncellemeleri` (`--updates`) çağrıları doğrulandı.
+  - Boş durum, arama sonucu yok ve sağlayıcı hatası durumları için ayrı `Gtk.Stack` görünümleri eklendi.
+- **Arka Plan Servisleri (`studio/ui/pages/services_page.py`, `ServicesPageController`)**:
+  - Üste 3 tıklanabilir özet kartı eklendi (`Çalışan Servisler`, `Başarısız Servisler`, `Etkin Birimler`); ilk yükleme öncesi `—` gösterilir.
+  - `unit_file_state` ve `active_state`/`sub_state` değerleri için ham İngilizce dizgeler yerine yerelleştirilmiş ayrı rozetler (`Etkin`, `Devre Dışı`, `Statik`, `Maskeli`, `Çalışıyor`, `Başarısız`, `Etkin Değil`, `Salt Okunur`, `Korumalı`) eklendi.
+  - Seçili servis olmadığında `detail_card` ve eylem düğmeleri gizlenir; seçim yapıldığında PID, CPU%, RAM (`rss_kib` üzerinden MB), son başlatma, sonuç durumu, birim dosyası yolu ve `Günlükler` / güvenli servis eylem düğmeleri gösterilir.
+  - `systemctl` erişim hatası için `"empty"` durumundan ayrı `"unavailable"` hata durumu eklendi.
+  - Dar ekranlarda (`1024×768` ve `800×600`) taşmayı önlemek için araç çubuğu iki satıra sarıldı (`Kullanıcı` / `Sistem (Salt Okunur)`).
+
+## 2. Doğrulama
+
+- **Testler**: `tests/test_faz6_2_three_pages.py` dahil `37/37` test geçti (`xvfb-run -a env PYTHONPATH=. /home/ali/Desktop/projeler/zorin/zorin-ui-kit/.venv/bin/pytest -v tests/`).
+- **Görsel Doğrulama**: Açık/koyu tema, `800×600`, `1024×768`, `1366×768`, `%100`/`%125` ölçek, seçili ayrıntı paneli, boş durum ve erişilemeyen systemd durumu için 21 ekran görüntüsü `artifacts/ui-review-v3/` ve `artifacts/desktop-studio-v3-ui-review-v3.zip` altında üretilip incelendi.
+- **Paketleme**: `bash build_deb.sh` ile `dist/zorin-icon-settings_3.0.0_all.deb` yeniden derlendi.
