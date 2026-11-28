@@ -89,13 +89,14 @@ def main() -> int:
 
     Gtk.Window.set_default_icon_name(APP_ICON_NAME)
 
+    backend = None
+    backend_error = ""
     try:
         backend = IconSettingsBackend()
     except BackendError as exc:
-        show_error_dialog(preferences.language, str(exc))
-        return 1
+        backend_error = str(exc)
 
-    window = IconSettingsWindow(backend, preferences_store)
+    window = IconSettingsWindow(backend, preferences_store, backend_error=backend_error)
     window.connect("destroy", Gtk.main_quit)
     window.show_all()
     Gtk.main()

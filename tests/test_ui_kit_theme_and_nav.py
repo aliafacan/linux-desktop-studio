@@ -1,0 +1,59 @@
+from __future__ import annotations
+
+import preferences
+from preferences import AppPreferences, PreferencesStore
+from studio.ui.navigation import FOOTER_ITEMS, NAV_GROUPS, PAGE_ORDER
+from studio.ui.theme_bridge import build_studio_css, resolve_theme_mode, scale_factor
+
+
+def test_navigation_structure_complete():
+    nav_keys = [item.key for _grp, items in NAV_GROUPS for item in items]
+    assert nav_keys == [
+        "overview",
+        "icon_settings",
+        "launchers",
+        "layouts",
+        "applications",
+        "startup",
+        "services",
+        "diagnostics",
+        "profiles",
+        "history",
+    ]
+    assert [item.key for item in FOOTER_ITEMS] == ["settings", "help"]
+    assert list(PAGE_ORDER) == [*nav_keys, "help"]
+
+
+def test_theme_bridge_builds_desktop_studio_css():
+    assert scale_factor("90") == 0.9
+    assert scale_factor("100") == 1.0
+    assert scale_factor("110") == 1.1
+    assert scale_factor("125") == 1.25
+    assert resolve_theme_mode("dark") == "dark"
+    assert resolve_theme_mode("light") == "light"
+
+    css_light = build_studio_css("light", "100")
+    css_dark = build_studio_css("dark", "125")
+    assert "#1A5FB4" in css_light
+    assert "#63B3ED" in css_dark
+    assert ".kit-sidebar" in css_light
+    assert ".kit-nav-btn" in css_dark
+
+
+def test_preferences_store_supports_system_theme_and_scale(tmp_path, monkeypatch):
+    cfg_dir = tmp_path / "zorin-icon-settings"
+    cfg_path = cfg_dir / "settings.json"
+    monkeypatch.setattr(preferences, "CONFIG_DIR", str(cfg_dir))
+    monkeypatch.setattr(preferences, "CONFIG_PATH", str(cfg_path))
+
+    store = PreferencesStore()
+    loaded = store.load()
+    assert loaded.theme == "system"
+    assert loaded.scale == "100"
+
+    store.save(AppPreferences(language="en", theme="light", scale="125", startup_layout_key="work"))
+    reloaded = store.load()
+    assert reloaded.language == "en"
+    assert reloaded.theme == "light"
+    assert reloaded.scale == "125"
+    assert reloaded.startup_layout_key == "work"

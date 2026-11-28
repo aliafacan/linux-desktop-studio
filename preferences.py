@@ -12,13 +12,15 @@ import os
 CONFIG_DIR = os.path.join(os.path.expanduser("~"), ".config", "zorin-icon-settings")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "settings.json")
 SUPPORTED_LANGUAGES = {"tr", "en"}
-SUPPORTED_THEMES = {"dark", "light"}
+SUPPORTED_THEMES = {"system", "dark", "light"}
+SUPPORTED_SCALES = {"90", "100", "110", "125"}
 
 
 @dataclass
 class AppPreferences:
     language: str
-    theme: str
+    theme: str = "system"
+    scale: str = "100"
     startup_layout_key: str | None = None
 
 
@@ -26,7 +28,8 @@ class PreferencesStore:
     def load(self) -> AppPreferences:
         defaults = AppPreferences(
             language=self._default_language(),
-            theme="dark",
+            theme="system",
+            scale="100",
         )
 
         try:
@@ -35,15 +38,26 @@ class PreferencesStore:
         except (OSError, ValueError, TypeError):
             return defaults
 
+        if not isinstance(raw, dict):
+            return defaults
+
         language = raw.get("language", defaults.language)
         theme = raw.get("theme", defaults.theme)
+        scale = str(raw.get("scale", defaults.scale))
         startup_layout_key = raw.get("startup_layout_key")
         if language not in SUPPORTED_LANGUAGES:
             language = defaults.language
         if theme not in SUPPORTED_THEMES:
             theme = defaults.theme
+        if scale not in SUPPORTED_SCALES:
+            scale = defaults.scale
 
-        return AppPreferences(language=language, theme=theme, startup_layout_key=startup_layout_key)
+        return AppPreferences(
+            language=language,
+            theme=theme,
+            scale=scale,
+            startup_layout_key=startup_layout_key,
+        )
 
     def save(self, preferences: AppPreferences) -> None:
         os.makedirs(CONFIG_DIR, exist_ok=True)
