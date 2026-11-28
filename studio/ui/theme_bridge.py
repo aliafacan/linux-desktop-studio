@@ -368,7 +368,12 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   opacity: 0.55;
 }
 
-.kit-badge {
+.kit-window entry placeholder {
+  color: @kit_muted;
+  opacity: 1.0;
+}
+
+.kit-window label.kit-badge {
   background-color: @kit_selection;
   color: @kit_text;
   border-radius: 6px;
@@ -376,19 +381,30 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   font-weight: 600;
 }
 
-.kit-badge-success {
+.kit-window label.kit-badge-info {
+  background-color: alpha(@kit_accent, 0.16);
+  color: @kit_accent;
+}
+
+.kit-window label.kit-badge-neutral,
+.kit-window label.kit-badge-muted {
+  background-color: alpha(@kit_muted, 0.16);
+  color: @kit_muted;
+}
+
+.kit-window label.kit-badge-success {
   background-color: alpha(@kit_success, 0.16);
   color: @kit_success;
 }
 
-.kit-badge-warning {
+.kit-window label.kit-badge-warning {
   background-color: alpha(@kit_warning, 0.16);
   color: @kit_warning;
 }
 
 .kit-window label.kit-badge-error,
 .kit-window label.kit-badge-danger {
-  background-color: alpha(@kit_error, 0.16);
+  background-color: alpha(@kit_error, 0.18);
   color: @kit_error;
 }
 

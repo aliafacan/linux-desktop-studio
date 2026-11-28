@@ -1,18 +1,18 @@
-"""XDG Autostart Manager page (Faz 2)."""
+"""Redesigned XDG Autostart Manager page (Faz 6.3)."""
 
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gio, GLib, Gtk, Pango
+from gi.repository import GdkPixbuf, Gio, GLib, Gtk, Pango
 
 from zorin_ui.gtk3 import empty_state, inline_banner, page_header, resolve_symbolic_icon
 
 from studio.core.app_inventory import open_in_sourcedock_details
 from studio.core.history import ActionHistoryStore
-from studio.ui.components import responsive_flowbox, status_badge
 from studio.startup.xdg_autostart import (
     XdgAutostartEntry,
     create_xdg_autostart_entry,
@@ -24,6 +24,38 @@ from studio.startup.xdg_autostart import (
     update_xdg_autostart_entry,
     user_autostart_dir,
 )
+from studio.ui.components import metric_card, responsive_flowbox, status_badge
+
+
+def localize_autostart_issue(code: str, lang: str = "tr") -> tuple[str, str]:
+    """Return (localized_label, badge_role) for an internal autostart issue code."""
+    tr = lang == "tr"
+    mapping = {
+        "missing_executable": (
+            "Çalıştırılabilir dosya bulunamadı" if tr else "Executable not found",
+            "danger",
+        ),
+        "invalid_working_dir": (
+            "Geçersiz çalışma dizini" if tr else "Invalid working directory",
+            "warning",
+        ),
+        "incompatible_condition": (
+            "Koşullu masaüstü kuralı" if tr else "Desktop condition rule",
+            "info",
+        ),
+        "broken_symlink": (
+            "Bozuk sembolik bağlantı" if tr else "Broken symbolic link",
+            "danger",
+        ),
+    }
+    return mapping.get(code, (code, "warning"))
+
+
+def is_blocking_issue(entry: XdgAutostartEntry) -> bool:
+    """OnlyShowIn/NotShowIn conditions alone are informational, not automatic failures."""
+    if entry.broken_symlink:
+        return True
+    return any(code != "incompatible_condition" for code in entry.issues)
 
 
 class StartupPageController:
@@ -38,6 +70,7 @@ class StartupPageController:
         self.selected_entry: XdgAutostartEntry | None = None
         self.filter_mode = "all"
         self.search_text = ""
+        self._has_loaded = False
         self._monitor = None
         self._build_ui()
         self._start_monitor()
@@ -50,12 +83,14 @@ class StartupPageController:
 
     def _build_ui(self) -> None:
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.new_btn = Gtk.Button(label=self._tr("Yeni Girdi", "New Entry"))
+        actions.set_halign(Gtk.Align.START)
+        self.new_btn = Gtk.Button(label=self._tr("Yeni Başlangıç Girdisi", "New Startup Entry"))
         self.new_btn.get_style_context().add_class("suggested-action")
         self.new_btn.connect("clicked", self._on_new_entry)
         actions.pack_start(self.new_btn, False, False, 0)
 
         self.refresh_btn = Gtk.Button(label=self._tr("Yenile", "Refresh"))
+        self.refresh_btn.get_style_context().add_class("kit-secondary-action")
         self.refresh_btn.connect("clicked", lambda _b: self.reload())
         actions.pack_start(self.refresh_btn, False, False, 0)
 
@@ -69,24 +104,32 @@ class StartupPageController:
         )
         self.container.pack_start(self.header, False, False, 0)
 
+        # Summary metric cards
+        self.summary_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.summary_row.set_homogeneous(True)
+        self.container.pack_start(self.summary_row, False, False, 0)
+        self._render_summary()
+
         self.banner_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.container.pack_start(self.banner_box, False, False, 0)
 
-        toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Başlangıç girdisi ara...", "Search startup entries..."))
         self.search_entry.set_hexpand(True)
         self.search_entry.connect("search-changed", self._on_search_changed)
         toolbar.pack_start(self.search_entry, False, False, 0)
 
-        chip_flow = responsive_flowbox(spacing=6, max_per_line=6)
+        chip_flow = responsive_flowbox(spacing=6, max_per_line=7)
         self.filter_buttons: dict[str, Gtk.ToggleButton] = {}
         for key, tr_lbl, en_lbl in (
             ("all", "Tümü", "All"),
             ("user", "Kullanıcı", "User"),
             ("system", "Sistem", "System"),
-            ("studio", "Studio", "Studio"),
+            ("enabled", "Etkin", "Enabled"),
+            ("disabled", "Devre Dışı", "Disabled"),
             ("issues", "Sorunlu", "Issues"),
+            ("studio", "Studio", "Studio"),
         ):
             btn = Gtk.ToggleButton(label=self._tr(tr_lbl, en_lbl))
             btn.get_style_context().add_class("filter-chip")
@@ -99,15 +142,16 @@ class StartupPageController:
         self.container.pack_start(toolbar, False, False, 0)
 
         self.list_stack = Gtk.Stack()
+        self.list_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self.list_stack.set_vexpand(True)
         self.container.pack_start(self.list_stack, True, True, 0)
 
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroller.set_min_content_height(260)
+        scroller.set_min_content_height(240)
         self.listbox = Gtk.ListBox()
-        self.listbox.get_style_context().add_class("kit-list-card")
         self.listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.listbox.get_style_context().add_class("kit-list-card")
         self.listbox.connect("row-selected", self._on_row_selected)
         scroller.add(self.listbox)
         self.list_stack.add_named(scroller, "list")
@@ -115,32 +159,55 @@ class StartupPageController:
         self.empty_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.list_stack.add_named(self.empty_holder, "empty")
 
-        action_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        # Selected entry detail card (hidden until selected on wide windows)
+        self.detail_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.detail_card.get_style_context().add_class("kit-card")
+        self.detail_card.set_no_show_all(True)
+        self.detail_card.set_visible(False)
+
+        self.detail_title = Gtk.Label(xalign=0)
+        self.detail_title.get_style_context().add_class("kit-section-title")
+        self.detail_card.pack_start(self.detail_title, False, False, 0)
+
+        self.detail_meta = Gtk.Label(xalign=0)
+        self.detail_meta.set_line_wrap(True)
+        self.detail_meta.set_selectable(True)
+        self.detail_meta.get_style_context().add_class("dim-label")
+        self.detail_card.pack_start(self.detail_meta, False, False, 0)
+
+        self.detail_warnings_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.detail_card.pack_start(self.detail_warnings_box, False, False, 0)
+
+        detail_actions = responsive_flowbox(spacing=8, max_per_line=5)
         self.edit_btn = Gtk.Button(label=self._tr("Düzenle", "Edit"))
         self.edit_btn.connect("clicked", self._on_edit_entry)
+        detail_actions.add(self.edit_btn)
+
+        self.test_btn = Gtk.Button(label=self._tr("Test Çalıştır", "Test Launch"))
+        self.test_btn.connect("clicked", self._on_test_entry)
+        detail_actions.add(self.test_btn)
+
+        self.open_file_btn = Gtk.Button(label=self._tr("Dosyayı Aç", "Open File"))
+        self.open_file_btn.connect("clicked", self._on_open_file)
+        detail_actions.add(self.open_file_btn)
+
+        self.sourcedock_btn = Gtk.Button(label=self._tr("SourceDock Ayrıntıları", "SourceDock Details"))
+        self.sourcedock_btn.connect("clicked", self._on_open_sourcedock)
+        detail_actions.add(self.sourcedock_btn)
+
         self.remove_btn = Gtk.Button(label=self._tr("Kaldır", "Remove"))
         self.remove_btn.get_style_context().add_class("destructive-action")
         self.remove_btn.connect("clicked", self._on_remove_entry)
-        self.test_btn = Gtk.Button(label=self._tr("Test Çalıştır", "Test Launch"))
-        self.test_btn.connect("clicked", self._on_test_entry)
-        self.sourcedock_btn = Gtk.Button(label=self._tr("SourceDock Ayrıntıları", "SourceDock Details"))
-        self.sourcedock_btn.connect("clicked", self._on_open_sourcedock)
+        detail_actions.add(self.remove_btn)
 
-        for b in (self.edit_btn, self.remove_btn, self.test_btn, self.sourcedock_btn):
-            b.set_sensitive(False)
-            action_bar.pack_start(b, False, False, 0)
-        self.container.pack_start(action_bar, False, False, 0)
-
-        self.detail_label = Gtk.Label(xalign=0)
-        self.detail_label.set_line_wrap(True)
-        self.detail_label.get_style_context().add_class("dim-label")
-        self.container.pack_start(self.detail_label, False, False, 0)
+        self.detail_card.pack_start(detail_actions, False, False, 0)
+        self.container.pack_start(self.detail_card, False, False, 0)
 
     def _start_monitor(self) -> None:
         try:
-            usr_dir = user_autostart_dir()
-            usr_dir.mkdir(parents=True, exist_ok=True)
-            gfile = Gio.File.new_for_path(str(usr_dir))
+            d = user_autostart_dir()
+            d.mkdir(parents=True, exist_ok=True)
+            gfile = Gio.File.new_for_path(str(d))
             self._monitor = gfile.monitor_directory(Gio.FileMonitorFlags.NONE, None)
             self._monitor.connect("changed", lambda *_args: GLib.idle_add(self.reload))
         except Exception:
@@ -159,19 +226,82 @@ class StartupPageController:
                 "Manage XDG autostart entries. System-wide files are never modified.",
             ),
         )
-        self.new_btn.set_label(self._tr("Yeni Girdi", "New Entry"))
+        self.new_btn.set_label(self._tr("Yeni Başlangıç Girdisi", "New Startup Entry"))
         self.refresh_btn.set_label(self._tr("Yenile", "Refresh"))
         self.search_entry.set_placeholder_text(self._tr("Başlangıç girdisi ara...", "Search startup entries..."))
         self.edit_btn.set_label(self._tr("Düzenle", "Edit"))
-        self.remove_btn.set_label(self._tr("Kaldır", "Remove"))
         self.test_btn.set_label(self._tr("Test Çalıştır", "Test Launch"))
+        self.open_file_btn.set_label(self._tr("Dosyayı Aç", "Open File"))
         self.sourcedock_btn.set_label(self._tr("SourceDock Ayrıntıları", "SourceDock Details"))
+        self.remove_btn.set_label(self._tr("Kaldır", "Remove"))
+        labels = {
+            "all": ("Tümü", "All"),
+            "user": ("Kullanıcı", "User"),
+            "system": ("Sistem", "System"),
+            "enabled": ("Etkin", "Enabled"),
+            "disabled": ("Devre Dışı", "Disabled"),
+            "issues": ("Sorunlu", "Issues"),
+            "studio": ("Studio", "Studio"),
+        }
+        for k, btn in self.filter_buttons.items():
+            tr_l, en_l = labels[k]
+            btn.set_label(self._tr(tr_l, en_l))
         self.reload()
+
+    def _set_filter(self, key: str) -> None:
+        btn = self.filter_buttons.get(key)
+        if btn is not None and not btn.get_active():
+            btn.set_active(True)
+
+    def _render_summary(self) -> None:
+        for child in list(self.summary_row.get_children()):
+            self.summary_row.remove(child)
+        if not self._has_loaded:
+            en_val = dis_val = iss_val = "—"
+        else:
+            en_val = str(sum(1 for e in self.entries if e.enabled))
+            dis_val = str(sum(1 for e in self.entries if not e.enabled))
+            iss_val = str(sum(1 for e in self.entries if is_blocking_issue(e)))
+        self.summary_row.pack_start(
+            metric_card(
+                self._tr("Etkin Girdiler", "Enabled Entries"),
+                en_val,
+                icon_name="emblem-ok-symbolic",
+                on_click=lambda *_: self._set_filter("enabled"),
+            ),
+            True,
+            True,
+            0,
+        )
+        self.summary_row.pack_start(
+            metric_card(
+                self._tr("Devre Dışı Girdiler", "Disabled Entries"),
+                dis_val,
+                icon_name="process-stop-symbolic",
+                on_click=lambda *_: self._set_filter("disabled"),
+            ),
+            True,
+            True,
+            0,
+        )
+        self.summary_row.pack_start(
+            metric_card(
+                self._tr("Sorunlu Girdiler", "Problematic Entries"),
+                iss_val,
+                icon_name="dialog-warning-symbolic",
+                on_click=lambda *_: self._set_filter("issues"),
+            ),
+            True,
+            True,
+            0,
+        )
+        self.summary_row.show_all()
 
     def reload(self) -> bool:
         self.entries = list_xdg_autostart_entries()
+        self._has_loaded = True
         dups = detect_duplicate_autostart_entries(self.entries)
-        for child in self.banner_box.get_children():
+        for child in list(self.banner_box.get_children()):
             self.banner_box.remove(child)
         if dups:
             self.banner_box.pack_start(
@@ -188,6 +318,7 @@ class StartupPageController:
                 0,
             )
             self.banner_box.show_all()
+        self._render_summary()
         self._render_list()
         return False
 
@@ -211,25 +342,73 @@ class StartupPageController:
             return False
         if self.filter_mode == "system" and not entry.is_system:
             return False
+        if self.filter_mode == "enabled" and not entry.enabled:
+            return False
+        if self.filter_mode == "disabled" and entry.enabled:
+            return False
         if self.filter_mode == "studio" and not entry.is_studio_managed:
             return False
-        if self.filter_mode == "issues" and not (entry.issues or entry.broken_symlink):
+        if self.filter_mode == "issues" and not is_blocking_issue(entry):
             return False
         if self.search_text:
-            haystack = f"{entry.name} {entry.filename} {entry.exec_cmd} {entry.comment}".casefold()
+            haystack = f"{entry.name} {entry.filename} {entry.comment}".casefold()
             if self.search_text not in haystack:
                 return False
         return True
 
+    def _build_entry_icon(self, icon_name: str) -> Gtk.Image:
+        size = 32
+        if icon_name:
+            if Path(icon_name).is_file():
+                try:
+                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(icon_name, size, size, True)
+                    return Gtk.Image.new_from_pixbuf(pb)
+                except Exception:
+                    pass
+            theme = Gtk.IconTheme.get_default()
+            if theme is not None and theme.has_icon(icon_name):
+                img = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.DND)
+                img.set_pixel_size(size)
+                return img
+        img = Gtk.Image.new_from_icon_name(
+            resolve_symbolic_icon(icon_name or "application-x-executable"),
+            Gtk.IconSize.DND,
+        )
+        img.set_pixel_size(size)
+        return img
+
+    def _scope_label(self, entry: XdgAutostartEntry) -> str:
+        if entry.is_studio_managed:
+            return self._tr("Studio Yönetimli", "Studio Managed")
+        if entry.is_system and entry.has_user_override:
+            return self._tr("Sistem (Kullanıcı Override)", "System (User Override)")
+        if entry.is_system:
+            return self._tr("Sistem", "System")
+        return self._tr("Kullanıcı", "User")
+
+    def _runtime_match(self, entry: XdgAutostartEntry) -> tuple[str, str]:
+        """Verify runtime status against loaded user systemd units when possible."""
+        stem = entry.filename.removesuffix(".desktop").casefold()
+        svc_page = getattr(self.window, "services_page", None)
+        for unit in getattr(svc_page, "user_units", []):
+            unit_stem = unit.name.removesuffix(".service").casefold()
+            if unit_stem == stem or stem in unit_stem:
+                if unit.active_state == "active":
+                    return self._tr("Çalışıyor (Yüksek Güven)", "Running (High Confidence)"), "success"
+                if unit.active_state == "failed":
+                    return self._tr("Başarısız", "Failed"), "danger"
+                return self._tr("Etkin Değil", "Inactive"), "neutral"
+        return self._tr("Doğrulanamadı", "Not Verified"), "neutral"
+
     def _render_list(self) -> None:
-        for child in self.listbox.get_children():
+        for child in list(self.listbox.get_children()):
             self.listbox.remove(child)
         self.filtered_entries = [e for e in self.entries if self._matches_filter(e)]
         self.selected_entry = None
-        self._update_action_buttons()
+        self.detail_card.set_visible(False)
 
         if not self.filtered_entries:
-            for child in self.empty_holder.get_children():
+            for child in list(self.empty_holder.get_children()):
                 self.empty_holder.remove(child)
             self.empty_holder.pack_start(
                 empty_state(
@@ -254,43 +433,46 @@ class StartupPageController:
             box.set_margin_start(10)
             box.set_margin_end(10)
 
-            icon = Gtk.Image.new_from_icon_name(
-                resolve_symbolic_icon(entry.icon or "application-x-executable"),
-                Gtk.IconSize.LARGE_TOOLBAR,
-            )
-            box.pack_start(icon, False, False, 0)
+            box.pack_start(self._build_entry_icon(entry.icon), False, False, 0)
 
             text_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             title_lbl = Gtk.Label(label=entry.name, xalign=0)
             title_lbl.set_ellipsize(Pango.EllipsizeMode.END)
             text_col.pack_start(title_lbl, False, False, 0)
 
-            scope_tag = (
-                "Studio"
-                if entry.is_studio_managed
-                else (
-                    self._tr("Sistem (Override)", "System (Override)")
-                    if entry.is_system and entry.has_user_override
-                    else (self._tr("Sistem", "System") if entry.is_system else self._tr("Kullanıcı", "User"))
-                )
-            )
-            issue_map = {
-                "missing_executable": self._tr("Eksik çalıştırılabilir dosya", "Missing executable"),
-                "invalid_working_dir": self._tr("Geçersiz çalışma dizini", "Invalid working dir"),
-                "incompatible_condition": self._tr("Masaüstü koşulu", "Desktop condition"),
-                "broken_symlink": self._tr("Bozuk sembolik bağlantı", "Broken symlink"),
-            }
-            state_lbl = self._tr("Etkin", "Enabled") if entry.enabled else self._tr("Devre Dışı", "Disabled")
-            issue_tag = (
-                f" • ⚠ {', '.join(issue_map.get(i, i) for i in entry.issues)}"
-                if entry.issues
-                else ""
-            )
-            sub_lbl = Gtk.Label(label=f"[{scope_tag}] {state_lbl}{issue_tag}", xalign=0)
+            # Do NOT show full Exec= in main list; show clean scope + comment if any
+            sub_parts = [self._scope_label(entry)]
+            if entry.comment:
+                sub_parts.append(entry.comment)
+            sub_lbl = Gtk.Label(label=" • ".join(sub_parts), xalign=0)
             sub_lbl.set_ellipsize(Pango.EllipsizeMode.END)
             sub_lbl.get_style_context().add_class("dim-label")
             text_col.pack_start(sub_lbl, False, False, 0)
             box.pack_start(text_col, True, True, 0)
+
+            badges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            badges.set_valign(Gtk.Align.CENTER)
+            if entry.is_studio_managed:
+                badges.pack_start(status_badge("Studio", role="info"), False, False, 0)
+            if entry.enabled:
+                badges.pack_start(status_badge(self._tr("Etkin", "Enabled"), role="success"), False, False, 0)
+            else:
+                badges.pack_start(status_badge(self._tr("Devre Dışı", "Disabled"), role="neutral"), False, False, 0)
+
+            if is_blocking_issue(entry):
+                first_code = "broken_symlink" if entry.broken_symlink else entry.issues[0]
+                lbl, role = localize_autostart_issue(first_code, self._lang())
+                badges.pack_start(status_badge(lbl, role=role), False, False, 0)
+
+            box.pack_end(badges, False, False, 0)
+
+            menu_btn = Gtk.Button()
+            menu_btn.set_relief(Gtk.ReliefStyle.NONE)
+            menu_btn.get_style_context().add_class("icon-button")
+            menu_btn.set_tooltip_text(self._tr("Girdi işlemleri", "Entry actions"))
+            menu_btn.add(Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.MENU))
+            menu_btn.connect("clicked", self._on_row_menu_clicked, entry)
+            box.pack_end(menu_btn, False, False, 0)
 
             switch = Gtk.Switch()
             switch.set_valign(Gtk.Align.CENTER)
@@ -305,6 +487,24 @@ class StartupPageController:
 
         self.listbox.show_all()
         self.list_stack.set_visible_child_name("list")
+
+    def _on_row_menu_clicked(self, btn: Gtk.Button, entry: XdgAutostartEntry) -> None:
+        self.selected_entry = entry
+        menu = Gtk.Menu()
+        items = [
+            (self._tr("Düzenle", "Edit"), lambda _m: self._on_edit_entry(btn), not entry.is_studio_managed and not entry.broken_symlink),
+            (self._tr("Test Çalıştır", "Test Launch"), lambda _m: self._on_test_entry(btn), bool(entry.exec_cmd) and not entry.broken_symlink),
+            (self._tr("Dosyayı Aç", "Open File"), lambda _m: self._on_open_file(btn), entry.path.exists()),
+            (self._tr("Uygulama Ayrıntıları", "App Details"), lambda _m: self._on_open_sourcedock(btn), self._associated_app(entry) is not None),
+            (self._tr("Kaldır", "Remove"), lambda _m: self._on_remove_entry(btn), not entry.is_studio_managed and (not entry.is_system or entry.has_user_override)),
+        ]
+        for label, cb, enabled in items:
+            mi = Gtk.MenuItem(label=label)
+            mi.set_sensitive(enabled)
+            mi.connect("activate", cb)
+            menu.append(mi)
+        menu.show_all()
+        menu.popup_at_widget(btn, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, None)
 
     def _on_switch_state_set(self, switch: Gtk.Switch, desired_state: bool, entry: XdgAutostartEntry) -> bool:
         try:
@@ -332,11 +532,46 @@ class StartupPageController:
                 detail=str(exc),
             )
             switch.set_state(not desired_state)
+            self._show_error_banner(str(exc))
         return True
+
+    def _show_error_banner(self, detail: str) -> None:
+        for child in list(self.banner_box.get_children()):
+            self.banner_box.remove(child)
+        self.banner_box.pack_start(
+            inline_banner(
+                self._tr(
+                    f"Başlangıç girdisi güncellenemedi: {detail}",
+                    f"Failed to update startup entry: {detail}",
+                ),
+                role="error",
+                language=self._lang(),
+            ),
+            False,
+            False,
+            0,
+        )
+        self.banner_box.show_all()
+
+    def _is_narrow_window(self) -> bool:
+        get_size = getattr(self.window, "get_size", None)
+        if callable(get_size):
+            try:
+                return int(get_size()[0]) < 1000
+            except Exception:
+                return False
+        return False
 
     def _on_row_selected(self, _listbox: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         self.selected_entry = getattr(row, "_autostart_entry", None) if row is not None else None
-        self._update_action_buttons()
+        if self.selected_entry is None:
+            self.detail_card.set_visible(False)
+            return
+        if self._is_narrow_window():
+            self.detail_card.set_visible(False)
+            self._show_detail_dialog(self.selected_entry)
+            return
+        self._render_detail_panel()
 
     def _associated_app(self, entry: XdgAutostartEntry | None):
         if entry is None:
@@ -350,24 +585,82 @@ class StartupPageController:
                 return app
         return None
 
-    def _update_action_buttons(self) -> None:
+    def _entry_detail_text(self, entry: XdgAutostartEntry) -> str:
+        rt_text, _ = self._runtime_match(entry)
+        conds = []
+        if entry.only_show_in:
+            conds.append(f"OnlyShowIn={','.join(entry.only_show_in)}")
+        if entry.not_show_in:
+            conds.append(f"NotShowIn={','.join(entry.not_show_in)}")
+        cond_str = ", ".join(conds) if conds else self._tr("Koşul yok", "None")
+        return (
+            f"{self._tr('Başlangıç Dosyası', 'Startup File')}: {entry.path}\n"
+            f"{self._tr('Komut (Exec)', 'Command (Exec)')}: {entry.exec_cmd or '—'}\n"
+            f"{self._tr('Çalışma Dizini', 'Working Dir')}: {entry.working_dir or '—'}\n"
+            f"{self._tr('Başlangıç Koşulları', 'Conditions')}: {cond_str}\n"
+            f"{self._tr('Kapsam / Override', 'Scope / Override')}: {self._scope_label(entry)}\n"
+            f"{self._tr('Çalışma Durumu', 'Runtime Status')}: {rt_text}"
+        )
+
+    def _render_detail_panel(self) -> None:
         entry = self.selected_entry
         if entry is None:
-            for b in (self.edit_btn, self.remove_btn, self.test_btn, self.sourcedock_btn):
-                b.set_sensitive(False)
-            self.detail_label.set_text("")
+            self.detail_card.set_visible(False)
             return
+        self.detail_title.set_text(entry.name)
+        self.detail_meta.set_text(self._entry_detail_text(entry))
 
-        editable = not entry.is_studio_managed and not entry.broken_symlink
-        self.edit_btn.set_sensitive(editable)
-        self.remove_btn.set_sensitive(not entry.is_studio_managed and (not entry.is_system or entry.has_user_override))
-        self.test_btn.set_sensitive(not entry.broken_symlink and bool(entry.exec_cmd))
-        app = self._associated_app(entry)
-        self.sourcedock_btn.set_sensitive(app is not None)
-        self.detail_label.set_text(
-            f"{entry.path}  •  Exec: {entry.exec_cmd or '—'}"
-            + (f"  •  Path: {entry.working_dir}" if entry.working_dir else "")
+        for child in list(self.detail_warnings_box.get_children()):
+            self.detail_warnings_box.remove(child)
+        for code in entry.issues:
+            lbl, role = localize_autostart_issue(code, self._lang())
+            self.detail_warnings_box.pack_start(
+                inline_banner(lbl, role="warning" if role != "info" else "info", language=self._lang()),
+                False,
+                False,
+                0,
+            )
+
+        mutable = not entry.is_studio_managed
+        self.edit_btn.set_sensitive(mutable and not entry.broken_symlink)
+        self.remove_btn.set_sensitive(mutable and (not entry.is_system or entry.has_user_override))
+        self.test_btn.set_sensitive(bool(entry.exec_cmd) and not entry.broken_symlink)
+        self.open_file_btn.set_sensitive(entry.path.exists())
+        self.sourcedock_btn.set_sensitive(self._associated_app(entry) is not None)
+        self.detail_card.set_no_show_all(False)
+        self.detail_card.show_all()
+
+    def _show_detail_dialog(self, entry: XdgAutostartEntry) -> None:
+        dialog = Gtk.Dialog(
+            title=entry.name,
+            transient_for=self.window if isinstance(self.window, Gtk.Window) else None,
+            modal=True,
         )
+        dialog.get_style_context().add_class("kit-window")
+        dialog.add_button(self._tr("Kapat", "Close"), Gtk.ResponseType.CLOSE)
+        dialog.set_default_size(480, 320)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.set_margin_top(14)
+        box.set_margin_bottom(14)
+        box.set_margin_start(16)
+        box.set_margin_end(16)
+        lbl = Gtk.Label(label=self._entry_detail_text(entry), xalign=0)
+        lbl.set_line_wrap(True)
+        lbl.set_selectable(True)
+        box.pack_start(lbl, True, True, 0)
+        dialog.get_content_area().add(box)
+        dialog.show_all()
+        dialog.run()
+        dialog.destroy()
+
+    def _on_open_file(self, _btn: Gtk.Button) -> None:
+        if self.selected_entry is not None and self.selected_entry.path.exists():
+            subprocess.Popen(
+                ["xdg-open", str(self.selected_entry.path.parent)],
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
 
     def _on_new_entry(self, _btn: Gtk.Button) -> None:
         dialog = Gtk.Dialog(
@@ -375,13 +668,14 @@ class StartupPageController:
             transient_for=self.window,
             modal=True,
         )
+        dialog.get_style_context().add_class("kit-window")
         dialog.add_button(self._tr("İptal", "Cancel"), Gtk.ResponseType.CANCEL)
         dialog.add_button(self._tr("Oluştur", "Create"), Gtk.ResponseType.OK)
         grid = Gtk.Grid(column_spacing=10, row_spacing=10)
-        grid.set_margin_top(12)
-        grid.set_margin_bottom(12)
-        grid.set_margin_start(12)
-        grid.set_margin_end(12)
+        grid.set_margin_top(14)
+        grid.set_margin_bottom(14)
+        grid.set_margin_start(16)
+        grid.set_margin_end(16)
         name_e = Gtk.Entry()
         exec_e = Gtk.Entry()
         comment_e = Gtk.Entry()
@@ -426,13 +720,14 @@ class StartupPageController:
             transient_for=self.window,
             modal=True,
         )
+        dialog.get_style_context().add_class("kit-window")
         dialog.add_button(self._tr("İptal", "Cancel"), Gtk.ResponseType.CANCEL)
         dialog.add_button(self._tr("Kaydet", "Save"), Gtk.ResponseType.OK)
         grid = Gtk.Grid(column_spacing=10, row_spacing=10)
-        grid.set_margin_top(12)
-        grid.set_margin_bottom(12)
-        grid.set_margin_start(12)
-        grid.set_margin_end(12)
+        grid.set_margin_top(14)
+        grid.set_margin_bottom(14)
+        grid.set_margin_start(16)
+        grid.set_margin_end(16)
         name_e = Gtk.Entry(text=entry.name)
         exec_e = Gtk.Entry(text=entry.exec_cmd)
         comment_e = Gtk.Entry(text=entry.comment)
@@ -480,6 +775,7 @@ class StartupPageController:
             buttons=Gtk.ButtonsType.YES_NO,
             text=self._tr(f"{entry.name} kaldırılsın mı?", f"Remove {entry.name}?"),
         )
+        confirm.get_style_context().add_class("kit-window")
         resp = confirm.run()
         confirm.destroy()
         if resp != Gtk.ResponseType.YES:
@@ -509,6 +805,7 @@ class StartupPageController:
                 f"Confirm test launch?\nCommand: {entry.exec_cmd}",
             ),
         )
+        confirm.get_style_context().add_class("kit-window")
         resp = confirm.run()
         confirm.destroy()
         if resp != Gtk.ResponseType.YES:

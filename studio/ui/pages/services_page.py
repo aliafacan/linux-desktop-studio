@@ -122,15 +122,17 @@ class ServicesPageController:
         self._build_ui()
 
     def _build_ui(self) -> None:
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        actions.set_halign(Gtk.Align.START)
         self.refresh_btn = Gtk.Button(label="Yenile")
         self.refresh_btn.get_style_context().add_class("kit-secondary-action")
-        self.refresh_btn.set_valign(Gtk.Align.CENTER)
         self.refresh_btn.connect("clicked", lambda *_: self.reload_async())
+        actions.pack_start(self.refresh_btn, False, False, 0)
 
         self.header = page_header(
             "Arka Plan Servisleri",
             "Kullanıcı ve sistem systemd arka plan servislerini güvenli şekilde izleyin ve yönetin.",
-            actions=self.refresh_btn,
+            actions=actions,
         )
         self.container.pack_start(self.header, False, False, 0)
 

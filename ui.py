@@ -651,11 +651,26 @@ class IconSettingsWindow(Gtk.Window):
         self._sidebar_collapsed_override = not bool(self._compact_sidebar)
         self._set_sidebar_compact(self._sidebar_collapsed_override)
 
+    def _expanded_sidebar_width(self) -> int:
+        scale_str = str(getattr(self.preferences, "scale", "100"))
+        if scale_str == "125":
+            return 288
+        if scale_str == "110":
+            return 268
+        return 250
+
     def _set_sidebar_compact(self, compact: bool) -> None:
         if compact == self._compact_sidebar:
+            if not compact:
+                target_w = self._expanded_sidebar_width()
+                if hasattr(self, "sidebar_scroller"):
+                    self.sidebar_scroller.set_min_content_width(target_w)
+                    self.sidebar_scroller.set_size_request(target_w, -1)
+                if hasattr(self, "sidebar"):
+                    self.sidebar.set_size_request(target_w, -1)
             return
         self._compact_sidebar = compact
-        target_w = 60 if compact else 250
+        target_w = 60 if compact else self._expanded_sidebar_width()
         if hasattr(self, "sidebar_scroller"):
             self.sidebar_scroller.set_propagate_natural_width(False)
             self.sidebar_scroller.set_min_content_width(target_w)
@@ -1084,6 +1099,13 @@ class IconSettingsWindow(Gtk.Window):
             self.preferences.theme,
             getattr(self.preferences, "scale", "100"),
         )
+        if hasattr(self, "_compact_sidebar") and self._compact_sidebar is False:
+            target_w = self._expanded_sidebar_width()
+            if hasattr(self, "sidebar_scroller"):
+                self.sidebar_scroller.set_min_content_width(target_w)
+                self.sidebar_scroller.set_size_request(target_w, -1)
+            if hasattr(self, "sidebar"):
+                self.sidebar.set_size_request(target_w, -1)
 
     def _save_preferences(self) -> None:
         self.preferences_store.save(self.preferences)

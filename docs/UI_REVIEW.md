@@ -83,3 +83,28 @@ Bu aşamada yalnızca ilk üç ekran yeniden tasarlandı ve ana pencereye (`ui.p
 - **Desktop Studio Testleri**: `37/37` geçti (`tests/test_faz6_2_three_pages.py` dahil).
 - **Ekran Görüntüleri & Ölçümler**: `artifacts/ui-review-v4/` (`report.json`, `report.csv`) ve `artifacts/desktop-studio-v3-ui-review-v4.zip` (21 yakalama).
 - **Debian Paketi**: `bash build_deb.sh` ile `dist/zorin-icon-settings_3.0.0_all.deb` yeniden derlendi.
+
+---
+
+# Faz 6.3 – Başlangıç Uygulamaları, Tanılama, İşlem Geçmişi ve Ortak Düzeltmeler
+
+## 1. Ortak Düzeltmeler
+
+- **`%125` Ölçekte Genişletilmiş Kenar Çubuğu (`ui.py`)**: `_expanded_sidebar_width()` ile `%100` -> `250px`, `%110` -> `268px`, `%125` -> `288px` genişlik sağlanarak Türkçe menü etiketlerinin kesilmesi önlendi.
+- **Placeholder ve Rozet CSS (`studio/ui/theme_bridge.py`)**: `.kit-window entry placeholder { color: @kit_muted; opacity: 1.0; }` ve yüksek özgüllüklü `.kit-window label.kit-badge-*` kuralları eklendi.
+- **Arka Plan Servisleri Başlık Düğmesi (`studio/ui/pages/services_page.py`)**: Tam genişlik kaplayan `Yenile` düğmesi `page_header(..., actions=actions)` içinde kompakt hale getirildi.
+
+## 2. Yeniden Tasarlanan Üç Sayfa
+
+- **Başlangıç Uygulamaları (`studio/ui/pages/startup_page.py`)**:
+  - Üç tıklanabilir özet kartı (`Etkin Girdiler`, `Devre Dışı Girdiler`, `Sorunlu Girdiler`), `Tümü`/`Kullanıcı`/`Sistem`/`Etkin`/`Devre Dışı`/`Sorunlu`/`Studio` filtreleri, `32px` gerçek ikonlar, `Gtk.Switch` + hata durumunda geri alma, satır bağlamsal menüsü (`Düzenle`, `Test Çalıştır`, `Dosyayı Aç`, `Uygulama Ayrıntıları`, `Kaldır`) ve dar pencerelerde modal diyalog olarak açılan ayrıntı paneli eklendi.
+- **Tanılama ve Günlükler (`studio/ui/pages/diagnostics_page.py`)**:
+  - `Hatalar`/`Uyarılar`/`Bilgilendirmeler` özet kartları, önem seviyesi ve modül filtreleri, dahili kodları gizleyen Türkçe/İngilizce açıklamalar (`incompatible_condition` bilgi düzeyi olarak sınıflandırılır), bağlamsal yönlendirme düğmeleri ve `Teknik Ayrıntılar` açılır alanı eklendi.
+- **İşlem Geçmişi (`studio/ui/pages/history_page.py`)**:
+  - Tarih bazlı gruplandırma (`YYYY-AA-GG`), işlem türü ikonları, arama, durum ve kategori filtreleri, okunabilir Türkçe/İngilizce ayrıntı biçimlendirmesi (`format_history_detail`), ayrıntı diyalogu ve üst menüde onaylı temizleme / JSON dışa aktarma eklendi.
+
+## 3. Doğrulama
+
+- **Testler**: [tests/test_faz6_3_pages.py](tests/test_faz6_3_pages.py) dahil **40/40** test geçti (`xvfb-run -a env PYTHONPATH=. /home/ali/Desktop/projeler/zorin/zorin-ui-kit/.venv/bin/pytest -v tests/`).
+- **Görsel Doğrulama**: `artifacts/ui-review-v5/` (`report.json`, `report.csv`) ve `artifacts/desktop-studio-v3-ui-review-v5.zip` (21 yakalama) üretildi ve incelendi.
+- **Debian Paketi**: `bash build_deb.sh` ile `dist/zorin-icon-settings_3.0.0_all.deb` yeniden derlendi.
