@@ -23,18 +23,21 @@ from zorin_ui.gtk3 import (
     resolve_symbolic_icon,
 )
 from studio.core.app_inventory import (
+    detect_distro_info,
     export_inventory_json,
     find_sourcedock_binary,
     open_in_sourcedock_details,
+    open_sourcedock_updates,
 )
 from studio.core.history import ActionHistoryStore
+from studio.ui.components import metric_card, responsive_flowbox
 from studio.ui.navigation import FOOTER_ITEMS, NAV_GROUPS, PAGE_ORDER
 from studio.ui.pages.diagnostics_page import DiagnosticsPageController
 from studio.ui.pages.history_page import HistoryPageController
 from studio.ui.pages.profiles_page import ProfilesPageController
 from studio.ui.pages.services_page import ServicesPageController
 from studio.ui.pages.startup_page import StartupPageController
-from studio.ui.theme_bridge import build_studio_css
+from studio.ui.theme_bridge import apply_studio_theme, build_studio_css
 from backend import AuthRequiredError, BackendError, IconSettingsBackend, SessionState
 from autostart import AutostartManager, WatcherAutostartManager
 from applications import (
@@ -420,6 +423,7 @@ class IconSettingsWindow(Gtk.Window):
         self._current_page_key = initial_page if initial_page in PAGE_ORDER else "overview"
 
         self.set_default_size(1040, 680)
+        self.set_size_request(640, 480)
         self.set_icon_name(APP_ICON_NAME)
         self.set_border_width(0)
         self.set_position(Gtk.WindowPosition.CENTER)
@@ -502,30 +506,20 @@ class IconSettingsWindow(Gtk.Window):
         self.header.get_style_context().add_class("kit-headerbar")
         self.header.set_show_close_button(True)
         self.header.set_decoration_layout(":minimize,maximize,close")
-        self.header.set_title(t(self.preferences.language, "app_title"))
-
-        self.header_search = Gtk.SearchEntry()
-        self.header_search.set_width_chars(24)
-        self.header_search.set_max_width_chars(30)
-        self.header_search.connect("search-changed", self._on_header_search_changed)
-        self.header.pack_start(self.header_search)
-
-        self.settings_btn = Gtk.Button()
-        self.settings_btn.set_image(
-            Gtk.Image.new_from_icon_name(resolve_symbolic_icon("emblem-system-symbolic"), Gtk.IconSize.BUTTON)
-        )
-        self.settings_btn.get_style_context().add_class("icon-button")
-        self.settings_btn.connect("clicked", self.on_open_settings)
-        self.header.pack_end(self.settings_btn)
+        self.header.set_title("Desktop Studio")
         self.set_titlebar(self.header)
 
         root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         self.add(root)
 
+        self.sidebar_scroller = Gtk.ScrolledWindow()
+        self.sidebar_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.sidebar_scroller.set_size_request(246, -1)
+        root.pack_start(self.sidebar_scroller, False, False, 0)
+
         self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.sidebar.get_style_context().add_class("kit-sidebar")
-        self.sidebar.set_size_request(232, -1)
-        root.pack_start(self.sidebar, False, False, 0)
+        self.sidebar_scroller.add(self.sidebar)
 
         self.sidebar_toggle = Gtk.Button()
         self.sidebar_toggle.get_style_context().add_class("kit-logo-button")
@@ -575,7 +569,7 @@ class IconSettingsWindow(Gtk.Window):
         self._page_builders: dict[str, Gtk.Box] = {}
         for page_key in PAGE_ORDER:
             scroller = Gtk.ScrolledWindow()
-            scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
             page_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
             page_box.set_margin_top(12)
             page_box.set_margin_bottom(18)
@@ -642,7 +636,7 @@ class IconSettingsWindow(Gtk.Window):
         self._navigate_to(page_key)
 
     def _on_sidebar_toggle(self, _button: Gtk.Button) -> None:
-        if self.get_size()[0] < 1200:
+        if self.get_size()[0] < 1000:
             return
         self._sidebar_collapsed_override = not bool(self._compact_sidebar)
         self._set_sidebar_compact(self._sidebar_collapsed_override)
@@ -651,7 +645,8 @@ class IconSettingsWindow(Gtk.Window):
         if compact == self._compact_sidebar:
             return
         self._compact_sidebar = compact
-        self.sidebar.set_size_request(58 if compact else 232, -1)
+        if hasattr(self, "sidebar_scroller"):
+            self.sidebar_scroller.set_size_request(56 if compact else 246, -1)
         self.brand_label.set_visible(not compact)
         for lbl in self._nav_labels.values():
             lbl.set_visible(not compact)
@@ -659,7 +654,7 @@ class IconSettingsWindow(Gtk.Window):
             grp.set_visible(not compact)
 
     def _on_shell_size_allocate(self, _widget: Gtk.Widget, allocation: Gdk.Rectangle) -> None:
-        if allocation.width < 1200:
+        if allocation.width < 1000:
             self._set_sidebar_compact(True)
         elif self._sidebar_collapsed_override is not None:
             self._set_sidebar_compact(self._sidebar_collapsed_override)
@@ -680,56 +675,77 @@ class IconSettingsWindow(Gtk.Window):
         self.overview_warning_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         container.pack_start(self.overview_warning_box, False, False, 0)
 
-        self.overview_cards_grid = Gtk.Grid(column_spacing=12, row_spacing=12)
-        self.overview_cards_grid.set_column_homogeneous(True)
-        container.pack_start(self.overview_cards_grid, False, False, 0)
+        self.overview_sys_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.overview_sys_card.get_style_context().add_class("kit-card")
+        self.overview_sys_label = Gtk.Label(xalign=0)
+        self.overview_sys_label.set_line_wrap(True)
+        self.overview_sys_card.pack_start(self.overview_sys_label, False, False, 0)
+        container.pack_start(self.overview_sys_card, False, False, 0)
 
-        self.overview_cards: dict[str, tuple[Gtk.Box, Gtk.Button]] = {}
-        card_specs = (
-            ("icon_settings", "preferences-desktop-display-symbolic", 0, 0),
-            ("launchers", "application-x-executable-symbolic", 1, 0),
-            ("layouts", "view-paged-symbolic", 0, 1),
-            ("applications", "system-software-install-symbolic", 1, 1),
-        )
-        for key, icon_name, col, row in card_specs:
-            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-            card.get_style_context().add_class("kit-card")
-            info = info_row(key, "—", icon_name=icon_name, css_class=None)
-            card.pack_start(info, False, False, 0)
-            btn = Gtk.Button()
-            btn.set_halign(Gtk.Align.START)
-            btn.connect("clicked", lambda _b, target=key: self._navigate_to(target))
-            card.pack_start(btn, False, False, 0)
-            self.overview_cards_grid.attach(card, col, row, 1, 1)
-            self.overview_cards[key] = (info, btn)
+        self.overview_metrics_flow = responsive_flowbox(spacing=12, max_per_line=4)
+        self.overview_metrics_flow.set_homogeneous(True)
+        container.pack_start(self.overview_metrics_flow, False, False, 0)
 
-        self.overview_status_label = Gtk.Label(xalign=0)
-        self.overview_status_label.set_line_wrap(True)
-        self.overview_status_label.get_style_context().add_class("dim-label")
-        container.pack_start(self.overview_status_label, False, False, 4)
+        self.overview_quick_box = responsive_flowbox(spacing=8, max_per_line=5)
+        container.pack_start(self.overview_quick_box, False, False, 0)
+
+        self.overview_recent_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        container.pack_start(self.overview_recent_box, False, False, 0)
 
     def refresh_overview_metrics(self) -> None:
         lang = self.preferences.language
-        apps_count = len(self.applications) if not self.applications_loading else None
-        startup_entries = getattr(self.startup_page, "entries", [])
-        enabled_startup = sum(1 for e in startup_entries if e.enabled)
-        units = getattr(self.services_page, "user_units", [])
-        running_units = sum(1 for u in units if u.active_state == "active")
-        failed_units = sum(1 for u in units if u.active_state == "failed")
-        diag_count = len(getattr(self.diagnostics_page, "diagnostics", []))
-        layouts_count = len(self.layout_store.load_all())
-        sd_ok = bool(find_sourcedock_binary())
-        parts = [
-            f"{'Uygulamalar' if lang == 'tr' else 'Apps'}: {apps_count if apps_count is not None else '…'}",
-            f"{'Etkin Başlangıç' if lang == 'tr' else 'Active Startup'}: {enabled_startup}",
-            f"{'Çalışan Servis' if lang == 'tr' else 'Running Services'}: {running_units if units else '—'}",
-            f"{'Başarısız' if lang == 'tr' else 'Failed'}: {failed_units if units else '—'}",
-            f"{'Tanılama' if lang == 'tr' else 'Diagnostics'}: {diag_count}",
-            f"{'Yerleşimler' if lang == 'tr' else 'Layouts'}: {layouts_count}",
-            f"SourceDock: {'Kurulu' if (lang == 'tr' and sd_ok) else ('Installed' if sd_ok else ('Kurulu değil' if lang == 'tr' else 'Not installed'))}",
-        ]
-        if hasattr(self, "overview_status_label"):
-            self.overview_status_label.set_text("  •  ".join(parts))
+        tr = lang == "tr"
+        distro_id, _ = detect_distro_info()
+        de = os.environ.get("XDG_CURRENT_DESKTOP", "GNOME")
+        sess = os.environ.get("XDG_SESSION_TYPE", "x11").upper()
+        if hasattr(self, "overview_sys_label"):
+            self.overview_sys_label.set_text(
+                f"{'Sistem' if tr else 'System'}: {distro_id.title()}  •  "
+                f"{'Masaüstü' if tr else 'Desktop'}: {de}  •  "
+                f"{'Oturum' if tr else 'Session'}: {sess}"
+            )
+
+        if hasattr(self, "overview_metrics_flow"):
+            for child in self.overview_metrics_flow.get_children():
+                self.overview_metrics_flow.remove(child)
+
+            apps_val = str(len(self.applications)) if not self.applications_loading else "…"
+            startup_entries = getattr(self.startup_page, "entries", [])
+            enabled_startup = str(sum(1 for e in startup_entries if e.enabled))
+            units = getattr(self.services_page, "user_units", [])
+            svc_val = f"{sum(1 for u in units if u.active_state == 'active')} / {sum(1 for u in units if u.active_state == 'failed')}" if units else ("Bilinmiyor" if tr else "Unknown")
+            layouts_val = str(len(self.layout_store.load_all()))
+            profiles_val = str(len(self.profiles_page.profiles)) if hasattr(self, "profiles_page") else "0"
+            diag_val = str(len(getattr(self.diagnostics_page, "diagnostics", [])))
+            sd_val = ("Kurulu" if tr else "Installed") if find_sourcedock_binary() else ("Kurulu değil" if tr else "Absent")
+
+            cards = (
+                ("Uygulamalar" if tr else "Applications", apps_val, "view-app-grid-symbolic", "applications"),
+                ("Etkin Başlangıç" if tr else "Active Startup", enabled_startup, "system-run-symbolic", "startup"),
+                ("Servis (Aktif/Hata)" if tr else "Services (Run/Fail)", svc_val, "preferences-system-symbolic", "services"),
+                ("Kayıtlı Düzenler" if tr else "Saved Layouts", layouts_val, "view-paged-symbolic", "layouts"),
+                ("Profiller" if tr else "Profiles", profiles_val, "document-properties-symbolic", "profiles"),
+                ("Tanılama" if tr else "Diagnostics", diag_val, "dialog-information-symbolic", "diagnostics"),
+                ("SourceDock", sd_val, "folder-remote-symbolic", "applications"),
+            )
+            for title, val, icon_n, target in cards:
+                self.overview_metrics_flow.add(
+                    metric_card(title, val, icon_name=icon_n, on_click=lambda t_key=target: self._navigate_to(t_key))
+                )
+            self.overview_metrics_flow.show_all()
+
+        if hasattr(self, "overview_quick_box"):
+            for child in self.overview_quick_box.get_children():
+                self.overview_quick_box.remove(child)
+            for lbl_tr, lbl_en, target in (
+                ("Yeni Profil", "New Profile", "profiles"),
+                ("Başlangıç Girdileri", "Startup Apps", "startup"),
+                ("Tanılamayı Aç", "Open Diagnostics", "diagnostics"),
+            ):
+                b = Gtk.Button(label=lbl_tr if tr else lbl_en)
+                b.connect("clicked", lambda _b, t_key=target: self._navigate_to(t_key))
+                self.overview_quick_box.add(b)
+            self.overview_quick_box.show_all()
 
     def _build_placeholder_page(self, page_key: str, icon_name: str) -> None:
         container = self._page_builders[page_key]
@@ -1075,22 +1091,33 @@ class IconSettingsWindow(Gtk.Window):
         search_row.pack_start(self.applications_refresh_btn, False, False, 0)
 
         self.applications_check_updates_btn = Gtk.Button()
-        self.applications_check_updates_btn.connect("clicked", self.on_check_for_updates)
-        search_row.pack_start(self.applications_check_updates_btn, False, False, 0)
+        self.applications_check_updates_btn.set_no_show_all(True)
+        self.applications_check_updates_btn.hide()
 
         self.applications_update_all_btn = Gtk.Button()
-        self.applications_update_all_btn.get_style_context().add_class("suggested-action")
-        self.applications_update_all_btn.connect("clicked", self.on_update_all_applications)
-        search_row.pack_start(self.applications_update_all_btn, False, False, 0)
+        self.applications_update_all_btn.set_no_show_all(True)
+        self.applications_update_all_btn.hide()
 
-        self.applications_export_btn = Gtk.Button(label="JSON (schema: 1)")
+        self.applications_export_btn = Gtk.Button(
+            label="Envanteri Dışa Aktar" if self.preferences.language == "tr" else "Export Inventory"
+        )
         self.applications_export_btn.connect("clicked", self.on_export_applications_inventory)
         search_row.pack_start(self.applications_export_btn, False, False, 0)
 
-        self.applications_sourcedock_btn = Gtk.Button(label="SourceDock")
+        self.applications_sourcedock_btn = Gtk.Button(
+            label="SourceDock'ta Aç" if self.preferences.language == "tr" else "Open in SourceDock"
+        )
+        self.applications_sourcedock_btn.get_style_context().add_class("suggested-action")
         self.applications_sourcedock_btn.set_sensitive(bool(find_sourcedock_binary()))
         self.applications_sourcedock_btn.connect("clicked", self.on_open_selected_in_sourcedock)
         search_row.pack_start(self.applications_sourcedock_btn, False, False, 0)
+
+        self.applications_sd_updates_btn = Gtk.Button(
+            label="Güncellemeler (SourceDock)" if self.preferences.language == "tr" else "Updates (SourceDock)"
+        )
+        self.applications_sd_updates_btn.set_sensitive(bool(find_sourcedock_binary()))
+        self.applications_sd_updates_btn.connect("clicked", lambda _b: open_sourcedock_updates())
+        search_row.pack_start(self.applications_sd_updates_btn, False, False, 0)
 
         filter_row = Gtk.FlowBox()
         filter_row.set_selection_mode(Gtk.SelectionMode.NONE)
@@ -1312,16 +1339,11 @@ class IconSettingsWindow(Gtk.Window):
         return slider, value_label
 
     def _apply_theme(self) -> None:
-        self.css_provider.load_from_data(
-            build_studio_css(self.preferences.theme, getattr(self.preferences, "scale", "100")).encode("utf-8")
+        apply_studio_theme(
+            self.css_provider,
+            self.preferences.theme,
+            getattr(self.preferences, "scale", "100"),
         )
-        screen = Gdk.Screen.get_default()
-        if screen is not None:
-            Gtk.StyleContext.add_provider_for_screen(
-                screen,
-                self.css_provider,
-                Gtk.STYLE_PROVIDER_PRIORITY_USER,
-            )
 
     def _save_preferences(self) -> None:
         self.preferences_store.save(self.preferences)
@@ -1522,10 +1544,7 @@ class IconSettingsWindow(Gtk.Window):
 
     def _refresh_texts(self) -> None:
         language = self.preferences.language
-        self.header.set_title(t(language, "app_title"))
-        self.header_search.set_placeholder_text(t(language, "header_search_placeholder"))
-        self.settings_btn.set_tooltip_text(t(language, "settings"))
-        self.settings_btn.get_accessible().set_name(t(language, "settings"))
+        self.header.set_title("Desktop Studio")
         self.sidebar_toggle.set_tooltip_text(t(language, "sidebar_toggle_tooltip"))
         self.sidebar_toggle.get_accessible().set_name(t(language, "sidebar_toggle_tooltip"))
 
@@ -1567,20 +1586,8 @@ class IconSettingsWindow(Gtk.Window):
             )
             self.overview_warning_box.show_all()
 
-        overview_labels = {
-            "icon_settings": ("overview_icon_card", "subtitle"),
-            "launchers": ("overview_launchers_card", "desktop_entries_subtitle"),
-            "layouts": ("overview_layouts_card", "layouts_subtitle"),
-            "applications": ("overview_apps_card", "applications_subtitle"),
-        }
-        for key, (info, btn) in self.overview_cards.items():
-            title_k, sub_k = overview_labels[key]
-            text_box = info.get_children()[1]
-            labels = text_box.get_children()
-            labels[0].set_text(t(language, title_k))
-            if len(labels) > 1:
-                labels[1].set_text(t(language, sub_k))
-            btn.set_label(t(language, "overview_open_section"))
+        if hasattr(self, "overview_cards"):
+            pass
 
         for child in self.icon_backend_banner_box.get_children():
             self.icon_backend_banner_box.remove(child)

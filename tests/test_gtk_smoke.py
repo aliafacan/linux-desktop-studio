@@ -66,8 +66,8 @@ def test_gtk_window_smoke_without_icon_backend(tmp_path, monkeypatch):
         while Gtk.events_pending():
             Gtk.main_iteration()
 
-    # Verify accessibility labels on header buttons
-    assert bool(win.settings_btn.get_tooltip_text())
+    # Verify accessibility labels on footer settings & sidebar toggle buttons
+    assert bool(win.footer_settings_btn.get_tooltip_text())
     assert bool(win.sidebar_toggle.get_tooltip_text())
 
     # Verify dark theme + 125% scale

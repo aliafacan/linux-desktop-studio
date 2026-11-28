@@ -113,7 +113,7 @@ TRANSLATIONS = {
         "layouts_selection_summary": "Seçili: {name} • {saved_at} • {count} öğe",
         "layouts_startup_summary": "Açılışta yüklenecek: {name}",
         "layouts_startup_summary_none": "Açılışta otomatik yüklenen düzen yok",
-        "applications_title": "Birleşik Uygulama Yöneticisi",
+        "applications_title": "Uygulama Envanteri",
         "applications_subtitle": "APT, Flatpak, Snap ve AppImage kaynaklarından görünen uygulamaları tek listede yönet.",
         "applications_search_placeholder": "Uygulama ara",
         "applications_refresh": "Yenile",

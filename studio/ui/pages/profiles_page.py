@@ -102,6 +102,7 @@ class ProfilesPageController:
         scroller = Gtk.ScrolledWindow()
         scroller.set_min_content_height(260)
         self.listbox = Gtk.ListBox()
+        self.listbox.get_style_context().add_class("kit-list-card")
         self.listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.listbox.connect("row-selected", self._on_row_selected)
         scroller.add(self.listbox)
@@ -110,7 +111,7 @@ class ProfilesPageController:
         self.empty_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.stack.add_named(self.empty_holder, "empty")
 
-        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.action_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.compare_btn = Gtk.Button(label=self._tr("Karşılaştır / Uygula", "Compare / Apply"))
         self.compare_btn.get_style_context().add_class("suggested-action")
         self.compare_btn.connect("clicked", self._on_compare_and_apply)
@@ -126,8 +127,8 @@ class ProfilesPageController:
 
         for b in (self.compare_btn, self.export_btn, self.rename_btn, self.dup_btn, self.del_btn):
             b.set_sensitive(False)
-            bar.pack_start(b, False, False, 0)
-        self.container.pack_start(bar, False, False, 0)
+            self.action_bar.pack_start(b, False, False, 0)
+        self.container.pack_start(self.action_bar, False, False, 0)
 
         self.detail_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.container.pack_start(self.detail_box, False, False, 0)
@@ -158,6 +159,7 @@ class ProfilesPageController:
         self._update_buttons()
 
         if not self.profiles:
+            self.action_bar.hide()
             for child in self.empty_holder.get_children():
                 self.empty_holder.remove(child)
             self.empty_holder.pack_start(
@@ -167,7 +169,9 @@ class ProfilesPageController:
                         "Mevcut çalışma ortamınızı seçmeli olarak yedeklemek için 'Yeni Profil'e tıklayın.",
                         "Click 'New Profile' to selectively back up your current workspace.",
                     ),
-                    icon_name="folder-saved-search-symbolic",
+                    icon_name="document-properties-symbolic",
+                    action_label=self._tr("Yeni Profil Oluştur", "Create New Profile"),
+                    on_action=lambda: self._on_new_profile(self.new_btn),
                 ),
                 True,
                 True,
@@ -176,6 +180,7 @@ class ProfilesPageController:
             self.empty_holder.show_all()
             self.stack.set_visible_child_name("empty")
             return
+        self.action_bar.show()
 
         for bundle in self.profiles:
             m = bundle.manifest

@@ -11,6 +11,7 @@ from gi.repository import GLib, Gtk, Pango
 from zorin_ui.gtk3 import empty_state, inline_banner, page_header
 
 from studio.core.history import ActionHistoryStore
+from studio.ui.components import responsive_flowbox, status_badge
 from studio.startup.journal_reader import export_journal_text, query_user_journal
 from studio.startup.process_metrics import ProcessSample, match_process_confidence, measure_cpu_percent
 from studio.startup.systemd_user import (
@@ -63,13 +64,14 @@ class ServicesPageController:
         self.banner_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.container.pack_start(self.banner_box, False, False, 0)
 
-        toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Servis veya birim ara...", "Search services or units..."))
         self.search_entry.set_hexpand(True)
         self.search_entry.connect("search-changed", self._on_search_changed)
-        toolbar.pack_start(self.search_entry, True, True, 0)
+        toolbar.pack_start(self.search_entry, False, False, 0)
 
+        chip_flow = responsive_flowbox(spacing=6, max_per_line=6)
         self.filter_buttons: dict[str, Gtk.ToggleButton] = {}
         for key, tr_lbl, en_lbl in (
             ("user_service", "Servisler", "Services"),
@@ -83,8 +85,9 @@ class ServicesPageController:
             if key == "user_service":
                 btn.set_active(True)
             btn.connect("toggled", self._on_filter_toggled, key)
-            toolbar.pack_start(btn, False, False, 0)
+            chip_flow.add(btn)
             self.filter_buttons[key] = btn
+        toolbar.pack_start(chip_flow, False, False, 0)
         self.container.pack_start(toolbar, False, False, 0)
 
         self.list_stack = Gtk.Stack()
@@ -95,6 +98,7 @@ class ServicesPageController:
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.set_min_content_height(260)
         self.listbox = Gtk.ListBox()
+        self.listbox.get_style_context().add_class("kit-list-card")
         self.listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.listbox.connect("row-selected", self._on_row_selected)
         scroller.add(self.listbox)
@@ -103,7 +107,7 @@ class ServicesPageController:
         self.empty_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.list_stack.add_named(self.empty_holder, "empty")
 
-        action_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        action_bar = responsive_flowbox(spacing=6, max_per_line=6)
         self.start_btn = Gtk.Button(label=self._tr("Başlat", "Start"))
         self.stop_btn = Gtk.Button(label=self._tr("Durdur", "Stop"))
         self.restart_btn = Gtk.Button(label=self._tr("Yeniden Başlat", "Restart"))
@@ -120,11 +124,11 @@ class ServicesPageController:
         ):
             btn.connect("clicked", self._on_unit_action, act)
             btn.set_sensitive(False)
-            action_bar.pack_start(btn, False, False, 0)
+            action_bar.add(btn)
 
         self.logs_btn.connect("clicked", self._on_view_logs)
         self.logs_btn.set_sensitive(False)
-        action_bar.pack_end(self.logs_btn, False, False, 0)
+        action_bar.add(self.logs_btn)
         self.container.pack_start(action_bar, False, False, 0)
 
         self.detail_label = Gtk.Label(xalign=0)

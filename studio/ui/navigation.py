@@ -1,4 +1,4 @@
-"""Navigation structure for Zorin Desktop Studio."""
+"""Navigation structure for Desktop Studio."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ NAV_GROUPS: tuple[tuple[str, tuple[NavItem, ...]], ...] = (
     (
         "nav_group_system",
         (
-            NavItem("applications", "nav_applications", "system-software-install-symbolic", "nav_group_system"),
+            NavItem("applications", "nav_applications", "view-app-grid-symbolic", "nav_group_system"),
             NavItem("startup", "nav_startup", "system-run-symbolic", "nav_group_system"),
             NavItem("services", "nav_services", "preferences-system-symbolic", "nav_group_system"),
             NavItem("diagnostics", "nav_diagnostics", "dialog-information-symbolic", "nav_group_system"),
@@ -40,7 +40,7 @@ NAV_GROUPS: tuple[tuple[str, tuple[NavItem, ...]], ...] = (
     (
         "nav_group_workspace",
         (
-            NavItem("profiles", "nav_profiles", "folder-saved-search-symbolic", "nav_group_workspace"),
+            NavItem("profiles", "nav_profiles", "document-properties-symbolic", "nav_group_workspace"),
             NavItem("history", "nav_history", "document-open-recent-symbolic", "nav_group_workspace"),
         ),
     ),

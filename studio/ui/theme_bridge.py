@@ -1,4 +1,4 @@
-"""Zorin UI Kit GTK3 theme bridge for Zorin Desktop Studio."""
+"""Zorin UI Kit GTK3 theme bridge for Desktop Studio."""
 
 from __future__ import annotations
 
@@ -24,8 +24,11 @@ def detect_system_dark() -> bool:
         schema_source = Gio.SettingsSchemaSource.get_default()
         if schema_source is not None and schema_source.lookup("org.gnome.desktop.interface", True) is not None:
             iface = Gio.Settings.new("org.gnome.desktop.interface")
-            if iface.get_string("color-scheme") == "prefer-dark":
+            scheme = iface.get_string("color-scheme")
+            if scheme == "prefer-dark":
                 return True
+            if scheme == "prefer-light":
+                return False
             if iface.get_string("gtk-theme").lower().endswith("-dark"):
                 return True
     except Exception:
@@ -62,8 +65,45 @@ def scale_factor(scale_pref: str) -> float:
     return SCALE_MAP.get(str(scale_pref), 1.0)
 
 
+def apply_studio_theme(css_provider, theme_pref: str, scale_pref: str = "100") -> str:
+    """Apply theme mode to Gtk.Settings + single CssProvider without stacking providers."""
+    import gi
+
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, Gtk
+
+    mode = resolve_theme_mode(theme_pref)
+    is_dark = mode == "dark"
+
+    def_settings = Gtk.Settings.get_default()
+    if def_settings is not None:
+        try:
+            def_settings.set_property("gtk-application-prefer-dark-theme", is_dark)
+        except Exception:
+            pass
+
+    screen = Gdk.Screen.get_default()
+    if screen is not None:
+        scr_settings = Gtk.Settings.get_for_screen(screen)
+        if scr_settings is not None:
+            try:
+                scr_settings.set_property("gtk-application-prefer-dark-theme", is_dark)
+            except Exception:
+                pass
+        css_provider.load_from_data(build_studio_css(mode, scale_pref).encode("utf-8"))
+        if not getattr(css_provider, "_studio_registered", False):
+            Gtk.StyleContext.add_provider_for_screen(
+                screen,
+                css_provider,
+                Gtk.STYLE_PROVIDER_PRIORITY_USER,
+            )
+            css_provider._studio_registered = True
+    return mode
+
+
 def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
-    """Build GTK3 CSS from Zorin UI Kit tokens with minimal studio layout rules."""
+    """Build complete GTK3 CSS from Zorin UI Kit semantic tokens."""
     mode = resolve_theme_mode(theme_pref)
     scale = scale_factor(scale_pref)
     base_css = build_css(brand=BRAND_ID, mode=mode, scale=scale)
@@ -76,20 +116,249 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   padding-left: 10px;
 }
 
-.kit-window treeview.data-table {
+.kit-sidebar button.kit-nav-btn:checked {
+  background-color: alpha(@kit_accent, 0.16);
+  border-color: alpha(@kit_accent, 0.45);
+  color: @kit_text;
+}
+
+.kit-sidebar button.kit-nav-btn:checked image {
+  color: @kit_accent;
+}
+
+.kit-window treeview,
+.kit-window treeview.view {
   background-color: @kit_surface;
   color: @kit_text;
   border: 1px solid @kit_border;
-  border-radius: 8px;
 }
 
-.kit-window treeview.data-table:selected {
+.kit-window treeview.view row {
+  background-color: @kit_surface;
+  color: @kit_text;
+  min-height: 36px;
+}
+
+.kit-window treeview.view row:hover {
+  background-color: @kit_hover;
+}
+
+.kit-window treeview.view:selected,
+.kit-window treeview.view:selected:focus,
+.kit-window treeview.view row:selected {
   background-color: @kit_selection;
   color: @kit_text;
 }
 
-.kit-window frame.preview-frame > border {
-  border-color: @kit_border;
+.kit-window treeview header button {
+  background-color: @kit_bg;
+  background-image: none;
+  color: @kit_muted;
+  border: none;
+  border-bottom: 1px solid @kit_border;
+  border-radius: 0;
+  padding: 8px 10px;
+  font-weight: 600;
+}
+
+.kit-window treeview header button label {
+  color: @kit_muted;
+}
+
+.kit-window list,
+.kit-window listbox,
+.kit-window flowbox {
+  background-color: transparent;
+}
+
+.kit-window list.kit-list-card,
+.kit-window listbox.kit-list-card {
+  background-color: @kit_surface;
+  border: 1px solid @kit_border;
   border-radius: 10px;
+}
+
+.kit-window list.kit-list-card row,
+.kit-window listbox.kit-list-card row {
+  background-color: @kit_surface;
+  color: @kit_text;
+  border-bottom: 1px solid alpha(@kit_border, 0.65);
+  padding: 8px 12px;
+}
+
+.kit-window list.kit-list-card row:last-child,
+.kit-window listbox.kit-list-card row:last-child {
+  border-bottom: none;
+}
+
+.kit-window list.kit-list-card row:hover,
+.kit-window listbox.kit-list-card row:hover {
+  background-color: @kit_hover;
+}
+
+.kit-window list.kit-list-card row:selected,
+.kit-window list.kit-list-card row:selected:focus,
+.kit-window listbox.kit-list-card row:selected,
+.kit-window listbox.kit-list-card row:selected:focus {
+  background-color: @kit_selection;
+  color: @kit_text;
+}
+
+.kit-window textview,
+.kit-window textview text {
+  background-color: @kit_surface;
+  color: @kit_text;
+}
+
+.kit-window notebook,
+.kit-window notebook > stack {
+  background-color: @kit_bg;
+  border: none;
+}
+
+.kit-window notebook > header {
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+  padding-bottom: 8px;
+}
+
+.kit-window notebook > header tabs {
+  background-color: @kit_surface;
+  border: 1px solid @kit_border;
+  border-radius: 8px;
+  padding: 3px;
+}
+
+.kit-window notebook > header tab {
+  background-color: transparent;
+  color: @kit_muted;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 12px;
+  box-shadow: none;
+}
+
+.kit-window notebook > header tab:checked {
+  background-color: @kit_selection;
+  color: @kit_text;
+  border-color: alpha(@kit_focus, 0.35);
+  font-weight: 600;
+}
+
+.kit-window switch {
+  background-color: @kit_border;
+  border: 1px solid @kit_border;
+  border-radius: 16px;
+  min-width: 44px;
+  min-height: 24px;
+}
+
+.kit-window switch:checked {
+  background-color: @kit_accent;
+  border-color: @kit_accent;
+}
+
+.kit-window switch slider {
+  background-color: #ffffff;
+  border: 1px solid @kit_border;
+  border-radius: 50%;
+}
+
+.kit-window scale trough {
+  background-color: @kit_border;
+  border-radius: 4px;
+  min-height: 6px;
+}
+
+.kit-window scale highlight {
+  background-color: @kit_accent;
+  border-radius: 4px;
+}
+
+.kit-window scale slider {
+  background-color: @kit_surface;
+  border: 2px solid @kit_accent;
+  border-radius: 50%;
+  min-width: 16px;
+  min-height: 16px;
+}
+
+.kit-window scrollbar slider {
+  background-color: alpha(@kit_muted, 0.4);
+  border-radius: 999px;
+  min-width: 6px;
+  min-height: 6px;
+}
+
+.kit-window scrollbar slider:hover {
+  background-color: alpha(@kit_muted, 0.7);
+}
+
+.kit-window combobox button.combo {
+  background-color: @kit_surface;
+  color: @kit_text;
+  border: 1px solid @kit_border;
+  border-radius: 6px;
+  padding: 5px 10px;
+}
+
+.kit-window menu,
+.kit-window popover {
+  background-color: @kit_surface;
+  color: @kit_text;
+  border: 1px solid @kit_border;
+  border-radius: 8px;
+  padding: 4px;
+}
+
+.kit-window menuitem {
+  color: @kit_text;
+  padding: 6px 10px;
+}
+
+.kit-window menuitem:hover,
+.kit-window menuitem:selected {
+  background-color: @kit_selection;
+}
+
+.kit-window tooltip {
+  background-color: @kit_surface;
+  color: @kit_text;
+  border: 1px solid @kit_border;
+}
+
+.kit-window button:disabled,
+.kit-window button:disabled label {
+  opacity: 0.55;
+}
+
+.kit-badge {
+  background-color: @kit_selection;
+  color: @kit_text;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-weight: 600;
+}
+
+.kit-badge-success {
+  background-color: alpha(@kit_success, 0.16);
+  color: @kit_success;
+}
+
+.kit-badge-warning {
+  background-color: alpha(@kit_warning, 0.16);
+  color: @kit_warning;
+}
+
+.kit-badge-error {
+  background-color: alpha(@kit_error, 0.16);
+  color: @kit_error;
+}
+
+.kit-metric-value {
+  font-size: 18pt;
+  font-weight: 700;
+  color: @kit_text;
 }
 """

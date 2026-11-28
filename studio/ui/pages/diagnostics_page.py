@@ -62,6 +62,7 @@ class DiagnosticsPageController:
         diag_scroller = Gtk.ScrolledWindow()
         diag_scroller.set_min_content_height(260)
         self.diag_list = Gtk.ListBox()
+        self.diag_list.get_style_context().add_class("kit-list-card")
         self.diag_list.set_selection_mode(Gtk.SelectionMode.NONE)
         diag_scroller.add(self.diag_list)
         self.diag_stack.add_named(diag_scroller, "list")
@@ -73,12 +74,14 @@ class DiagnosticsPageController:
         # Tab 2: Journalctl Logs
         log_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         log_box.set_margin_top(10)
-        log_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        from studio.ui.components import responsive_flowbox
+
+        log_bar = responsive_flowbox(spacing=8, max_per_line=6)
         self.boot_combo = Gtk.ComboBoxText()
         self.boot_combo.append("0", self._tr("Mevcut Açılış", "Current Boot"))
         self.boot_combo.append("-1", self._tr("Önceki Açılış", "Previous Boot"))
         self.boot_combo.set_active_id("0")
-        log_bar.pack_start(self.boot_combo, False, False, 0)
+        log_bar.add(self.boot_combo)
 
         self.prio_combo = Gtk.ComboBoxText()
         self.prio_combo.append("", self._tr("Tüm Seviyeler", "All Levels"))
@@ -86,24 +89,24 @@ class DiagnosticsPageController:
         self.prio_combo.append("warning", "warning")
         self.prio_combo.append("info", "info")
         self.prio_combo.set_active_id("")
-        log_bar.pack_start(self.prio_combo, False, False, 0)
+        log_bar.add(self.prio_combo)
 
         self.log_search = Gtk.SearchEntry()
-        self.log_search.set_hexpand(True)
+        self.log_search.set_width_chars(18)
         self.log_search.set_placeholder_text(self._tr("Günlük metninde ara...", "Search logs..."))
-        log_bar.pack_start(self.log_search, True, True, 0)
+        log_bar.add(self.log_search)
 
         self.log_query_btn = Gtk.Button(label=self._tr("Sorgula", "Query"))
         self.log_query_btn.connect("clicked", lambda _b: self.load_logs_async())
-        log_bar.pack_start(self.log_query_btn, False, False, 0)
+        log_bar.add(self.log_query_btn)
 
         self.log_copy_btn = Gtk.Button(label=self._tr("Kopyala", "Copy"))
         self.log_copy_btn.connect("clicked", self._on_copy_logs)
-        log_bar.pack_start(self.log_copy_btn, False, False, 0)
+        log_bar.add(self.log_copy_btn)
 
         self.log_export_btn = Gtk.Button(label=self._tr("Dışa Aktar", "Export"))
         self.log_export_btn.connect("clicked", self._on_export_logs)
-        log_bar.pack_start(self.log_export_btn, False, False, 0)
+        log_bar.add(self.log_export_btn)
 
         log_box.pack_start(log_bar, False, False, 0)
 
@@ -167,20 +170,42 @@ class DiagnosticsPageController:
             self.diag_empty.show_all()
             self.diag_stack.set_visible_child_name("empty")
         else:
+            conf_map = {
+                "high": self._tr("Yüksek Önem", "High"),
+                "medium": self._tr("Orta Önem", "Medium"),
+                "low": self._tr("Düşük / Bilgi", "Info"),
+            }
+            cat_map = {
+                "missing_executable": self._tr("Eksik Çalıştırılabilir Dosya", "Missing Executable"),
+                "broken_symlink": self._tr("Bozuk Sembolik Bağlantı", "Broken Symlink"),
+                "invalid_working_dir": self._tr("Geçersiz Çalışma Dizini", "Invalid Working Dir"),
+                "incompatible_condition": self._tr("Masaüstü Koşulu (Bilgi)", "Desktop Condition (Info)"),
+                "duplicate_autostart": self._tr("Olası Yinelenen Girdi", "Probable Duplicate"),
+                "failed_service": self._tr("Başarısız Servis", "Failed Service"),
+                "watcher_conflict": self._tr("İzleyici Kilidi Çakışması", "Watcher Conflict"),
+            }
             for item in items:
                 row = Gtk.ListBoxRow()
-                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-                box.set_margin_top(8)
-                box.set_margin_bottom(8)
-                box.set_margin_start(10)
-                box.set_margin_end(10)
-                title = Gtk.Label(label=f"[{item.confidence.upper()}] {item.title} ({item.category})", xalign=0)
+                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+                box.set_margin_top(6)
+                box.set_margin_bottom(6)
+                box.set_margin_start(8)
+                box.set_margin_end(8)
+                sev_lbl = conf_map.get(item.confidence, item.confidence)
+                cat_lbl = cat_map.get(item.category, item.category)
+                title = Gtk.Label(label=f"[{sev_lbl}] {item.title} — {cat_lbl}", xalign=0)
                 title.set_line_wrap(True)
                 box.pack_start(title, False, False, 0)
-                detail = Gtk.Label(label=f"{item.detail}\n→ {item.suggested_fix}", xalign=0)
-                detail.set_line_wrap(True)
-                detail.get_style_context().add_class("dim-label")
-                box.pack_start(detail, False, False, 0)
+                fix_lbl = Gtk.Label(label=f"→ {item.suggested_fix}", xalign=0)
+                fix_lbl.set_line_wrap(True)
+                fix_lbl.get_style_context().add_class("dim-label")
+                box.pack_start(fix_lbl, False, False, 0)
+                exp = Gtk.Expander(label=self._tr("Teknik Ayrıntılar", "Technical Details"))
+                det = Gtk.Label(label=f"{item.source}\n{item.detail}", xalign=0)
+                det.set_line_wrap(True)
+                det.get_style_context().add_class("dim-label")
+                exp.add(det)
+                box.pack_start(exp, False, False, 0)
                 row.add(box)
                 self.diag_list.add(row)
             self.diag_list.show_all()

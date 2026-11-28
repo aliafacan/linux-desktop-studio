@@ -54,6 +54,7 @@ class HistoryPageController:
         scroller = Gtk.ScrolledWindow()
         scroller.set_min_content_height(260)
         self.listbox = Gtk.ListBox()
+        self.listbox.get_style_context().add_class("kit-list-card")
         self.listbox.set_selection_mode(Gtk.SelectionMode.NONE)
         scroller.add(self.listbox)
         self.stack.add_named(scroller, "list")
@@ -97,15 +98,36 @@ class HistoryPageController:
             self.stack.set_visible_child_name("empty")
             return
 
+        status_tr = {
+            "success": self._tr("Başarılı", "Success"),
+            "error": self._tr("Başarısız", "Failed"),
+            "partial": self._tr("Kısmi", "Partial"),
+            "rolled_back": self._tr("Geri Alındı", "Rolled Back"),
+        }
+        action_tr = {
+            "apply": self._tr("Profil Uygula", "Apply Profile"),
+            "enable": self._tr("Etkinleştir", "Enable"),
+            "disable": self._tr("Devre Dışı Bırak", "Disable"),
+            "create": self._tr("Oluştur", "Create"),
+            "update": self._tr("Güncelle", "Update"),
+            "remove": self._tr("Kaldır", "Remove"),
+            "export": self._tr("Dışa Aktar", "Export"),
+            "start": self._tr("Başlat", "Start"),
+            "stop": self._tr("Durdur", "Stop"),
+            "restart": self._tr("Yeniden Başlat", "Restart"),
+            "test_launch": self._tr("Test Çalıştır", "Test Launch"),
+        }
         for entry in entries:
             row = Gtk.ListBoxRow()
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            box.set_margin_top(8)
-            box.set_margin_bottom(8)
-            box.set_margin_start(10)
-            box.set_margin_end(10)
+            box.set_margin_top(6)
+            box.set_margin_bottom(6)
+            box.set_margin_start(8)
+            box.set_margin_end(8)
+            st = status_tr.get(entry.status, entry.status)
+            act = action_tr.get(entry.action, entry.action)
             lbl = Gtk.Label(
-                label=f"[{entry.timestamp}] [{entry.category}] {entry.action} → {entry.target} ({entry.status})",
+                label=f"{entry.timestamp} • {act} → {entry.target} [{st}]",
                 xalign=0,
             )
             lbl.set_ellipsize(Pango.EllipsizeMode.END)
@@ -121,5 +143,15 @@ class HistoryPageController:
         self.stack.set_visible_child_name("list")
 
     def _on_clear(self, _btn: Gtk.Button) -> None:
-        self.history_store.clear()
-        self.reload()
+        confirm = Gtk.MessageDialog(
+            transient_for=self.window,
+            modal=True,
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.YES_NO,
+            text=self._tr("İşlem geçmişi temizlensin mi?", "Clear action history?"),
+        )
+        resp = confirm.run()
+        confirm.destroy()
+        if resp == Gtk.ResponseType.YES:
+            self.history_store.clear()
+            self.reload()

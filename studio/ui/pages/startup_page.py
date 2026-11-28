@@ -12,6 +12,7 @@ from zorin_ui.gtk3 import empty_state, inline_banner, page_header, resolve_symbo
 
 from studio.core.app_inventory import open_in_sourcedock_details
 from studio.core.history import ActionHistoryStore
+from studio.ui.components import responsive_flowbox, status_badge
 from studio.startup.xdg_autostart import (
     XdgAutostartEntry,
     create_xdg_autostart_entry,
@@ -71,13 +72,14 @@ class StartupPageController:
         self.banner_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.container.pack_start(self.banner_box, False, False, 0)
 
-        toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Başlangıç girdisi ara...", "Search startup entries..."))
         self.search_entry.set_hexpand(True)
         self.search_entry.connect("search-changed", self._on_search_changed)
-        toolbar.pack_start(self.search_entry, True, True, 0)
+        toolbar.pack_start(self.search_entry, False, False, 0)
 
+        chip_flow = responsive_flowbox(spacing=6, max_per_line=6)
         self.filter_buttons: dict[str, Gtk.ToggleButton] = {}
         for key, tr_lbl, en_lbl in (
             ("all", "Tümü", "All"),
@@ -91,8 +93,9 @@ class StartupPageController:
             if key == "all":
                 btn.set_active(True)
             btn.connect("toggled", self._on_filter_toggled, key)
-            toolbar.pack_start(btn, False, False, 0)
+            chip_flow.add(btn)
             self.filter_buttons[key] = btn
+        toolbar.pack_start(chip_flow, False, False, 0)
         self.container.pack_start(toolbar, False, False, 0)
 
         self.list_stack = Gtk.Stack()
@@ -103,6 +106,7 @@ class StartupPageController:
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.set_min_content_height(260)
         self.listbox = Gtk.ListBox()
+        self.listbox.get_style_context().add_class("kit-list-card")
         self.listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.listbox.connect("row-selected", self._on_row_selected)
         scroller.add(self.listbox)
