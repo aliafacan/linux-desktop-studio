@@ -22,7 +22,14 @@ from zorin_ui.gtk3 import (
     page_header,
     resolve_symbolic_icon,
 )
+from studio.core.app_inventory import (
+    export_inventory_json,
+    find_sourcedock_binary,
+    open_in_sourcedock_details,
+)
+from studio.core.history import ActionHistoryStore
 from studio.ui.navigation import FOOTER_ITEMS, NAV_GROUPS, PAGE_ORDER
+from studio.ui.pages.startup_page import StartupPageController
 from studio.ui.theme_bridge import build_studio_css
 from backend import AuthRequiredError, BackendError, IconSettingsBackend, SessionState
 from autostart import AutostartManager, WatcherAutostartManager
@@ -375,6 +382,7 @@ class IconSettingsWindow(Gtk.Window):
         self.desktop_store = DesktopEntryStore()
         self.layout_service = DesktopLayoutService()
         self.layout_store = LayoutStore()
+        self.history_store = ActionHistoryStore()
         self.application_registry = ApplicationRegistry()
         self.autostart = AutostartManager()
         self.watcher_autostart = WatcherAutostartManager()
@@ -577,7 +585,7 @@ class IconSettingsWindow(Gtk.Window):
         self._build_desktop_entries_page(self._page_builders["launchers"])
         self._build_layouts_page(self._page_builders["layouts"])
         self._build_applications_page(self._page_builders["applications"])
-        self._build_placeholder_page("startup", "system-run-symbolic")
+        self.startup_page = StartupPageController(self, self._page_builders["startup"], self.history_store)
         self._build_placeholder_page("services", "preferences-system-symbolic")
         self._build_placeholder_page("diagnostics", "dialog-information-symbolic")
         self._build_placeholder_page("profiles", "folder-saved-search-symbolic")
@@ -1031,6 +1039,15 @@ class IconSettingsWindow(Gtk.Window):
         self.applications_update_all_btn.get_style_context().add_class("suggested-action")
         self.applications_update_all_btn.connect("clicked", self.on_update_all_applications)
         search_row.pack_start(self.applications_update_all_btn, False, False, 0)
+
+        self.applications_export_btn = Gtk.Button(label="JSON (schema: 1)")
+        self.applications_export_btn.connect("clicked", self.on_export_applications_inventory)
+        search_row.pack_start(self.applications_export_btn, False, False, 0)
+
+        self.applications_sourcedock_btn = Gtk.Button(label="SourceDock")
+        self.applications_sourcedock_btn.set_sensitive(bool(find_sourcedock_binary()))
+        self.applications_sourcedock_btn.connect("clicked", self.on_open_selected_in_sourcedock)
+        search_row.pack_start(self.applications_sourcedock_btn, False, False, 0)
 
         filter_row = Gtk.FlowBox()
         filter_row.set_selection_mode(Gtk.SelectionMode.NONE)
@@ -1644,6 +1661,8 @@ class IconSettingsWindow(Gtk.Window):
             self._set_layout_status(t(language, "layouts_hint"), "#666666")
         self.reload_desktop_entries(preserve_selection=True)
         self.reload_layouts(preserve_selection=True)
+        if hasattr(self, "startup_page"):
+            self.startup_page.refresh_texts()
 
     def _refresh_slider_titles(self) -> None:
         for slider in (self.size_slider, self.width_slider, self.height_slider):
@@ -2551,8 +2570,40 @@ class IconSettingsWindow(Gtk.Window):
             self._set_status(t(self.preferences.language, "settings_saved"), "#1f7a1f")
         dialog.destroy()
 
+    def on_export_applications_inventory(self, _btn: Gtk.Button) -> None:
+        dialog = Gtk.FileChooserDialog(
+            title="Envanteri Dışa Aktar (schema: 1)" if self.preferences.language == "tr" else "Export Inventory (schema: 1)",
+            parent=self,
+            action=Gtk.FileChooserAction.SAVE,
+        )
+        dialog.add_button(t(self.preferences.language, "password_cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(t(self.preferences.language, "desktop_save"), Gtk.ResponseType.OK)
+        dialog.set_current_name("zorin-applications-inventory.json")
+        if dialog.run() == Gtk.ResponseType.OK:
+            target = dialog.get_filename()
+            if target:
+                from pathlib import Path as _Path
+                from studio.core.atomic_io import atomic_write_text
+
+                auto_names = {
+                    e.filename for e in getattr(self.startup_page, "entries", []) if e.enabled
+                }
+                payload = export_inventory_json(self.applications, autostart_desktop_names=auto_names)
+                atomic_write_text(_Path(target), payload, mode=0o644)
+                self.history_store.record(
+                    category="inventory", action="export", target=target, status="success"
+                )
+        dialog.destroy()
+
+    def on_open_selected_in_sourcedock(self, _btn: Gtk.Button) -> None:
+        app = self._get_selected_application()
+        if app is not None:
+            open_in_sourcedock_details(app)
+
     def on_delete_event(self, _widget: Gtk.Widget, _event) -> bool:
         self.desktop_watcher.stop()
+        if hasattr(self, "startup_page"):
+            self.startup_page.stop_monitor()
         if self.preview_source_id is not None:
             GLib.source_remove(self.preview_source_id)
             self.preview_source_id = None

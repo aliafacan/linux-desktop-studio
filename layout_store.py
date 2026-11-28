@@ -9,6 +9,8 @@ import json
 import os
 from pathlib import Path
 
+from studio.core.atomic_io import atomic_write_json
+
 
 LAYOUTS_PATH = Path.home() / ".local" / "share" / "zorin-desktop-studio" / "layouts.json"
 
@@ -91,9 +93,7 @@ class LayoutStore:
         return {}
 
     def _save_raw(self, data: dict) -> None:
-        os.makedirs(LAYOUTS_PATH.parent, exist_ok=True)
-        with open(LAYOUTS_PATH, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, ensure_ascii=False, indent=2)
+        atomic_write_json(LAYOUTS_PATH, data, mode=0o644)
 
     def _slugify(self, name: str) -> str:
         result = []
