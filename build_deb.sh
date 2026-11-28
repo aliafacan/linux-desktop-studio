@@ -53,6 +53,9 @@ install -m 644 "${ROOT_DIR}/preferences.py" "${PKGDIR}/usr/lib/${NAME}/preferenc
 install -m 644 "${ROOT_DIR}/theme.py" "${PKGDIR}/usr/lib/${NAME}/theme.py"
 install -m 644 "${ROOT_DIR}/ui.py" "${PKGDIR}/usr/lib/${NAME}/ui.py"
 install -m 755 "${ROOT_DIR}/zorin-icon-settings.py" "${PKGDIR}/usr/lib/${NAME}/zorin-icon-settings.py"
+cp -r "${ROOT_DIR}/studio" "${PKGDIR}/usr/lib/${NAME}/studio"
+find "${PKGDIR}/usr/lib/${NAME}/studio" -type d -name "__pycache__" -prune -exec rm -rf {} +
+install -m 644 "${ROOT_DIR}/LICENSE" "${PKGDIR}/usr/share/doc/${NAME}/LICENSE"
 install -m 644 "${ROOT_DIR}/assets/zorin-desktop-studio.svg" "${PKGDIR}/usr/share/icons/hicolor/scalable/apps/zorin-desktop-studio.svg"
 if [ -f "${ROOT_DIR}/assets/zorin-desktop-studio-64.png" ]; then
     install -m 644 "${ROOT_DIR}/assets/zorin-desktop-studio-64.png" "${PKGDIR}/usr/share/icons/hicolor/64x64/apps/zorin-desktop-studio.png"
@@ -89,7 +92,7 @@ Version: ${VERSION}
 Section: utils
 Priority: optional
 Architecture: ${ARCH}
-Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, gir1.2-glib-2.0
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, gir1.2-glib-2.0, python3-zorin-ui-kit-gtk3 (>= 0.4.1)
 Maintainer: Ali <ali@example.com>
 Description: Desktop tools suite for Zorin OS
  GTK-based utility for icon tuning, desktop launcher editing, and

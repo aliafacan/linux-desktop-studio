@@ -88,10 +88,11 @@ class StartupPageController:
         ):
             btn = Gtk.ToggleButton(label=self._tr(tr_lbl, en_lbl))
             btn.get_style_context().add_class("filter-chip")
+            if key == "all":
+                btn.set_active(True)
             btn.connect("toggled", self._on_filter_toggled, key)
             toolbar.pack_start(btn, False, False, 0)
             self.filter_buttons[key] = btn
-        self.filter_buttons["all"].set_active(True)
         self.container.pack_start(toolbar, False, False, 0)
 
         self.list_stack = Gtk.Stack()

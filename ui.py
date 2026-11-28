@@ -29,6 +29,9 @@ from studio.core.app_inventory import (
 )
 from studio.core.history import ActionHistoryStore
 from studio.ui.navigation import FOOTER_ITEMS, NAV_GROUPS, PAGE_ORDER
+from studio.ui.pages.diagnostics_page import DiagnosticsPageController
+from studio.ui.pages.history_page import HistoryPageController
+from studio.ui.pages.services_page import ServicesPageController
 from studio.ui.pages.startup_page import StartupPageController
 from studio.ui.theme_bridge import build_studio_css
 from backend import AuthRequiredError, BackendError, IconSettingsBackend, SessionState
@@ -586,10 +589,10 @@ class IconSettingsWindow(Gtk.Window):
         self._build_layouts_page(self._page_builders["layouts"])
         self._build_applications_page(self._page_builders["applications"])
         self.startup_page = StartupPageController(self, self._page_builders["startup"], self.history_store)
-        self._build_placeholder_page("services", "preferences-system-symbolic")
-        self._build_placeholder_page("diagnostics", "dialog-information-symbolic")
+        self.services_page = ServicesPageController(self, self._page_builders["services"], self.history_store)
+        self.diagnostics_page = DiagnosticsPageController(self, self._page_builders["diagnostics"])
         self._build_placeholder_page("profiles", "folder-saved-search-symbolic")
-        self._build_placeholder_page("history", "document-open-recent-symbolic")
+        self.history_page = HistoryPageController(self, self._page_builders["history"], self.history_store)
         self._build_help_page(self._page_builders["help"])
 
         self.connect("size-allocate", self._on_shell_size_allocate)
@@ -617,6 +620,14 @@ class IconSettingsWindow(Gtk.Window):
             btn.handler_block_by_func(self._on_nav_clicked)
             btn.set_active(key == page_key)
             btn.handler_unblock_by_func(self._on_nav_clicked)
+        if page_key == "services" and hasattr(self, "services_page") and not self.services_page.user_units:
+            self.services_page.reload_async()
+        elif page_key == "diagnostics" and hasattr(self, "diagnostics_page"):
+            self.diagnostics_page.reload_async()
+        elif page_key == "history" and hasattr(self, "history_page"):
+            self.history_page.reload()
+        elif page_key == "overview":
+            self.refresh_overview_metrics()
 
     def _on_nav_clicked(self, button: Gtk.ToggleButton, page_key: str) -> None:
         if not button.get_active() and self._current_page_key == page_key:
@@ -679,7 +690,7 @@ class IconSettingsWindow(Gtk.Window):
         for key, icon_name, col, row in card_specs:
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             card.get_style_context().add_class("kit-card")
-            info = info_row(key, "", icon_name=icon_name, css_class=None)
+            info = info_row(key, "—", icon_name=icon_name, css_class=None)
             card.pack_start(info, False, False, 0)
             btn = Gtk.Button()
             btn.set_halign(Gtk.Align.START)
@@ -687,6 +698,34 @@ class IconSettingsWindow(Gtk.Window):
             card.pack_start(btn, False, False, 0)
             self.overview_cards_grid.attach(card, col, row, 1, 1)
             self.overview_cards[key] = (info, btn)
+
+        self.overview_status_label = Gtk.Label(xalign=0)
+        self.overview_status_label.set_line_wrap(True)
+        self.overview_status_label.get_style_context().add_class("dim-label")
+        container.pack_start(self.overview_status_label, False, False, 4)
+
+    def refresh_overview_metrics(self) -> None:
+        lang = self.preferences.language
+        apps_count = len(self.applications) if not self.applications_loading else None
+        startup_entries = getattr(self.startup_page, "entries", [])
+        enabled_startup = sum(1 for e in startup_entries if e.enabled)
+        units = getattr(self.services_page, "user_units", [])
+        running_units = sum(1 for u in units if u.active_state == "active")
+        failed_units = sum(1 for u in units if u.active_state == "failed")
+        diag_count = len(getattr(self.diagnostics_page, "diagnostics", []))
+        layouts_count = len(self.layout_store.load_all())
+        sd_ok = bool(find_sourcedock_binary())
+        parts = [
+            f"{'Uygulamalar' if lang == 'tr' else 'Apps'}: {apps_count if apps_count is not None else '…'}",
+            f"{'Etkin Başlangıç' if lang == 'tr' else 'Active Startup'}: {enabled_startup}",
+            f"{'Çalışan Servis' if lang == 'tr' else 'Running Services'}: {running_units if units else '—'}",
+            f"{'Başarısız' if lang == 'tr' else 'Failed'}: {failed_units if units else '—'}",
+            f"{'Tanılama' if lang == 'tr' else 'Diagnostics'}: {diag_count}",
+            f"{'Yerleşimler' if lang == 'tr' else 'Layouts'}: {layouts_count}",
+            f"SourceDock: {'Kurulu' if (lang == 'tr' and sd_ok) else ('Installed' if sd_ok else ('Kurulu değil' if lang == 'tr' else 'Not installed'))}",
+        ]
+        if hasattr(self, "overview_status_label"):
+            self.overview_status_label.set_text("  •  ".join(parts))
 
     def _build_placeholder_page(self, page_key: str, icon_name: str) -> None:
         container = self._page_builders[page_key]
@@ -1663,6 +1702,13 @@ class IconSettingsWindow(Gtk.Window):
         self.reload_layouts(preserve_selection=True)
         if hasattr(self, "startup_page"):
             self.startup_page.refresh_texts()
+        if hasattr(self, "services_page"):
+            self.services_page.refresh_texts()
+        if hasattr(self, "diagnostics_page"):
+            self.diagnostics_page.refresh_texts()
+        if hasattr(self, "history_page"):
+            self.history_page.refresh_texts()
+        self.refresh_overview_metrics()
 
     def _refresh_slider_titles(self) -> None:
         for slider in (self.size_slider, self.width_slider, self.height_slider):

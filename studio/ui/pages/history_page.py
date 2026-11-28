@@ -1,0 +1,125 @@
+"""Action History page (Faz 3)."""
+
+from __future__ import annotations
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Pango
+
+from zorin_ui.gtk3 import empty_state, page_header
+
+from studio.core.history import ActionHistoryStore
+
+
+class HistoryPageController:
+    """Displays redacted startup and service action history."""
+
+    def __init__(self, window, container: Gtk.Box, history_store: ActionHistoryStore) -> None:
+        self.window = window
+        self.container = container
+        self.history_store = history_store
+        self._build_ui()
+
+    def _lang(self) -> str:
+        return self.window.preferences.language
+
+    def _tr(self, tr_text: str, en_text: str) -> str:
+        return tr_text if self._lang() == "tr" else en_text
+
+    def _build_ui(self) -> None:
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.refresh_btn = Gtk.Button(label=self._tr("Yenile", "Refresh"))
+        self.refresh_btn.connect("clicked", lambda _b: self.reload())
+        actions.pack_start(self.refresh_btn, False, False, 0)
+
+        self.clear_btn = Gtk.Button(label=self._tr("Temizle", "Clear"))
+        self.clear_btn.connect("clicked", self._on_clear)
+        actions.pack_start(self.clear_btn, False, False, 0)
+
+        self.header = page_header(
+            self._tr("İşlem Geçmişi", "Action History"),
+            self._tr(
+                "Başlangıç ve servis yönetimi işlemlerinin maskelenmiş kaydı.",
+                "Redacted record of startup and service management operations.",
+            ),
+            actions=actions,
+        )
+        self.container.pack_start(self.header, False, False, 0)
+
+        self.stack = Gtk.Stack()
+        self.stack.set_vexpand(True)
+        self.container.pack_start(self.stack, True, True, 0)
+
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_min_content_height(260)
+        self.listbox = Gtk.ListBox()
+        self.listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        scroller.add(self.listbox)
+        self.stack.add_named(scroller, "list")
+
+        self.empty_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.stack.add_named(self.empty_holder, "empty")
+
+    def refresh_texts(self) -> None:
+        self.header.set_texts(
+            self._tr("İşlem Geçmişi", "Action History"),
+            self._tr(
+                "Başlangıç ve servis yönetimi işlemlerinin maskelenmiş kaydı.",
+                "Redacted record of startup and service management operations.",
+            ),
+        )
+        self.refresh_btn.set_label(self._tr("Yenile", "Refresh"))
+        self.clear_btn.set_label(self._tr("Temizle", "Clear"))
+        self.reload()
+
+    def reload(self) -> None:
+        entries = self.history_store.load()
+        for child in self.listbox.get_children():
+            self.listbox.remove(child)
+        if not entries:
+            for child in self.empty_holder.get_children():
+                self.empty_holder.remove(child)
+            self.empty_holder.pack_start(
+                empty_state(
+                    self._tr("Henüz işlem kaydı yok", "No action history yet"),
+                    self._tr(
+                        "Başlangıç veya servis işlemleri gerçekleştirdiğinizde burada görünür.",
+                        "Startup or service operations will appear here.",
+                    ),
+                    icon_name="document-open-recent-symbolic",
+                ),
+                True,
+                True,
+                0,
+            )
+            self.empty_holder.show_all()
+            self.stack.set_visible_child_name("empty")
+            return
+
+        for entry in entries:
+            row = Gtk.ListBoxRow()
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            box.set_margin_top(8)
+            box.set_margin_bottom(8)
+            box.set_margin_start(10)
+            box.set_margin_end(10)
+            lbl = Gtk.Label(
+                label=f"[{entry.timestamp}] [{entry.category}] {entry.action} → {entry.target} ({entry.status})",
+                xalign=0,
+            )
+            lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            box.pack_start(lbl, False, False, 0)
+            if entry.detail:
+                det = Gtk.Label(label=entry.detail, xalign=0)
+                det.set_line_wrap(True)
+                det.get_style_context().add_class("dim-label")
+                box.pack_start(det, False, False, 0)
+            row.add(box)
+            self.listbox.add(row)
+        self.listbox.show_all()
+        self.stack.set_visible_child_name("list")
+
+    def _on_clear(self, _btn: Gtk.Button) -> None:
+        self.history_store.clear()
+        self.reload()
