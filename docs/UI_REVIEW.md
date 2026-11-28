@@ -108,3 +108,28 @@ Bu aşamada yalnızca ilk üç ekran yeniden tasarlandı ve ana pencereye (`ui.p
 - **Testler**: [tests/test_faz6_3_pages.py](tests/test_faz6_3_pages.py) dahil **40/40** test geçti (`xvfb-run -a env PYTHONPATH=. /home/ali/Desktop/projeler/zorin/zorin-ui-kit/.venv/bin/pytest -v tests/`).
 - **Görsel Doğrulama**: `artifacts/ui-review-v5/` (`report.json`, `report.csv`) ve `artifacts/desktop-studio-v3-ui-review-v5.zip` (21 yakalama) üretildi ve incelendi.
 - **Debian Paketi**: `bash build_deb.sh` ile `dist/zorin-icon-settings_3.0.0_all.deb` yeniden derlendi.
+
+---
+
+# Faz 6.4 – Masaüstü Yönetimi Sayfaları ve Kalan Ortak Düzeltmeler
+
+## 1. Faz 6.3'ten Kalan Sorunların Giderilmesi
+
+- **Semantik Durum Rozetleri (`studio/ui/components.py`)**: `status_badge()` içinde `"danger"` → `"error"`, `"muted"` → `"neutral"` eşlemesi ve `"info"` rolü desteklenerek `Başarısız` / `Hata` rozetlerinin semantik kırmızı, `Devre Dışı` / `Bilinmiyor` rozetlerinin nötr renkte görünmesi sağlandı.
+- **Kısaltılmış Sidebar Etiketleri (`i18n.py`)**: Kenar çubuğu etiketleri `Kısayollar`, `Yerleşimler`, `Başlangıç`, `Servisler` (`Shortcuts`, `Layouts`, `Startup`, `Services`) olarak kısaltıldı; sayfa başlıklarının tam adları korundu.
+- **Başlangıç & Tanılama Düzeltmeleri (`startup_page.py`, `diagnostics_page.py`, `history_page.py`)**:
+  - Başlangıç listesinde etkinlik ve çalışma durumu rozetleri ayrıldı; ayrıntı panelinin alt kesilmesi giderildi.
+  - `"Executable not found"`, `"Permission denied"` gibi bilinen hata ifadeleri yerelleştirildi.
+  - `DiagnosticsPageController._fixture_mode` ile izole test/ekran görüntüsü modunda gerçek sistem sağlayıcılarının fixture verisini ezmesi engellendi (`diagnostics_empty_light_1024x768.png` 0 hata olarak doğrulandı).
+
+## 2. Yeniden Tasarlanan Üç Masaüstü Sayfası
+
+- **İkon Ayarları (`studio/ui/pages/icon_settings_page.py`)**: Ortak `page_header`, pasif masaüstü ızgara önizlemesi (`Gtk.DrawingArea`), gruplanmış `Gtk.Scale` + sınırlı `Gtk.SpinButton` kontrolleri (`Simge Boyutu`, `Yatay Aralık`, `Dikey Aralık`), `Sıfırla` / `Uygula` eylemleri ve `backend=None` unavailable durumu eklendi.
+- **Masaüstü Kısayolları (`studio/ui/pages/shortcuts_page.py`)**: Eski sert `Gtk.Frame` / `Gtk.TreeView` yerine modern master-detail düzeni (`Gtk.ListBox` + arama + gerçek ikonlar + mantıksal form grupları + `Kaydedilmemiş Değişiklikler` uyarısı + veri kaybı koruması + dar pencerede `← Listeye Dön` navigasyonu) eklendi.
+- **Masaüstü Yerleşimleri (`studio/ui/pages/layouts_page.py`)**: Eski büyük `Gtk.TreeView` yerine kompakt `Gtk.ListBox` kartları, `Başlangıç Düzeni` rozeti, satır içi `Geri Yükle` ve bağlamsal menü (`Başlangıç Düzeni Olarak Belirle/Kaldır`, `Yeniden Adlandır`, `Sil`) ile `LayoutRecord.layout` içindeki gerçek koordinatlardan çizilen önizleme eklendi.
+
+## 3. Doğrulama
+
+- **Testler**: [tests/test_faz6_4_desktop_pages.py](tests/test_faz6_4_desktop_pages.py) dahil **45/45** test geçti (`xvfb-run -a env PYTHONPATH=. /home/ali/Desktop/projeler/zorin/zorin-ui-kit/.venv/bin/pytest -v tests/`).
+- **Görsel Doğrulama**: `artifacts/ui-review-v6/` (`report.json`, `report.csv`) ve `artifacts/desktop-studio-v3-ui-review-v6.zip` (20 yakalama; çalışan mock backend, dolu/boş listeler, kaydedilmemiş değişiklikler, `%100`/`%125` ölçek, açık/koyu tema) üretildi ve incelendi.
+- **Debian Paketi**: `bash build_deb.sh` ile `dist/zorin-icon-settings_3.0.0_all.deb` yeniden derlendi.

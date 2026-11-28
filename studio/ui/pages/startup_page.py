@@ -148,7 +148,7 @@ class StartupPageController:
 
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroller.set_min_content_height(240)
+        scroller.set_min_content_height(170)
         self.listbox = Gtk.ListBox()
         self.listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.listbox.get_style_context().add_class("kit-list-card")
@@ -459,6 +459,9 @@ class StartupPageController:
             else:
                 badges.pack_start(status_badge(self._tr("Devre Dışı", "Disabled"), role="neutral"), False, False, 0)
 
+            rt_text, rt_role = self._runtime_match(entry)
+            badges.pack_start(status_badge(rt_text, role=rt_role), False, False, 0)
+
             if is_blocking_issue(entry):
                 first_code = "broken_symlink" if entry.broken_symlink else entry.issues[0]
                 lbl, role = localize_autostart_issue(first_code, self._lang())
@@ -536,13 +539,19 @@ class StartupPageController:
         return True
 
     def _show_error_banner(self, detail: str) -> None:
+        friendly = detail
+        if self._lang() == "tr":
+            friendly = (
+                friendly.replace("Permission denied", "Erişim reddedildi")
+                .replace("No such file or directory", "Dosya veya dizin bulunamadı")
+            )
         for child in list(self.banner_box.get_children()):
             self.banner_box.remove(child)
         self.banner_box.pack_start(
             inline_banner(
                 self._tr(
-                    f"Başlangıç girdisi güncellenemedi: {detail}",
-                    f"Failed to update startup entry: {detail}",
+                    f"Başlangıç girdisi güncellenemedi: {friendly}",
+                    f"Failed to update startup entry: {friendly}",
                 ),
                 role="error",
                 language=self._lang(),

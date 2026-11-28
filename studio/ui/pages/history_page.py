@@ -27,6 +27,7 @@ def format_history_detail(detail: str, lang: str = "tr") -> str:
             .replace("failed=", "Başarısız: ")
             .replace("rolled_back=", "Geri Alınan: ")
             .replace("skipped=", "Atlanan: ")
+            .replace("Permission denied", "Erişim reddedildi")
         )
     return (
         detail.replace("ok=", "Succeeded: ")

@@ -36,8 +36,11 @@ from studio.ui.pages.diagnostics_page import DiagnosticsPageController
 from studio.ui.pages.history_page import HistoryPageController
 from studio.ui.pages.profiles_page import ProfilesPageController
 from studio.ui.pages.applications_page import ApplicationsPageController
+from studio.ui.pages.icon_settings_page import IconSettingsPageController
+from studio.ui.pages.layouts_page import LayoutsPageController
 from studio.ui.pages.overview_page import OverviewPageController
 from studio.ui.pages.services_page import ServicesPageController
+from studio.ui.pages.shortcuts_page import ShortcutsPageController
 from studio.ui.pages.startup_page import StartupPageController
 from studio.ui.theme_bridge import apply_studio_theme, build_studio_css
 from backend import AuthRequiredError, BackendError, IconSettingsBackend, SessionState
@@ -711,6 +714,8 @@ class IconSettingsWindow(Gtk.Window):
             self._set_sidebar_compact(self._sidebar_collapsed_override)
         else:
             self._set_sidebar_compact(False)
+        if hasattr(self, "shortcuts_page"):
+            self.shortcuts_page.sync_responsive_mode()
 
     def _on_header_search_changed(self, entry: Gtk.SearchEntry) -> None:
         query = entry.get_text().strip()
@@ -745,300 +750,13 @@ class IconSettingsWindow(Gtk.Window):
         container.pack_start(self.help_cards_box, False, False, 0)
 
     def _build_settings_page(self, container: Gtk.Box) -> None:
-        vbox = container
-        self.icon_page_header = page_header(
-            t(self.preferences.language, "nav_icon_settings"),
-            t(self.preferences.language, "subtitle"),
-        )
-        vbox.pack_start(self.icon_page_header, False, False, 0)
-
-        self.title_label = Gtk.Label()
-        self.subtitle_label = Gtk.Label()
-        self.settings_hint_label = Gtk.Label()
-
-        self.icon_controls_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        self.icon_controls_box.get_style_context().add_class("kit-card")
-        vbox.pack_start(self.icon_controls_box, False, False, 0)
-
-        self.size_slider, self.size_value_label = self._build_slider_section(
-            self.icon_controls_box,
-            title_key="icon_size",
-            minimum=24,
-            maximum=128,
-            marks=((36, "tiny"), (48, "small"), (64, "standard"), (96, "large")),
-        )
-        self.width_slider, self.width_value_label = self._build_slider_section(
-            self.icon_controls_box,
-            title_key="horizontal_spacing",
-            minimum=60,
-            maximum=180,
-        )
-        self.height_slider, self.height_value_label = self._build_slider_section(
-            self.icon_controls_box,
-            title_key="vertical_spacing",
-            minimum=60,
-            maximum=180,
-        )
-
-        for slider in (self.size_slider, self.width_slider, self.height_slider):
-            slider.connect("value-changed", self.on_slider_changed)
-
-        btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        btn_box.set_halign(Gtk.Align.END)
-
-        self.reset_btn = Gtk.Button()
-        self.reset_btn.get_style_context().add_class("destructive-action")
-        self.reset_btn.connect("clicked", self.on_reset)
-        btn_box.pack_start(self.reset_btn, False, False, 0)
-
-        self.apply_btn = Gtk.Button()
-        self.apply_btn.get_style_context().add_class("suggested-action")
-        self.apply_btn.connect("clicked", self.on_apply)
-        btn_box.pack_start(self.apply_btn, False, False, 0)
-
-        self.icon_controls_box.pack_start(btn_box, False, False, 6)
-
-        self.status = Gtk.Label(label="", xalign=0)
-        self.status.set_line_wrap(True)
-        self.icon_controls_box.pack_start(self.status, False, False, 0)
-
-        self.icon_backend_banner_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        vbox.pack_start(self.icon_backend_banner_box, True, True, 0)
-
-        if self.backend is None:
-            for ctrl in (self.size_slider, self.width_slider, self.height_slider, self.reset_btn, self.apply_btn):
-                ctrl.set_sensitive(False)
-            self.icon_controls_box.set_no_show_all(True)
-            self.icon_controls_box.hide()
+        self.icon_settings_page = IconSettingsPageController(self, container)
 
     def _build_desktop_entries_page(self, container: Gtk.Box) -> None:
-        self.desktop_title_label = Gtk.Label()
-        self.desktop_title_label.set_xalign(0)
-        container.pack_start(self.desktop_title_label, False, False, 0)
-
-        self.desktop_subtitle_label = Gtk.Label()
-        self.desktop_subtitle_label.set_xalign(0)
-        self.desktop_subtitle_label.set_line_wrap(True)
-        self.desktop_subtitle_label.get_style_context().add_class("dim-label")
-        container.pack_start(self.desktop_subtitle_label, False, False, 0)
-
-        content = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
-        content.set_position(360)
-        container.pack_start(content, True, True, 0)
-
-        left_frame = Gtk.Frame()
-        left_frame.set_size_request(320, -1)
-        content.pack1(left_frame, resize=True, shrink=False)
-
-        left_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        left_box.set_border_width(10)
-        left_frame.add(left_box)
-
-        self.desktop_list_title = Gtk.Label()
-        self.desktop_list_title.set_xalign(0)
-        left_box.pack_start(self.desktop_list_title, False, False, 0)
-
-        self.desktop_list_store = Gtk.ListStore(str, str, str)
-        self.desktop_tree = Gtk.TreeView(model=self.desktop_list_store)
-        self.desktop_tree.set_headers_visible(False)
-        self.desktop_tree.get_selection().connect("changed", self.on_desktop_entry_selected)
-
-        icon_renderer = Gtk.CellRendererPixbuf()
-        icon_renderer.set_property("ypad", 4)
-        text_renderer = Gtk.CellRendererText()
-        text_renderer.set_property("ypad", 5)
-        column = Gtk.TreeViewColumn()
-        column.pack_start(icon_renderer, False)
-        column.add_attribute(icon_renderer, "icon-name", 1)
-        column.pack_start(text_renderer, True)
-        column.add_attribute(text_renderer, "text", 2)
-        self.desktop_tree.append_column(column)
-
-        scroller = Gtk.ScrolledWindow()
-        scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        scroller.add(self.desktop_tree)
-        left_box.pack_start(scroller, True, True, 0)
-
-        self.reload_desktop_btn = Gtk.Button()
-        self.reload_desktop_btn.connect("clicked", self.on_reload_desktop_entries)
-        left_box.pack_start(self.reload_desktop_btn, False, False, 0)
-
-        right_frame = Gtk.Frame()
-        content.pack2(right_frame, resize=True, shrink=False)
-
-        right_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        right_box.set_border_width(10)
-        right_frame.add(right_box)
-
-        self.desktop_details_title = Gtk.Label()
-        self.desktop_details_title.set_xalign(0)
-        right_box.pack_start(self.desktop_details_title, False, False, 0)
-
-        self.desktop_dir_label = Gtk.Label()
-        self.desktop_dir_label.set_xalign(0)
-        self.desktop_dir_label.set_line_wrap(True)
-        self.desktop_dir_label.get_style_context().add_class("dim-label")
-        right_box.pack_start(self.desktop_dir_label, False, False, 0)
-
-        self.desktop_icon_preview = Gtk.Image.new_from_icon_name("application-x-desktop", Gtk.IconSize.DIALOG)
-        right_box.pack_start(self.desktop_icon_preview, False, False, 0)
-
-        form = Gtk.Grid(column_spacing=14, row_spacing=12)
-        right_box.pack_start(form, False, False, 0)
-
-        self.desktop_display_name_label = Gtk.Label()
-        self.desktop_display_name_label.set_xalign(0)
-        self.desktop_file_name_label = Gtk.Label()
-        self.desktop_file_name_label.set_xalign(0)
-        self.desktop_icon_label = Gtk.Label()
-        self.desktop_icon_label.set_xalign(0)
-        self.desktop_exec_label = Gtk.Label()
-        self.desktop_exec_label.set_xalign(0)
-        self.desktop_comment_label = Gtk.Label()
-        self.desktop_comment_label.set_xalign(0)
-
-        self.desktop_display_name_entry = Gtk.Entry()
-        self.desktop_display_name_entry.set_hexpand(True)
-        self.desktop_file_name_entry = Gtk.Entry()
-        self.desktop_file_name_entry.set_hexpand(True)
-        self.desktop_icon_entry = Gtk.Entry()
-        self.desktop_icon_entry.set_hexpand(True)
-        self.desktop_icon_entry.connect("changed", self.on_icon_entry_changed)
-        self.desktop_exec_entry = Gtk.Entry()
-        self.desktop_exec_entry.set_hexpand(True)
-        self.desktop_comment_entry = Gtk.Entry()
-        self.desktop_comment_entry.set_hexpand(True)
-
-        form.attach(self.desktop_display_name_label, 0, 0, 1, 1)
-        form.attach(self.desktop_display_name_entry, 1, 0, 1, 1)
-        form.attach(self.desktop_file_name_label, 0, 1, 1, 1)
-        form.attach(self.desktop_file_name_entry, 1, 1, 1, 1)
-        form.attach(self.desktop_icon_label, 0, 2, 1, 1)
-
-        icon_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        icon_row.pack_start(self.desktop_icon_entry, True, True, 0)
-        self.desktop_browse_icon_btn = Gtk.Button()
-        self.desktop_browse_icon_btn.connect("clicked", self.on_choose_icon)
-        icon_row.pack_start(self.desktop_browse_icon_btn, False, False, 0)
-        self.desktop_clear_icon_btn = Gtk.Button()
-        self.desktop_clear_icon_btn.connect("clicked", self.on_clear_icon)
-        icon_row.pack_start(self.desktop_clear_icon_btn, False, False, 0)
-        form.attach(icon_row, 1, 2, 1, 1)
-
-        form.attach(self.desktop_exec_label, 0, 3, 1, 1)
-        form.attach(self.desktop_exec_entry, 1, 3, 1, 1)
-        form.attach(self.desktop_comment_label, 0, 4, 1, 1)
-        form.attach(self.desktop_comment_entry, 1, 4, 1, 1)
-
-        button_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        right_box.pack_start(button_row, False, False, 0)
-        self.desktop_save_btn = Gtk.Button()
-        self.desktop_save_btn.connect("clicked", self.on_save_desktop_entry)
-        button_row.pack_start(self.desktop_save_btn, False, False, 0)
-
-        self.desktop_status = Gtk.Label()
-        self.desktop_status.set_xalign(0)
-        self.desktop_status.set_line_wrap(True)
-        right_box.pack_start(self.desktop_status, False, False, 0)
+        self.shortcuts_page = ShortcutsPageController(self, container)
 
     def _build_layouts_page(self, container: Gtk.Box) -> None:
-        self.layouts_title_label = Gtk.Label()
-        self.layouts_title_label.set_xalign(0)
-        container.pack_start(self.layouts_title_label, False, False, 0)
-
-        self.layouts_subtitle_label = Gtk.Label()
-        self.layouts_subtitle_label.set_xalign(0)
-        self.layouts_subtitle_label.set_line_wrap(True)
-        self.layouts_subtitle_label.get_style_context().add_class("dim-label")
-        container.pack_start(self.layouts_subtitle_label, False, False, 0)
-
-        self.layouts_list_title = Gtk.Label()
-        self.layouts_list_title.set_xalign(0)
-        container.pack_start(self.layouts_list_title, False, False, 0)
-
-        self.layouts_store = Gtk.ListStore(str, str, str, int, str)
-        self.layouts_tree = Gtk.TreeView(model=self.layouts_store)
-        self.layouts_tree.get_selection().connect("changed", self.on_layout_selected)
-
-        columns = [
-            (t(self.preferences.language, "layouts_name"), 1, 260, True),
-            (t(self.preferences.language, "layouts_saved_at"), 2, 190, False),
-            (t(self.preferences.language, "layouts_items"), 3, 100, False),
-            (t(self.preferences.language, "layouts_status"), 4, 140, False),
-        ]
-        for title, model_index, width, expands in columns:
-            renderer = Gtk.CellRendererText()
-            column = Gtk.TreeViewColumn(title, renderer, text=model_index)
-            column.set_resizable(True)
-            column.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
-            column.set_fixed_width(width)
-            column.set_expand(expands)
-            self.layouts_tree.append_column(column)
-
-        layouts_scroller = Gtk.ScrolledWindow()
-        layouts_scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        layouts_scroller.add(self.layouts_tree)
-        container.pack_start(layouts_scroller, True, True, 0)
-
-        self.layouts_meta_label = Gtk.Label()
-        self.layouts_meta_label.set_xalign(0)
-        self.layouts_meta_label.set_line_wrap(True)
-        self.layouts_meta_label.get_style_context().add_class("dim-label")
-        container.pack_start(self.layouts_meta_label, False, False, 0)
-
-        button_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        button_row.get_style_context().add_class("action-bar")
-        container.pack_start(button_row, False, False, 0)
-
-        self.layouts_save_btn = Gtk.Button()
-        self.layouts_save_btn.get_style_context().add_class("success-action")
-        self.layouts_save_btn.connect("clicked", self.on_save_layout)
-        button_row.pack_start(self.layouts_save_btn, False, False, 0)
-
-        self.layouts_restore_btn = Gtk.Button()
-        self.layouts_restore_btn.get_style_context().add_class("outline-accent")
-        self.layouts_restore_btn.connect("clicked", self.on_restore_layout)
-        button_row.pack_start(self.layouts_restore_btn, False, False, 0)
-
-        self.layouts_autoload_btn = Gtk.Button()
-        self.layouts_autoload_btn.connect("clicked", self.on_toggle_autoload_layout)
-        button_row.pack_start(self.layouts_autoload_btn, False, False, 0)
-
-        self.layouts_rename_btn = Gtk.Button()
-        self.layouts_rename_btn.connect("clicked", self.on_rename_layout)
-        button_row.pack_start(self.layouts_rename_btn, False, False, 0)
-
-        self.layouts_delete_btn = Gtk.Button()
-        self.layouts_delete_btn.get_style_context().add_class("outline-danger")
-        self.layouts_delete_btn.connect("clicked", self.on_delete_layout)
-        button_row.pack_start(self.layouts_delete_btn, False, False, 0)
-
-        self.layouts_reload_btn = Gtk.Button()
-        self.layouts_reload_btn.connect("clicked", self.on_reload_layouts)
-        button_row.pack_end(self.layouts_reload_btn, False, False, 0)
-
-        footer_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        container.pack_start(footer_row, False, False, 0)
-
-        self.layouts_count_label = Gtk.Label()
-        self.layouts_count_label.set_xalign(0)
-        self.layouts_count_label.get_style_context().add_class("dim-label")
-        footer_row.pack_start(self.layouts_count_label, False, False, 0)
-
-        self.layouts_startup_label = Gtk.Label()
-        self.layouts_startup_label.set_xalign(0)
-        self.layouts_startup_label.get_style_context().add_class("dim-label")
-        footer_row.pack_start(self.layouts_startup_label, False, False, 18)
-
-        self.layouts_desktop_count_label = Gtk.Label()
-        self.layouts_desktop_count_label.set_xalign(1)
-        self.layouts_desktop_count_label.get_style_context().add_class("dim-label")
-        footer_row.pack_end(self.layouts_desktop_count_label, False, False, 0)
-
-        self.layouts_status = Gtk.Label()
-        self.layouts_status.set_xalign(0)
-        self.layouts_status.set_line_wrap(True)
-        container.pack_start(self.layouts_status, False, False, 0)
+        self.layouts_page = LayoutsPageController(self, container)
 
     def _build_applications_page(self, container: Gtk.Box) -> None:
         self.applications_page = ApplicationsPageController(self, container)
@@ -1111,6 +829,8 @@ class IconSettingsWindow(Gtk.Window):
         self.preferences_store.save(self.preferences)
 
     def _set_desktop_status(self, message: str, color: str) -> None:
+        if not hasattr(self, "desktop_status"):
+            return
         safe_message = GLib.markup_escape_text(message)
         self.desktop_status.set_markup(f'<span foreground="{color}">{safe_message}</span>')
 
@@ -1398,52 +1118,15 @@ class IconSettingsWindow(Gtk.Window):
         self.reset_btn.set_label(f" {t(language, 'reset')} ")
         self.apply_btn.set_label(f" {t(language, 'apply')} ")
         self._refresh_slider_titles()
-        self.desktop_title_label.set_markup(f'<span size="large" weight="bold">{t(language, "desktop_entries_title")}</span>')
-        self.desktop_subtitle_label.set_text(t(language, "desktop_entries_subtitle"))
-        self.desktop_list_title.set_markup(f"<b>{t(language, 'desktop_list')}</b>")
-        self.desktop_details_title.set_markup(f"<b>{t(language, 'desktop_details')}</b>")
-        self.desktop_dir_label.set_text(f"{t(language, 'desktop_path')}: {self.desktop_store.desktop_dir}")
-        self.desktop_display_name_label.set_markup(f"<b>{t(language, 'desktop_display_name')}</b>")
-        self.desktop_file_name_label.set_markup(f"<b>{t(language, 'desktop_file_name')}</b>")
-        self.desktop_icon_label.set_markup(f"<b>{t(language, 'desktop_icon')}</b>")
-        self.desktop_exec_label.set_markup(f"<b>{t(language, 'desktop_exec')}</b>")
-        self.desktop_comment_label.set_markup(f"<b>{t(language, 'desktop_comment')}</b>")
-        self.desktop_browse_icon_btn.set_label(t(language, "desktop_browse_icon"))
-        self.desktop_clear_icon_btn.set_label(t(language, "desktop_icon_clear"))
-        self.desktop_save_btn.set_label(t(language, "desktop_save"))
-        self.reload_desktop_btn.set_label(t(language, "desktop_reload"))
-        self.layouts_title_label.set_markup(f'<span size="large" weight="bold">{t(language, "layouts_title")}</span>')
-        self.layouts_subtitle_label.set_text(t(language, "layouts_subtitle"))
-        self.layouts_list_title.set_markup(f"<b>{t(language, 'layouts_list')}</b>")
-        if self.selected_layout_key:
-            record = self.layout_store.get_layout(self.selected_layout_key)
-            if record is not None:
-                self.layouts_meta_label.set_text(
-                    t(language, "layouts_selection_summary").format(
-                        name=record.name,
-                        saved_at=record.saved_at,
-                        count=record.item_count,
-                    )
-                )
-        else:
-            self.layouts_meta_label.set_text(f"{t(language, 'layouts_path')}: {self.layout_store.save_path}")
-        self.layouts_save_btn.set_label(t(language, "layouts_save"))
-        self.layouts_restore_btn.set_label(t(language, "layouts_restore"))
-        self.layouts_autoload_btn.set_label(self._autoload_button_label())
-        self.layouts_rename_btn.set_label(t(language, "layouts_rename"))
-        self.layouts_delete_btn.set_label(t(language, "layouts_delete"))
-        self.layouts_reload_btn.set_label(t(language, "menu_refresh_layouts"))
-        self.layouts_desktop_count_label.set_text(t(language, "layouts_desktop_summary").format(count=self.desktop_item_count))
-        self.layouts_startup_label.set_text(self._startup_summary_text())
+        if hasattr(self, "icon_settings_page"):
+            self.icon_settings_page.refresh_texts()
+        if hasattr(self, "shortcuts_page"):
+            self.shortcuts_page.refresh_texts()
+        if hasattr(self, "layouts_page"):
+            self.layouts_page.refresh_texts()
         if hasattr(self, "applications_page"):
             self.applications_page.refresh_texts()
             self.applications_page.render()
-        if not self.selected_desktop_path:
-            self._set_desktop_status(t(language, "desktop_select_hint"), "#666666")
-        if not self.selected_layout_key:
-            self._set_layout_status(t(language, "layouts_hint"), "#666666")
-        self.reload_desktop_entries(preserve_selection=True)
-        self.reload_layouts(preserve_selection=True)
         if hasattr(self, "startup_page"):
             self.startup_page.refresh_texts()
         if hasattr(self, "services_page"):
@@ -1537,13 +1220,15 @@ class IconSettingsWindow(Gtk.Window):
                 count=record.item_count,
             )
         )
-        self.layouts_autoload_btn.set_label(self._autoload_button_label())
+        if hasattr(self, "layouts_autoload_btn"):
+            self.layouts_autoload_btn.set_label(self._autoload_button_label())
         self._set_layout_form_enabled(True)
 
     def _clear_layout_details(self) -> None:
         self.selected_layout_key = None
         self.layouts_meta_label.set_text(f"{t(self.preferences.language, 'layouts_path')}: {self.layout_store.save_path}")
-        self.layouts_autoload_btn.set_label(self._autoload_button_label())
+        if hasattr(self, "layouts_autoload_btn"):
+            self.layouts_autoload_btn.set_label(self._autoload_button_label())
         self._set_layout_form_enabled(False)
 
     def _update_icon_preview(self, icon_value: str) -> None:
@@ -1557,6 +1242,9 @@ class IconSettingsWindow(Gtk.Window):
         self.desktop_icon_preview.set_from_icon_name("application-x-desktop", Gtk.IconSize.DIALOG)
 
     def reload_desktop_entries(self, preserve_selection: bool = False) -> None:
+        if hasattr(self, "shortcuts_page"):
+            self.shortcuts_page.reload(preserve_selection=preserve_selection)
+            return
         selected_path = self.selected_desktop_path if preserve_selection else None
         self.desktop_list_store.clear()
         entries = self.desktop_store.list_entries()
@@ -1588,6 +1276,9 @@ class IconSettingsWindow(Gtk.Window):
         self._set_desktop_status(t(self.preferences.language, "desktop_select_hint"), "#666666")
 
     def reload_layouts(self, preserve_selection: bool = False) -> None:
+        if hasattr(self, "layouts_page"):
+            self.layouts_page.reload(preserve_selection=preserve_selection)
+            return
         selected_key = self.selected_layout_key if preserve_selection else None
         self.layouts_store.clear()
         records = self.layout_store.load_all()
@@ -1868,7 +1559,8 @@ class IconSettingsWindow(Gtk.Window):
             self.autostart.disable()
             self.watcher_autostart.disable()
             self._save_preferences()
-            self.layouts_autoload_btn.set_label(self._autoload_button_label())
+            if hasattr(self, "layouts_autoload_btn"):
+                self.layouts_autoload_btn.set_label(self._autoload_button_label())
             self.layouts_startup_label.set_text(self._startup_summary_text())
             self._set_layout_status(t(self.preferences.language, "layouts_autoload_disabled"), "#cc7a00")
             return
@@ -1877,7 +1569,8 @@ class IconSettingsWindow(Gtk.Window):
         self.autostart.enable()
         self.watcher_autostart.enable()
         self._save_preferences()
-        self.layouts_autoload_btn.set_label(self._autoload_button_label())
+        if hasattr(self, "layouts_autoload_btn"):
+            self.layouts_autoload_btn.set_label(self._autoload_button_label())
         self.layouts_startup_label.set_text(self._startup_summary_text())
         self._set_layout_status(t(self.preferences.language, "layouts_autoload_enabled"), "#1f7a1f")
 

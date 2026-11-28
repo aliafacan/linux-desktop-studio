@@ -16,8 +16,9 @@ def status_badge(text: str, role: str = "info") -> Gtk.Label:
     lbl = Gtk.Label(label=text)
     ctx = lbl.get_style_context()
     ctx.add_class("kit-badge")
-    if role in {"success", "warning", "error"}:
-        ctx.add_class(f"kit-badge-{role}")
+    role_norm = {"danger": "error", "muted": "neutral"}.get(role, role)
+    if role_norm in {"success", "warning", "error", "neutral", "info"}:
+        ctx.add_class(f"kit-badge-{role_norm}")
     lbl.set_valign(Gtk.Align.CENTER)
     return lbl
 

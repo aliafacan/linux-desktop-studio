@@ -269,6 +269,8 @@ class DiagnosticsPageController:
         self.summary_row.show_all()
 
     def reload_async(self) -> None:
+        if getattr(self, "_fixture_mode", False):
+            return
         autostart_entries = list(getattr(self.window.startup_page, "entries", []))
         systemd_units = list(getattr(self.window.services_page, "user_units", []))
 
@@ -338,10 +340,18 @@ class DiagnosticsPageController:
             ),
         }
         title = cat_titles.get(item.category, item.category)
-        desc = item.detail if not tr else {
-            "incompatible_condition": "OnlyShowIn / NotShowIn / TryExec koşulu geçerli masaüstü oturumuyla eşleşmiyor.",
-            "broken_symlink": "Başlangıç dizinindeki sembolik bağlantı geçersiz bir hedefe işaret ediyor.",
-        }.get(item.category, item.detail)
+        if tr:
+            desc = (
+                item.detail.replace("Executable not found:", "Çalıştırılabilir dosya bulunamadı:")
+                .replace("Invalid Path working directory:", "Geçersiz çalışma dizini:")
+                .replace("Permission denied", "Erişim reddedildi")
+            )
+            desc = {
+                "incompatible_condition": "OnlyShowIn / NotShowIn / TryExec koşulu geçerli masaüstü oturumuyla eşleşmiyor.",
+                "broken_symlink": "Başlangıç dizinindeki sembolik bağlantı geçersiz bir hedefe işaret ediyor.",
+            }.get(item.category, desc)
+        else:
+            desc = item.detail
         fix = cat_fixes.get(item.category, item.suggested_fix)
         return title, desc, fix
 
