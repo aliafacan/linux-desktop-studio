@@ -48,7 +48,7 @@ from applications import (
     UnifiedApplication,
 )
 from desktop_watcher import DesktopWatcher
-from constants import APP_ICON_NAME, CUSTOM_SETTING, PREVIEW_DEBOUNCE_MS, IconValues
+from constants import APP_ICON_NAME, APP_VERSION, CUSTOM_SETTING, PREVIEW_DEBOUNCE_MS, IconValues
 from desktop_layouts import DesktopLayoutService, LayoutError
 from desktop_entries import DesktopEntryInfo, DesktopEntryStore
 from i18n import t, translate_backend_message
@@ -377,6 +377,7 @@ class IconSettingsWindow(Gtk.Window):
         backend: IconSettingsBackend | None,
         preferences_store: PreferencesStore,
         backend_error: str = "",
+        initial_page: str = "overview",
     ):
         self.preferences_store = preferences_store
         self.preferences = self.preferences_store.load()
@@ -416,7 +417,7 @@ class IconSettingsWindow(Gtk.Window):
         self._nav_buttons: dict[str, Gtk.ToggleButton] = {}
         self._nav_labels: dict[str, Gtk.Label] = {}
         self._nav_group_labels: dict[str, Gtk.Label] = {}
-        self._current_page_key = "overview"
+        self._current_page_key = initial_page if initial_page in PAGE_ORDER else "overview"
 
         self.set_default_size(1040, 680)
         self.set_icon_name(APP_ICON_NAME)
@@ -597,7 +598,7 @@ class IconSettingsWindow(Gtk.Window):
         self._build_help_page(self._page_builders["help"])
 
         self.connect("size-allocate", self._on_shell_size_allocate)
-        self._navigate_to("overview")
+        self._navigate_to(self._current_page_key)
 
     def _make_nav_button(self, icon_name: str, *, is_toggle: bool) -> tuple[Gtk.Button, Gtk.Label]:
         btn = Gtk.ToggleButton() if is_toggle else Gtk.Button()
@@ -1617,7 +1618,7 @@ class IconSettingsWindow(Gtk.Window):
         for child in self.help_cards_box.get_children():
             self.help_cards_box.remove(child)
         for title_k, val, icon_n in (
-            ("help_version", "2.1.0 (Faz 1)", "dialog-information-symbolic"),
+            ("help_version", APP_VERSION, "dialog-information-symbolic"),
             ("help_license", "MIT License", "text-x-generic-symbolic"),
             ("help_repo", "https://github.com/aliafacan/zorin-desktop-studio", "folder-remote-symbolic"),
             ("help_cli", "--restore-startup-layout, --watch-desktop", "utilities-terminal-symbolic"),

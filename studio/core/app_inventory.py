@@ -45,15 +45,44 @@ def install_scope(app: UnifiedApplication) -> str:
     return "system"
 
 
-def find_sourcedock_binary() -> str | None:
-    """Return path to SourceDock CLI if installed."""
+def find_sourcedock_command() -> list[str] | None:
+    """Detect SourceDock across native/DEB, Flatpak, or Flatpak host bridge."""
     found = shutil.which("sourcedock")
     if found:
-        return found
+        return [found]
     fallback = Path("/usr/bin/sourcedock")
     if fallback.is_file() and os.access(fallback, os.X_OK):
-        return str(fallback)
+        return [str(fallback)]
+
+    has_host_spawn = shutil.which("flatpak-spawn") is not None
+    if has_host_spawn:
+        res = subprocess.run(
+            ["flatpak-spawn", "--host", "sh", "-lc", "command -v sourcedock"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            return ["flatpak-spawn", "--host", res.stdout.strip()]
+
+    if shutil.which("flatpak"):
+        res = subprocess.run(
+            ["flatpak", "info", "dev.aliafacan.sourcedock"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        if res.returncode == 0:
+            return ["flatpak", "run", "dev.aliafacan.sourcedock"]
     return None
+
+
+def find_sourcedock_binary() -> str | None:
+    """Return path to SourceDock CLI if installed."""
+    cmd = find_sourcedock_command()
+    return cmd[0] if cmd else None
 
 
 def desktop_id_for_app(app: UnifiedApplication) -> str:
@@ -65,14 +94,14 @@ def desktop_id_for_app(app: UnifiedApplication) -> str:
 
 def open_in_sourcedock_details(app: UnifiedApplication) -> bool:
     """Launch SourceDock --details <DESKTOP_ID> if installed."""
-    binary = find_sourcedock_binary()
-    if not binary:
+    cmd = find_sourcedock_command()
+    if not cmd:
         return False
     target = desktop_id_for_app(app)
     if not target:
         return False
     subprocess.Popen(
-        [binary, "--details", target],
+        [*cmd, "--details", target],
         start_new_session=True,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -82,11 +111,25 @@ def open_in_sourcedock_details(app: UnifiedApplication) -> bool:
 
 def open_sourcedock_updates() -> bool:
     """Launch SourceDock --updates if installed."""
-    binary = find_sourcedock_binary()
-    if not binary:
+    cmd = find_sourcedock_command()
+    if not cmd:
         return False
     subprocess.Popen(
-        [binary, "--updates"],
+        [*cmd, "--updates"],
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return True
+
+
+def restore_app_list_in_sourcedock(inventory_json_path: Path) -> bool:
+    """Hand off a schema:1 application inventory file to SourceDock --restore-app-list."""
+    cmd = find_sourcedock_command()
+    if not cmd or not inventory_json_path.is_file():
+        return False
+    subprocess.Popen(
+        [*cmd, "--restore-app-list", str(inventory_json_path)],
         start_new_session=True,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 
 APP_TITLE = "Masaüstü Simge Ayarları"
+APP_VERSION = "3.0.0"
 APP_ICON_NAME = "zorin-desktop-studio"
 SETTING_SCHEMA = "org.gnome.shell.extensions.zorin-desktop-icons"
 SETTING_KEY = "icon-size"

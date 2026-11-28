@@ -4,9 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import json
 
 from backend import BackendError, IconSettingsBackend
-from constants import APP_ICON_NAME
+from constants import APP_ICON_NAME, APP_VERSION
 from desktop_layouts import DesktopLayoutService, LayoutError
 from desktop_watcher import DesktopWatcher
 from i18n import t, translate_backend_message
@@ -72,7 +73,35 @@ def main() -> int:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--restore-startup-layout", action="store_true")
     parser.add_argument("--watch-desktop", action="store_true")
+    parser.add_argument("--page", default="overview")
+    parser.add_argument("--integration-capabilities", action="store_true")
     args, _unknown = parser.parse_known_args()
+
+    if args.integration_capabilities:
+        print(
+            json.dumps(
+                {
+                    "app": "zorin-desktop-studio",
+                    "version": APP_VERSION,
+                    "contract_version": 1,
+                    "capabilities": [
+                        "icon-settings",
+                        "desktop-launchers",
+                        "desktop-layouts",
+                        "startup-manager",
+                        "systemd-user-services",
+                        "diagnostics",
+                        "workspace-profiles",
+                        "inventory-export",
+                    ],
+                    "profile_schema": 1,
+                    "inventory_schema": 1,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
 
     preferences_store = PreferencesStore()
     preferences = preferences_store.load()
@@ -96,7 +125,12 @@ def main() -> int:
     except BackendError as exc:
         backend_error = str(exc)
 
-    window = IconSettingsWindow(backend, preferences_store, backend_error=backend_error)
+    window = IconSettingsWindow(
+        backend,
+        preferences_store,
+        backend_error=backend_error,
+        initial_page=args.page,
+    )
     window.connect("destroy", Gtk.main_quit)
     window.show_all()
     Gtk.main()
