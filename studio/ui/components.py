@@ -22,10 +22,21 @@ def status_badge(text: str, role: str = "info") -> Gtk.Label:
     return lbl
 
 
-def metric_card(title: str, value: str, *, icon_name: str = "dialog-information-symbolic", on_click: Callable[[], None] | None = None) -> Gtk.Box:
-    """Create a balanced dashboard metric card."""
-    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-    card.get_style_context().add_class("kit-card")
+def metric_card(
+    title: str,
+    value: str,
+    *,
+    icon_name: str = "dialog-information-symbolic",
+    on_click: Callable[[], None] | None = None,
+) -> Gtk.Widget:
+    """Create a clickable, balanced dashboard metric card."""
+    btn = Gtk.Button()
+    btn.get_style_context().add_class("kit-metric-card")
+    btn.set_relief(Gtk.ReliefStyle.NONE)
+    if on_click is not None:
+        btn.connect("clicked", lambda _b: on_click())
+
+    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
     top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
     icon = Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.MENU)
     top.pack_start(icon, False, False, 0)
@@ -38,14 +49,8 @@ def metric_card(title: str, value: str, *, icon_name: str = "dialog-information-
     v_lbl = Gtk.Label(label=value, xalign=0)
     v_lbl.get_style_context().add_class("kit-metric-value")
     card.pack_start(v_lbl, False, False, 0)
-
-    if on_click is not None:
-        btn = Gtk.Button(label="→")
-        btn.get_style_context().add_class("flat")
-        btn.set_halign(Gtk.Align.END)
-        btn.connect("clicked", lambda _b: on_click())
-        card.pack_start(btn, False, False, 0)
-    return card
+    btn.add(card)
+    return btn
 
 
 def responsive_flowbox(*, spacing: int = 6, max_per_line: int = 8) -> Gtk.FlowBox:

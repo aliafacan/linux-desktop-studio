@@ -108,6 +108,11 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
     scale = scale_factor(scale_pref)
     base_css = build_css(brand=BRAND_ID, mode=mode, scale=scale)
     return base_css + """
+.kit-window .dim-label {
+  color: @kit_muted;
+  opacity: 1.0;
+}
+
 .kit-sidebar-group {
   color: @kit_muted;
   font-weight: 600;
@@ -357,8 +362,20 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
 }
 
 .kit-metric-value {
-  font-size: 18pt;
+  font-size: 20pt;
   font-weight: 700;
   color: @kit_text;
+}
+
+.kit-window button.kit-metric-card {
+  background-color: @kit_surface;
+  border: 1px solid @kit_border;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.kit-window button.kit-metric-card:hover {
+  background-color: @kit_hover;
+  border-color: @kit_focus;
 }
 """

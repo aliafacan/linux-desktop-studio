@@ -119,11 +119,19 @@ class HistoryPageController:
         }
         for entry in entries:
             row = Gtk.ListBoxRow()
+            hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            hbox.set_margin_top(6)
+            hbox.set_margin_bottom(6)
+            hbox.set_margin_start(8)
+            hbox.set_margin_end(8)
+            icon_name = (
+                "emblem-default-symbolic"
+                if entry.status == "success"
+                else ("dialog-error-symbolic" if entry.status == "error" else "dialog-warning-symbolic")
+            )
+            hbox.pack_start(Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU), False, False, 0)
+
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            box.set_margin_top(6)
-            box.set_margin_bottom(6)
-            box.set_margin_start(8)
-            box.set_margin_end(8)
             st = status_tr.get(entry.status, entry.status)
             act = action_tr.get(entry.action, entry.action)
             lbl = Gtk.Label(
@@ -133,11 +141,19 @@ class HistoryPageController:
             lbl.set_ellipsize(Pango.EllipsizeMode.END)
             box.pack_start(lbl, False, False, 0)
             if entry.detail:
-                det = Gtk.Label(label=entry.detail, xalign=0)
+                det_text = entry.detail
+                if self._lang() == "tr":
+                    det_text = (
+                        det_text.replace("ok=", "Başarılı: ")
+                        .replace("failed=", "Başarısız: ")
+                        .replace("rolled_back=", "Geri Alınan: ")
+                    )
+                det = Gtk.Label(label=det_text, xalign=0)
                 det.set_line_wrap(True)
                 det.get_style_context().add_class("dim-label")
                 box.pack_start(det, False, False, 0)
-            row.add(box)
+            hbox.pack_start(box, True, True, 0)
+            row.add(hbox)
             self.listbox.add(row)
         self.listbox.show_all()
         self.stack.set_visible_child_name("list")

@@ -1,30 +1,30 @@
-# Desktop Studio v3.0.0 — UI/UX İnceleme ve Revizyon Raporu (Faz 6)
+# Desktop Studio v3.0.0 — UI/UX İnceleme ve Revizyon Raporu (Faz 6 & 6.1)
 
-## 1. Genel Bulgular ve Kök Nedenler
+## 1. Faz 6.1 Kapsamında Giderilen Son Görsel Sorunlar
 
-- **Açık Temada Koyu Kalan Alanlar**: Sistem teması `ZorinBlue-Dark` olduğunda `Gtk.Settings.gtk-application-prefer-dark-theme` açıkça `False` yapılmadığı ve GTK3 `list` (ListBox), `treeview`, `textview`, `notebook` seçicileri tam kapsanmadığı için açık temada koyu arka planlar sızıyordu. `studio/ui/theme_bridge.py` içinde `apply_studio_theme()` hem `Gtk.Settings` hem tekil `CssProvider` (`STYLE_PROVIDER_PRIORITY_USER`) ile güncellendi; `list.kit-list-card`, `treeview.view`, `textview`, `notebook`, `switch`, `scale`, `scrollbar`, `combobox`, `menu`/`popover` ve `tooltip` durumları UI Kit tokenlarına bağlandı.
-- **800×600 Taşma Sorunu**: `launchers`, `layouts`, `applications` ve `diagnostics` sayfalarındaki yatay düğme sıraları ve sabit `ScrolledWindow(NEVER, AUTOMATIC)` politikası pencereyi `1235px` genişliğe zorluyordu. `responsive_flowbox()` ve `Gtk.PolicyType.AUTOMATIC` ile `win.get_size()` gerçek `(800, 600)` boyutuna indirildi ve kompakt kenar çubuğu (`56px`) doğrulandı.
-- **Kabuk ve Navigasyon**: `HeaderBar` başlığı `"Desktop Studio"` olarak birleştirildi, yinelenen ayar düğmesi ve kısmi genel arama kaldırıldı; `Uygulamalar` ve `Profiller` ikonları anlamlı sembolik ikonlarla (`view-app-grid-symbolic`, `document-properties-symbolic`) değiştirildi ve kenar çubuğuna dikey kaydırma eklendi.
+- **Açık Tema Kontrast ve `list.kit-list-card` Düzeltmesi**: `history-light`, `services-light`, `diagnostics-light`, `profiles-light` ekranlarında `Gtk.ListBox` arka planı tamamen `@kit_surface` beyazına geçirildi; `.dim-label` üzerindeki GTK varsayılan `opacity: 0.55` kaldırılıp `opacity: 1.0` ile 4.5:1+ kontrast sağlandı.
+- **Navigasyon ve Başlık Tutarlılığı**: Geniş kenar çubuğu `260px` yapılarak tüm Türkçe menü etiketlerinin kesintisiz görünmesi sağlandı (`Masaüstü Kısayolları`, `Masaüstü Yerleşimleri`, `Başlangıç Uygulamaları`, `Arka Plan Servisleri`). `HeaderBar` ve pencere başlığı `"Desktop Studio"` olarak birleştirildi; `Profiller` (`user-bookmarks-symbolic`) ve `Uygulamalar` (`view-app-grid-symbolic`) ikonları ayrıştırıldı.
+- **İkon Ayarları (`backend=None`)**: Devre dışı boş slider'lar gizlenip yerine temiz `empty_state` ("Masaüstü ikon uzantısı algılanamadı") konuldu.
+- **Genel Bakış**: Tıklanabilir `metric_card()` bileşenleri (`20pt` kalın metrik değerleri, ayrı ok düğmesi yok) ve sistem bilgi kartı eklendi.
+- **İşlem Geçmişi & Başlangıç**: İşlem geçmişinde satır ikonları ve Türkçe detay biçimi (`Başarılı: 4, Başarısız: 1, Geri Alınan: 4`) uygulandı; başlangıç satırlarındaki `missing_executable` vb. dahili kodlar Türkçeleştirildi ve ham `Exec=` komutu ayrıntı paneline taşındı.
+- **Gerçek Pencere Boyutları**: `800×600` (`get_size=800x600`, `compact=True`) ve `1366×768` (`get_size=1366x768`, `compact=False`) doğrulandı.
 
-## 2. Sayfa Bazlı Özet
+## 2. Faz 6 Gereksinim Değerlendirme Tablosu
 
-| Sayfa | Tespit Edilen Sorunlar | Uygulanan İyileştirmeler | Kullanılan UI Kit Bileşenleri | Durum |
-|---|---|---|---|---|
-| **Genel Bakış** | 4 eski kart + tek satır metin | Sistem bilgi kartı + `FlowBox` metrik kartları (`metric_card`) + hızlı eylemler | `page_header`, `inline_banner`, `.kit-card`, `.kit-metric-value` | Tamamlandı |
-| **İkon Ayarları** | Uzantı yokken boş devre dışı slider'lar | Uzantı yoksa net `unavailable` banner/durum | `page_header`, `inline_banner` | Tamamlandı |
-| **Masaüstü Kısayolları** | Açık temada koyu liste, seçili metin kontrastı | `treeview` ve `:selected` token düzeltmesi | `.kit-card`, `treeview` tokenları | Tamamlandı |
-| **Masaüstü Yerleşimleri** | Açık temada koyu tablo, 960px minimum genişlik | `treeview` tema düzeltmesi + kaydırılabilir düzen | `.kit-card`, `treeview` tokenları | Tamamlandı |
-| **Uygulama Envanteri** | Koyu tablo, paket yöneticisi düğme tekrarı, `JSON (schema: 1)` etiketi | Başlık `Uygulama Envanteri`, `Envanteri Dışa Aktar`, belirgin `SourceDock'ta Aç` / `Güncellemeler`, 800×600 sarma | `.filter-chip`, `treeview` tokenları | Tamamlandı |
-| **Başlangıç Uygulamaları** | Koyu `ListBox`, yatay toolbar taşması | `list.kit-list-card` açık/koyu uyumu + `responsive_flowbox` filtre çipleri | `page_header`, `inline_banner`, `empty_state`, `.filter-chip` | Tamamlandı |
-| **Arka Plan Servisleri** | Koyu `ListBox`, yatay taşma | `list.kit-list-card` + `responsive_flowbox` eylem/filtre çubuğu, `Bilinmiyor` CPU/RAM | `page_header`, `empty_state`, `.filter-chip` | Tamamlandı |
-| **Tanılama ve Günlükler** | Koyu liste, ham `HIGH`/`missing_executable` metni | Türkçe önem/kategori etiketleri, genişletilebilir `Teknik Ayrıntılar`, `FlowBox` günlük araç çubuğu | `page_header`, `empty_state`, `list.kit-list-card` | Tamamlandı |
-| **Profiller** | Boş durumda pasif alt düğme sırası | Boş durumda birincil `Yeni Profil Oluştur` aksiyonu + alt çubuğu gizleme + `list.kit-list-card` | `page_header`, `empty_state`, `info_row`, `inline_banner`, `status_label` | Tamamlandı |
-| **İşlem Geçmişi** | Koyu liste, ham `apply`/`partial` metinleri, onaysız temizleme | Türkçe işlem/durum etiketleri + temizleme onay diyalogu | `page_header`, `empty_state`, `list.kit-list-card` | Tamamlandı |
-| **Ayarlar & Yardım** | Sistem teması tutarsızlığı | Tek `CssProvider` + `Gtk.Settings` senkronizasyonu | `page_header`, `info_row`, `.kit-window` | Tamamlandı |
+| Gereksinim | Durum | Notlar |
+|---|---|---|
+| Açık/koyu tema `TreeView`, `ListBox`, `TextView`, `Notebook` uyumu | Tamamlandı | `artifacts/ui-review-v2/` ile görsel olarak doğrulandı |
+| `.dim-label` kontrast düzeltmesi (4.5:1 hedef) | Tamamlandı | `opacity: 1.0` + `@kit_muted` |
+| 260px kesintisiz Türkçe sidebar & kompakt 56px mod | Tamamlandı | `overview-light-800x600.png` & `1366x768` doğrulandı |
+| Genel Bakış tıklanabilir metrik kartları | Tamamlandı | `metric_card()` (`studio/ui/components.py`) |
+| İkon Ayarları `unavailable` durumu | Tamamlandı | `icon_settings-light-1366x768.png` doğrulandı |
+| Dolu Uygulama, Servis, Profil, Geçmiş ve Tanılama ekranları | Tamamlandı | `artifacts/ui-review-v2/` + `desktop-studio-v3-ui-review-v2.zip` |
+| Başlangıç satırlarında Türkçe durum ve ayrıntı ayrımı | Tamamlandı | `startup_page.py` |
+| Masaüstü Kısayolları & Yerleşimleri tam yeniden tasarımı | Kısmen tamamlandı | Tema/kontrast ve sarma düzeltildi; eski `Gtk.TreeView` tablosu korundu |
+| Sistem teması & gerçek Wayland/GNOME 46 oturum testi | Doğrulanmadı | Xvfb altında test edildi; gerçek VM oturumu beklemede |
 
-## 3. Görsel QA ve Paketleme Sonuçları
+## 3. Doğrulama
 
-- **Ekran Görüntüleri**: Önceki (`artifacts/screenshots_v3/`, `artifacts/desktop-studio-v3-screenshots.zip`) ve sonraki (`artifacts/ui-review/`, `artifacts/desktop-studio-v3-ui-review.zip`) görüntüler üretildi ve incelendi.
-- **Gerçek Pencere Boyutları**: `800×600` (`actual_size=800x600`, `compact=True`) ve `1366×768` (`actual_size=1366x768`, `compact=False`) doğrulandı.
-- **Testler**: `34/34` otomatik test geçti.
-- **Debian Paketi**: `dist/zorin-icon-settings_3.0.0_all.deb` yeniden üretildi.
+- **Testler**: `34/34` test geçti (`xvfb-run -a env PYTHONPATH=. pytest -v tests/`).
+- **Ekran Görüntüleri**: `artifacts/ui-review-v2/` ve `artifacts/desktop-studio-v3-ui-review-v2.zip`.
+- **Debian Paketi**: `dist/zorin-icon-settings_3.0.0_all.deb` yeniden derlendi.

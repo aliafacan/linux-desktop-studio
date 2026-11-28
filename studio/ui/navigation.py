@@ -40,7 +40,7 @@ NAV_GROUPS: tuple[tuple[str, tuple[NavItem, ...]], ...] = (
     (
         "nav_group_workspace",
         (
-            NavItem("profiles", "nav_profiles", "document-properties-symbolic", "nav_group_workspace"),
+            NavItem("profiles", "nav_profiles", "user-bookmarks-symbolic", "nav_group_workspace"),
             NavItem("history", "nav_history", "document-open-recent-symbolic", "nav_group_workspace"),
         ),
     ),

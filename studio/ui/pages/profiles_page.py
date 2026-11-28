@@ -169,7 +169,7 @@ class ProfilesPageController:
                         "Mevcut çalışma ortamınızı seçmeli olarak yedeklemek için 'Yeni Profil'e tıklayın.",
                         "Click 'New Profile' to selectively back up your current workspace.",
                     ),
-                    icon_name="document-properties-symbolic",
+                    icon_name="user-bookmarks-symbolic",
                     action_label=self._tr("Yeni Profil Oluştur", "Create New Profile"),
                     on_action=lambda: self._on_new_profile(self.new_btn),
                 ),

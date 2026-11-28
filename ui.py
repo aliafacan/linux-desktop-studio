@@ -514,7 +514,7 @@ class IconSettingsWindow(Gtk.Window):
 
         self.sidebar_scroller = Gtk.ScrolledWindow()
         self.sidebar_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.sidebar_scroller.set_size_request(246, -1)
+        self.sidebar_scroller.set_size_request(260, -1)
         root.pack_start(self.sidebar_scroller, False, False, 0)
 
         self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -646,7 +646,7 @@ class IconSettingsWindow(Gtk.Window):
             return
         self._compact_sidebar = compact
         if hasattr(self, "sidebar_scroller"):
-            self.sidebar_scroller.set_size_request(56 if compact else 246, -1)
+            self.sidebar_scroller.set_size_request(56 if compact else 260, -1)
         self.brand_label.set_visible(not compact)
         for lbl in self._nav_labels.values():
             lbl.set_visible(not compact)
@@ -765,39 +765,35 @@ class IconSettingsWindow(Gtk.Window):
 
     def _build_settings_page(self, container: Gtk.Box) -> None:
         vbox = container
+        self.icon_page_header = page_header(
+            t(self.preferences.language, "nav_icon_settings"),
+            t(self.preferences.language, "subtitle"),
+        )
+        vbox.pack_start(self.icon_page_header, False, False, 0)
 
         self.title_label = Gtk.Label()
-        vbox.pack_start(self.title_label, False, False, 5)
-
         self.subtitle_label = Gtk.Label()
-        self.subtitle_label.set_line_wrap(True)
-        self.subtitle_label.set_justify(Gtk.Justification.CENTER)
-        self.subtitle_label.get_style_context().add_class("dim-label")
-        vbox.pack_start(self.subtitle_label, False, False, 0)
-
         self.settings_hint_label = Gtk.Label()
-        self.settings_hint_label.set_line_wrap(True)
-        self.settings_hint_label.set_justify(Gtk.Justification.CENTER)
-        self.settings_hint_label.get_style_context().add_class("dim-label")
-        vbox.pack_start(self.settings_hint_label, False, False, 0)
 
-        vbox.pack_start(Gtk.Separator(), False, False, 0)
+        self.icon_controls_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.icon_controls_box.get_style_context().add_class("kit-card")
+        vbox.pack_start(self.icon_controls_box, False, False, 0)
 
         self.size_slider, self.size_value_label = self._build_slider_section(
-            vbox,
+            self.icon_controls_box,
             title_key="icon_size",
             minimum=24,
             maximum=128,
             marks=((36, "tiny"), (48, "small"), (64, "standard"), (96, "large")),
         )
         self.width_slider, self.width_value_label = self._build_slider_section(
-            vbox,
+            self.icon_controls_box,
             title_key="horizontal_spacing",
             minimum=60,
             maximum=180,
         )
         self.height_slider, self.height_value_label = self._build_slider_section(
-            vbox,
+            self.icon_controls_box,
             title_key="vertical_spacing",
             minimum=60,
             maximum=180,
@@ -806,10 +802,8 @@ class IconSettingsWindow(Gtk.Window):
         for slider in (self.size_slider, self.width_slider, self.height_slider):
             slider.connect("value-changed", self.on_slider_changed)
 
-        vbox.pack_start(Gtk.Separator(), False, False, 0)
-
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        btn_box.set_halign(Gtk.Align.CENTER)
+        btn_box.set_halign(Gtk.Align.END)
 
         self.reset_btn = Gtk.Button()
         self.reset_btn.get_style_context().add_class("destructive-action")
@@ -821,19 +815,20 @@ class IconSettingsWindow(Gtk.Window):
         self.apply_btn.connect("clicked", self.on_apply)
         btn_box.pack_start(self.apply_btn, False, False, 0)
 
-        vbox.pack_start(btn_box, False, False, 10)
+        self.icon_controls_box.pack_start(btn_box, False, False, 6)
 
-        self.status = Gtk.Label(label="")
+        self.status = Gtk.Label(label="", xalign=0)
         self.status.set_line_wrap(True)
-        self.status.set_justify(Gtk.Justification.CENTER)
-        vbox.pack_start(self.status, False, False, 0)
+        self.icon_controls_box.pack_start(self.status, False, False, 0)
 
         self.icon_backend_banner_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        vbox.pack_start(self.icon_backend_banner_box, False, False, 0)
+        vbox.pack_start(self.icon_backend_banner_box, True, True, 0)
 
         if self.backend is None:
             for ctrl in (self.size_slider, self.width_slider, self.height_slider, self.reset_btn, self.apply_btn):
                 ctrl.set_sensitive(False)
+            self.icon_controls_box.set_no_show_all(True)
+            self.icon_controls_box.hide()
 
     def _build_desktop_entries_page(self, container: Gtk.Box) -> None:
         self.desktop_title_label = Gtk.Label()
@@ -1593,14 +1588,13 @@ class IconSettingsWindow(Gtk.Window):
             self.icon_backend_banner_box.remove(child)
         if self.backend is None:
             self.icon_backend_banner_box.pack_start(
-                inline_banner(
+                empty_state(
+                    t(language, "icon_backend_unavailable_title"),
                     t(language, "icon_backend_unavailable_body"),
-                    role="warning",
-                    title=t(language, "icon_backend_unavailable_title"),
-                    language=language,
+                    icon_name="preferences-desktop-display-symbolic",
                 ),
-                False,
-                False,
+                True,
+                True,
                 0,
             )
             self.icon_backend_banner_box.show_all()
@@ -1638,10 +1632,12 @@ class IconSettingsWindow(Gtk.Window):
             )
         self.help_cards_box.show_all()
 
-        self.set_title(t(language, "app_title"))
-        self.title_label.set_markup(f'<span size="large" weight="bold">{t(language, "app_title")}</span>')
+        self.set_title("Desktop Studio")
+        if hasattr(self, "icon_page_header"):
+            self.icon_page_header.set_texts(t(language, "nav_icon_settings"), t(language, "subtitle"))
+        self.title_label.set_markup(f'<span size="large" weight="bold">{t(language, "nav_icon_settings")}</span>')
         self.subtitle_label.set_text(t(language, "subtitle"))
-        self.settings_hint_label.set_text(t(language, "settings_page_hint"))
+        self.settings_hint_label.set_text("")
         self.reset_btn.set_label(f" {t(language, 'reset')} ")
         self.apply_btn.set_label(f" {t(language, 'apply')} ")
         self._refresh_slider_titles()

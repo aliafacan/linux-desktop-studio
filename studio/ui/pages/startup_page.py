@@ -274,8 +274,19 @@ class StartupPageController:
                     else (self._tr("Sistem", "System") if entry.is_system else self._tr("Kullanıcı", "User"))
                 )
             )
-            issue_tag = f" • ⚠ {', '.join(entry.issues)}" if entry.issues else ""
-            sub_lbl = Gtk.Label(label=f"[{scope_tag}] {entry.exec_cmd or entry.filename}{issue_tag}", xalign=0)
+            issue_map = {
+                "missing_executable": self._tr("Eksik çalıştırılabilir dosya", "Missing executable"),
+                "invalid_working_dir": self._tr("Geçersiz çalışma dizini", "Invalid working dir"),
+                "incompatible_condition": self._tr("Masaüstü koşulu", "Desktop condition"),
+                "broken_symlink": self._tr("Bozuk sembolik bağlantı", "Broken symlink"),
+            }
+            state_lbl = self._tr("Etkin", "Enabled") if entry.enabled else self._tr("Devre Dışı", "Disabled")
+            issue_tag = (
+                f" • ⚠ {', '.join(issue_map.get(i, i) for i in entry.issues)}"
+                if entry.issues
+                else ""
+            )
+            sub_lbl = Gtk.Label(label=f"[{scope_tag}] {state_lbl}{issue_tag}", xalign=0)
             sub_lbl.set_ellipsize(Pango.EllipsizeMode.END)
             sub_lbl.get_style_context().add_class("dim-label")
             text_col.pack_start(sub_lbl, False, False, 0)
