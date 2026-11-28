@@ -9,6 +9,8 @@ def get_theme_css(theme_name: str) -> str:
             "surface": "#26313a",
             "surface_alt": "#2d3944",
             "surface_soft": "#222c34",
+            "card_bg": "#2c3d4c",
+            "card_hover": "#364e61",
             "text": "#e8f1f7",
             "muted": "#9fb0bc",
             "border": "#364651",
@@ -25,6 +27,8 @@ def get_theme_css(theme_name: str) -> str:
             "surface": "#ffffff",
             "surface_alt": "#edf4fa",
             "surface_soft": "#f7fbff",
+            "card_bg": "#edf4fa",
+            "card_hover": "#d9ebf7",
             "text": "#173041",
             "muted": "#5f7483",
             "border": "#cfdae4",
@@ -46,6 +50,11 @@ window.icon-settings-window treeview,
 window.icon-settings-window scrolledwindow {{
     background-color: {colors['window_bg']};
     color: {colors['text']};
+}}
+
+window.icon-settings-window notebook > stack scrolledwindow,
+window.icon-settings-window notebook > stack scrolledwindow > viewport {{
+    background: transparent;
 }}
 
 window.icon-settings-window box {{
@@ -231,6 +240,78 @@ window.icon-settings-window button.header-action {{
     min-width: 0;
 }}
 
+window.icon-settings-window button.filter-chip {{
+    border-radius: 999px;
+    padding: 5px 12px;
+    min-height: 0;
+}}
+
+window.icon-settings-window button.filter-chip:checked {{
+    background: {colors['accent']};
+    color: {colors['accent_text']};
+    border-color: {colors['accent']};
+}}
+
+window.icon-settings-window button.icon-button {{
+    min-width: 34px;
+    min-height: 34px;
+    padding: 5px;
+    border-radius: 10px;
+}}
+
+window.icon-settings-window button.icon-button.danger-icon {{
+    color: {colors['danger']};
+}}
+
+window.icon-settings-window listbox {{
+    background: transparent;
+}}
+
+window.icon-settings-window listbox row.application-row {{
+    background: {colors['card_bg']};
+    border: 1px solid {colors['border']};
+    border-radius: 8px;
+    margin: 4px 2px;
+}}
+
+window.icon-settings-window listbox row.application-row:hover {{
+    background: {colors['card_hover']};
+}}
+
+window.icon-settings-window listbox row.application-row:selected {{
+    background: {colors['surface_alt']};
+    color: {colors['text']};
+}}
+
+window.icon-settings-window .source-badge,
+window.icon-settings-window .update-badge,
+window.icon-settings-window .manual-badge {{
+    border-radius: 999px;
+    padding: 3px 8px;
+    font-size: 0.85em;
+}}
+
+window.icon-settings-window .source-badge {{
+    background: {colors['surface_alt']};
+    color: {colors['text']};
+    border: 1px solid {colors['border']};
+}}
+
+window.icon-settings-window .update-badge {{
+    background: {colors['success']};
+    color: {colors['accent_text']};
+}}
+
+window.icon-settings-window .manual-badge {{
+    background: transparent;
+    color: {colors['muted']};
+    border: 1px solid {colors['border']};
+}}
+
+window.icon-settings-window expander.diagnostics-expander {{
+    color: {colors['text']};
+}}
+
 window.icon-settings-window .action-bar {{
     background: transparent;
     border-top: 1px solid {colors['border']};
@@ -254,5 +335,24 @@ window.icon-settings-window scale slider {{
     min-width: 18px;
     min-height: 18px;
     border-radius: 999px;
+}}
+
+window.icon-settings-window progressbar trough {{
+    background: {colors['surface_alt']};
+    border-radius: 999px;
+    min-height: 8px;
+}}
+
+window.icon-settings-window progressbar progress,
+window.icon-settings-window progressbar progress.pulse {{
+    background: {colors['accent']};
+    border-radius: 999px;
+    min-height: 8px;
+}}
+
+window.icon-settings-window textview,
+window.icon-settings-window textview text {{
+    background: {colors['surface']};
+    color: {colors['text']};
 }}
 """

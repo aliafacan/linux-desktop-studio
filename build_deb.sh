@@ -40,6 +40,7 @@ install -d "${PKGDIR}/usr/share/icons/hicolor/64x64/apps"
 install -d "${PKGDIR}/usr/share/icons/hicolor/128x128/apps"
 
 install -m 644 "${ROOT_DIR}/backend.py" "${PKGDIR}/usr/lib/${NAME}/backend.py"
+install -m 644 "${ROOT_DIR}/applications.py" "${PKGDIR}/usr/lib/${NAME}/applications.py"
 install -m 644 "${ROOT_DIR}/autostart.py" "${PKGDIR}/usr/lib/${NAME}/autostart.py"
 install -m 644 "${ROOT_DIR}/constants.py" "${PKGDIR}/usr/lib/${NAME}/constants.py"
 install -m 644 "${ROOT_DIR}/desktop_entries.py" "${PKGDIR}/usr/lib/${NAME}/desktop_entries.py"

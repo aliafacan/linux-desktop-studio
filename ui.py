@@ -6,14 +6,27 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime
 import os
+import re
+import threading
 import gi
 
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, GLib, Gtk  # pyright: ignore[reportMissingModuleSource]
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Gdk, GdkPixbuf, GLib, GObject, Gtk, Pango  # pyright: ignore[reportMissingModuleSource]
 
 from backend import AuthRequiredError, BackendError, IconSettingsBackend, SessionState
 from autostart import AutostartManager, WatcherAutostartManager
+from applications import (
+    SOURCE_APPIMAGE,
+    SOURCE_APT,
+    SOURCE_FLATPAK,
+    SOURCE_SNAP,
+    ApplicationIssue,
+    ApplicationRegistry,
+    ApplicationSnapshot,
+    UnifiedApplication,
+)
 from desktop_watcher import DesktopWatcher
 from constants import APP_ICON_NAME, CUSTOM_SETTING, PREVIEW_DEBOUNCE_MS, IconValues
 from desktop_layouts import DesktopLayoutService, LayoutError
@@ -22,6 +35,320 @@ from i18n import t, translate_backend_message
 from layout_store import LayoutRecord, LayoutStore
 from preferences import PreferencesStore
 from theme import get_theme_css
+
+
+_AC_ICON = 0
+_AC_NAME = 1
+_AC_SOURCE = 2
+_AC_VERSION = 3
+_AC_SIZE_KIB = 4
+_AC_SIZE_STR = 5
+_AC_LAST_UPDATED = 6
+_AC_LOCATION = 7
+_AC_APP = 8
+
+
+class OperationProgressWindow(Gtk.Window):
+    """Small, minimizable progress window with one-line operation status."""
+
+    def __init__(self, title: str, message: str, parent: Gtk.Window) -> None:
+        super().__init__(title=title)
+        self.set_default_size(420, 140)
+        self.set_resizable(True)
+        self.set_deletable(True)
+        self.set_skip_taskbar_hint(False)
+        self.set_skip_pager_hint(False)
+        self.set_decorated(True)
+        self.set_type_hint(Gdk.WindowTypeHint.NORMAL)
+        self.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+        self.get_style_context().add_class("icon-settings-window")
+        self._done = False
+        self._download_total_kib: int | None = None
+        self._download_seen_kib = 0
+        self._download_seen_items = 0
+        self._install_total_items: int | None = None
+        self.connect("delete-event", self._on_delete_event)
+
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        content.set_spacing(10)
+        content.set_margin_top(16)
+        content.set_margin_bottom(8)
+        content.set_margin_start(16)
+        content.set_margin_end(16)
+        self.add(content)
+
+        if message:
+            msg_label = Gtk.Label()
+            msg_label.set_markup(f"<b>{GLib.markup_escape_text(message)}</b>")
+            msg_label.set_xalign(0)
+            content.pack_start(msg_label, False, False, 0)
+
+        self._progress = Gtk.ProgressBar()
+        self._progress.set_pulse_step(0.05)
+        content.pack_start(self._progress, False, False, 0)
+
+        self._title_label = Gtk.Label(label="Hazırlanıyor...")
+        self._title_label.set_xalign(0)
+        self._title_label.set_ellipsize(Pango.EllipsizeMode.END)
+        content.pack_start(self._title_label, False, False, 0)
+
+        self._status_label = Gtk.Label()
+        self._status_label.set_xalign(0)
+        self._status_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self._status_label.get_style_context().add_class("dim-label")
+        content.pack_start(self._status_label, False, False, 0)
+
+        self._details_expander = Gtk.Expander(label="Detaylar")
+        details_scroller = Gtk.ScrolledWindow()
+        details_scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        details_scroller.set_min_content_height(180)
+        self._log_view = Gtk.TextView()
+        self._log_view.set_editable(False)
+        self._log_view.set_cursor_visible(False)
+        self._log_view.set_monospace(True)
+        self._log_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self._log_view.set_margin_start(8)
+        self._log_view.set_margin_end(8)
+        self._log_view.set_margin_top(6)
+        self._log_view.set_margin_bottom(6)
+        self._log_buf = self._log_view.get_buffer()
+        details_scroller.add(self._log_view)
+        self._details_expander.add(details_scroller)
+        content.pack_start(self._details_expander, True, True, 0)
+
+        button_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        button_row.set_halign(Gtk.Align.END)
+        content.pack_start(button_row, False, False, 0)
+
+        self._minimize_btn = Gtk.Button(label="Küçült")
+        self._minimize_btn.connect("clicked", lambda _button: self.iconify())
+        button_row.pack_start(self._minimize_btn, False, False, 0)
+
+        self._close_btn = Gtk.Button(label="Kapat")
+        self._close_btn.get_style_context().add_class("suggested-action")
+        self._close_btn.set_sensitive(False)
+        self._close_btn.connect("clicked", lambda _button: self.destroy())
+        button_row.pack_start(self._close_btn, False, False, 0)
+
+        self._pulse_id: int | None = GLib.timeout_add(60, self._pulse)
+        self.show_all()
+
+    def _pulse(self) -> bool:
+        self._progress.pulse()
+        return True
+
+    def append_log(self, text: str) -> None:
+        if not text.strip():
+            return
+        self._append_detail(text)
+        parsed = self._consume_package_progress(text)
+        if parsed:
+            return
+
+        percent_match = re.search(r"(\d{1,3})\s*%", text)
+        if percent_match:
+            if self._pulse_id is not None:
+                GLib.source_remove(self._pulse_id)
+                self._pulse_id = None
+            percent = max(0, min(100, int(percent_match.group(1))))
+            self._progress.set_fraction(percent / 100)
+            self._progress.set_text(f"%{percent}")
+            self._progress.set_show_text(True)
+        elif "tamamlandı" in text.lower() or "complete" in text.lower():
+            self._progress.set_fraction(1.0)
+            self._progress.set_text("%100")
+            self._progress.set_show_text(True)
+
+        status_text = self._summarize_progress_line(text)
+        if status_text:
+            self._status_label.set_text(status_text[:180])
+
+    def _append_detail(self, text: str) -> None:
+        if not text.strip():
+            return
+        buf = self._log_buf
+        if buf.get_char_count() > 0:
+            buf.insert(buf.get_end_iter(), "\n")
+        buf.insert(buf.get_end_iter(), text.rstrip())
+        mark = buf.create_mark(None, buf.get_end_iter(), False)
+        self._log_view.scroll_mark_onscreen(mark)
+        buf.delete_mark(mark)
+
+    def _consume_package_progress(self, text: str) -> bool:
+        clean_text = re.sub(r"\s+", " ", text).strip()
+        lowered = clean_text.lower()
+        if "lock-frontend" in lowered or "kilidi alınamadı" in lowered or "önbellek kilidi bekleniyor" in lowered:
+            self._title_label.set_text("APT başka bir işlem tarafından kullanılıyor")
+            self._status_label.set_text("Diğer kurulum veya güncelleme bitince tekrar dene.")
+            return True
+
+        total_match = re.search(
+            r"(?:(?P<cached_num>[0-9][0-9.,]*)\s*(?P<cached_unit>[kmgt]?b)/)?(?P<total_num>[0-9][0-9.,]*)\s*(?P<total_unit>[kmgt]?b)\s+arşiv",
+            clean_text,
+            re.IGNORECASE,
+        )
+        if total_match:
+            self._download_total_kib = self._human_size_to_kib(total_match.group("total_num"), total_match.group("total_unit"))
+            if total_match.group("cached_num") and total_match.group("cached_unit"):
+                self._download_seen_kib = self._human_size_to_kib(
+                    total_match.group("cached_num"),
+                    total_match.group("cached_unit"),
+                )
+            self._title_label.set_text("İndirme hazırlanıyor")
+            if self._download_total_kib:
+                self._update_download_status()
+            return True
+
+        count_match = re.search(
+            r"(\d+)\s+paket yükseltilecek,\s+(\d+)\s+yeni paket kurulacak",
+            clean_text,
+            re.IGNORECASE,
+        )
+        if count_match:
+            self._install_total_items = int(count_match.group(1)) + int(count_match.group(2))
+            self._title_label.set_text(f"{self._install_total_items} paket işlenecek")
+            return True
+
+        download_match = re.search(r"^(?:İndir|Get):\s*(\d+)\s+(.+?)\[([0-9][0-9.,]*)\s*([kmgt]?b)\]", clean_text, re.IGNORECASE)
+        if download_match:
+            index = int(download_match.group(1))
+            package_name = self._package_name_from_apt_download(download_match.group(2))
+            size_kib = self._human_size_to_kib(download_match.group(3), download_match.group(4))
+            if index > self._download_seen_items:
+                self._download_seen_items = index
+                self._download_seen_kib += size_kib
+
+            self._title_label.set_text(f"İndiriliyor: {package_name}")
+            if self._download_total_kib:
+                self._update_download_status()
+            else:
+                self._status_label.set_text(f"Paket boyutu: {self._format_kib(size_kib)}")
+            return True
+
+        if lowered.startswith(("paket listeleri", "bağımlılık", "durum bilgisi", "yükseltme hesaplanıyor")):
+            self._title_label.set_text(self._summarize_progress_line(clean_text))
+            return True
+
+        database_match = re.search(r"veritabanı okunuyor.*?(\d{1,3})%", lowered)
+        if database_match:
+            percent = max(0, min(100, int(database_match.group(1))))
+            self._title_label.set_text("Paket veritabanı okunuyor")
+            self._status_label.set_text(f"%{percent} tamamlandı")
+            self._progress.set_fraction(percent / 100)
+            self._progress.set_text(f"%{percent}")
+            self._progress.set_show_text(True)
+            return True
+
+        unpack_match = re.search(r"paket açılıyor:\s*([^\s(]+)", clean_text, re.IGNORECASE)
+        if unpack_match:
+            self._title_label.set_text(f"Kuruluyor: {unpack_match.group(1)}")
+            self._status_label.set_text("Paket açılıyor...")
+            return True
+
+        configure_match = re.search(r"ayarlanıyor:\s*([^\s(]+)", clean_text, re.IGNORECASE)
+        if configure_match:
+            self._title_label.set_text(f"Ayarlanıyor: {configure_match.group(1)}")
+            self._status_label.set_text("Kurulum tamamlanıyor...")
+            return True
+
+        trigger_match = re.search(r"tetikleyiciler işleniyor:\s*([^\s(]+)", clean_text, re.IGNORECASE)
+        if trigger_match:
+            self._title_label.set_text(f"Tetikleyiciler işleniyor: {trigger_match.group(1)}")
+            self._status_label.set_text("Sistem kayıtları güncelleniyor...")
+            return True
+
+        return False
+
+    def _update_download_status(self) -> None:
+        if not self._download_total_kib:
+            return
+        fraction = max(0.0, min(1.0, self._download_seen_kib / self._download_total_kib))
+        self._progress.set_fraction(fraction)
+        self._progress.set_text(f"%{int(fraction * 100)}")
+        self._progress.set_show_text(True)
+        self._status_label.set_text(
+            f"{self._format_kib(self._download_seen_kib)} / {self._format_kib(self._download_total_kib)}"
+        )
+
+    def _package_name_from_apt_download(self, body: str) -> str:
+        tokens = body.split()
+        arch_tokens = {"all", "amd64", "arm64", "i386", "armhf"}
+        for index in range(len(tokens) - 2, 1, -1):
+            if tokens[index] in arch_tokens and tokens[index - 1] not in arch_tokens:
+                return tokens[index - 1]
+        for token in reversed(tokens):
+            if "/" not in token and token not in arch_tokens and not re.match(r"^\d", token):
+                return token
+        return "paket"
+
+    def _human_size_to_kib(self, number: str, unit: str) -> int:
+        normalized_number = number
+        if "," in normalized_number:
+            normalized_number = normalized_number.replace(".", "").replace(",", ".")
+        elif re.match(r"^\d{1,3}(\.\d{3})+$", normalized_number):
+            normalized_number = normalized_number.replace(".", "")
+        value = float(normalized_number)
+        normalized = unit.lower()
+        multipliers = {
+            "b": 1 / 1024,
+            "kb": 1,
+            "mb": 1024,
+            "gb": 1024 * 1024,
+            "tb": 1024 * 1024 * 1024,
+        }
+        return max(1, int(value * multipliers.get(normalized, 1)))
+
+    def _format_kib(self, kib: int) -> str:
+        if kib >= 1024 * 1024:
+            return f"{kib / (1024 * 1024):.1f} GB"
+        if kib >= 1024:
+            return f"{kib / 1024:.1f} MB"
+        return f"{kib} KB"
+
+    def _summarize_progress_line(self, text: str) -> str:
+        clean_text = re.sub(r"\s+", " ", text).strip()
+        lowered = clean_text.lower()
+        if not clean_text or lowered.startswith("warning: apt does not have"):
+            return ""
+        if "paket listeleri okunuyor" in lowered or "reading package lists" in lowered:
+            return "Paket listeleri okunuyor..."
+        if "bağımlılık ağacı" in lowered:
+            return "Bağımlılıklar hesaplanıyor..."
+        if "durum bilgisi" in lowered:
+            return "Paket durumları okunuyor..."
+        if "yükseltme hesaplanıyor" in lowered:
+            return "Yükseltme hesaplanıyor..."
+        if "güncellemeler aranıyor" in lowered or "looking for updates" in lowered:
+            return "Güncellemeler aranıyor..."
+        if "güncelleniyor" in lowered or "updating" in lowered:
+            return clean_text
+        if "yapacak bir şey yok" in lowered or "nothing to do" in lowered:
+            return "Yapacak bir şey yok."
+        if clean_text.startswith(("E:", "hata:", "error:")):
+            return "İşlem tamamlanamadı."
+        return clean_text
+
+    def finish(self, success: bool, message: str) -> None:
+        self._done = True
+        if self._pulse_id is not None:
+            GLib.source_remove(self._pulse_id)
+            self._pulse_id = None
+        self._progress.set_fraction(1.0 if success else 0.0)
+        self._progress.set_text("%100" if success else "")
+        self._progress.set_show_text(success)
+        color = "#59d38c" if success else "#ff7f7f"
+        self._status_label.set_markup(
+            f'<span foreground="{color}" weight="bold">{GLib.markup_escape_text(message)}</span>'
+        )
+        self._title_label.set_text("Tamamlandı" if success else "İşlem tamamlanamadı")
+        self._close_btn.set_sensitive(True)
+        self._close_btn.grab_focus()
+
+    def _on_delete_event(self, _window: Gtk.Window, _event) -> bool:
+        if not self._done:
+            self.iconify()
+            return True
+        return False
 
 
 class IconSettingsWindow(Gtk.Window):
@@ -33,6 +360,7 @@ class IconSettingsWindow(Gtk.Window):
         self.desktop_store = DesktopEntryStore()
         self.layout_service = DesktopLayoutService()
         self.layout_store = LayoutStore()
+        self.application_registry = ApplicationRegistry()
         self.autostart = AutostartManager()
         self.watcher_autostart = WatcherAutostartManager()
         self.desktop_watcher = DesktopWatcher(preferences_store)
@@ -47,6 +375,15 @@ class IconSettingsWindow(Gtk.Window):
         self.selected_desktop_path: str | None = None
         self.selected_layout_key: str | None = None
         self.desktop_item_count = 0
+        self.applications: list[UnifiedApplication] = []
+        self.application_issues: list[ApplicationIssue] = []
+        self.application_provider_errors: list[str] = []
+        self.application_filter_source = "all"
+        self.application_search_text = ""
+        self.applications_loading = False
+        self.applications_busy = False
+        self.application_filter_buttons: dict[str, Gtk.ToggleButton] = {}
+        self.filtered_applications: list[UnifiedApplication] = []
 
         self.set_default_size(760, 620)
         self.set_icon_name(APP_ICON_NAME)
@@ -62,8 +399,14 @@ class IconSettingsWindow(Gtk.Window):
         self._apply_theme()
         self._refresh_texts()
         self._set_status(t(self.preferences.language, "status_ready"), "#666666")
+        self.reload_applications_async()
 
-    def _ask_sudo_password(self, retry: bool) -> str | None:
+    def _ask_sudo_password(
+        self,
+        retry: bool,
+        message_key: str = "password_message",
+        retry_key: str = "password_retry",
+    ) -> str | None:
         dialog = Gtk.Dialog(
             title=t(self.preferences.language, "password_title"),
             transient_for=self,
@@ -80,11 +423,7 @@ class IconSettingsWindow(Gtk.Window):
         content.set_margin_start(12)
         content.set_margin_end(12)
 
-        message = (
-            t(self.preferences.language, "password_message")
-            if not retry
-            else t(self.preferences.language, "password_retry")
-        )
+        message = t(self.preferences.language, message_key if not retry else retry_key)
         label = Gtk.Label(label=message)
         label.set_line_wrap(True)
         label.set_xalign(0)
@@ -136,7 +475,13 @@ class IconSettingsWindow(Gtk.Window):
         self.pages.set_tab_pos(Gtk.PositionType.TOP)
         content_overlay.add(self.pages)
 
-        settings_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=15)
+        settings_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=22)
+        settings_page.set_valign(Gtk.Align.CENTER)
+        settings_page.set_hexpand(True)
+        settings_page.set_margin_start(40)
+        settings_page.set_margin_end(40)
+        settings_page.set_margin_top(24)
+        settings_page.set_margin_bottom(24)
         self.settings_tab_label = Gtk.Label()
         self.pages.append_page(settings_page, self.settings_tab_label)
 
@@ -148,9 +493,14 @@ class IconSettingsWindow(Gtk.Window):
         self.layouts_tab_label = Gtk.Label()
         self.pages.append_page(layouts_page, self.layouts_tab_label)
 
+        applications_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=15)
+        self.applications_tab_label = Gtk.Label()
+        self.pages.append_page(applications_page, self.applications_tab_label)
+
         self._build_settings_page(settings_page)
         self._build_desktop_entries_page(desktop_page)
         self._build_layouts_page(layouts_page)
+        self._build_applications_page(applications_page)
         self.pages.set_current_page(0)
 
         self.settings_btn = Gtk.Button()
@@ -299,7 +649,7 @@ class IconSettingsWindow(Gtk.Window):
         self.desktop_icon_preview = Gtk.Image.new_from_icon_name("application-x-desktop", Gtk.IconSize.DIALOG)
         right_box.pack_start(self.desktop_icon_preview, False, False, 0)
 
-        form = Gtk.Grid(column_spacing=10, row_spacing=10)
+        form = Gtk.Grid(column_spacing=14, row_spacing=12)
         right_box.pack_start(form, False, False, 0)
 
         self.desktop_display_name_label = Gtk.Label()
@@ -314,11 +664,16 @@ class IconSettingsWindow(Gtk.Window):
         self.desktop_comment_label.set_xalign(0)
 
         self.desktop_display_name_entry = Gtk.Entry()
+        self.desktop_display_name_entry.set_hexpand(True)
         self.desktop_file_name_entry = Gtk.Entry()
+        self.desktop_file_name_entry.set_hexpand(True)
         self.desktop_icon_entry = Gtk.Entry()
+        self.desktop_icon_entry.set_hexpand(True)
         self.desktop_icon_entry.connect("changed", self.on_icon_entry_changed)
         self.desktop_exec_entry = Gtk.Entry()
+        self.desktop_exec_entry.set_hexpand(True)
         self.desktop_comment_entry = Gtk.Entry()
+        self.desktop_comment_entry.set_hexpand(True)
 
         form.attach(self.desktop_display_name_label, 0, 0, 1, 1)
         form.attach(self.desktop_display_name_entry, 1, 0, 1, 1)
@@ -451,6 +806,215 @@ class IconSettingsWindow(Gtk.Window):
         self.layouts_status.set_line_wrap(True)
         container.pack_start(self.layouts_status, False, False, 0)
 
+    def _build_applications_page(self, container: Gtk.Box) -> None:
+        self.applications_title_label = Gtk.Label()
+        self.applications_title_label.set_xalign(0)
+        container.pack_start(self.applications_title_label, False, False, 0)
+
+        self.applications_subtitle_label = Gtk.Label()
+        self.applications_subtitle_label.set_xalign(0)
+        self.applications_subtitle_label.set_line_wrap(True)
+        self.applications_subtitle_label.get_style_context().add_class("dim-label")
+        container.pack_start(self.applications_subtitle_label, False, False, 0)
+
+        toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        container.pack_start(toolbar, False, False, 0)
+
+        search_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        toolbar.pack_start(search_row, False, False, 0)
+
+        self.applications_search_entry = Gtk.SearchEntry()
+        self.applications_search_entry.set_hexpand(True)
+        self.applications_search_entry.connect("search-changed", self.on_applications_search_changed)
+        search_row.pack_start(self.applications_search_entry, True, True, 0)
+
+        self.applications_refresh_btn = Gtk.Button()
+        self.applications_refresh_btn.connect("clicked", self.on_reload_applications)
+        search_row.pack_start(self.applications_refresh_btn, False, False, 0)
+
+        self.applications_check_updates_btn = Gtk.Button()
+        self.applications_check_updates_btn.connect("clicked", self.on_check_for_updates)
+        search_row.pack_start(self.applications_check_updates_btn, False, False, 0)
+
+        self.applications_update_all_btn = Gtk.Button()
+        self.applications_update_all_btn.get_style_context().add_class("suggested-action")
+        self.applications_update_all_btn.connect("clicked", self.on_update_all_applications)
+        search_row.pack_start(self.applications_update_all_btn, False, False, 0)
+
+        filter_row = Gtk.FlowBox()
+        filter_row.set_selection_mode(Gtk.SelectionMode.NONE)
+        filter_row.set_column_spacing(6)
+        filter_row.set_row_spacing(6)
+        filter_row.set_max_children_per_line(10)
+        toolbar.pack_start(filter_row, False, False, 0)
+        for source in ("all", "updates", SOURCE_APT, SOURCE_FLATPAK, SOURCE_SNAP, SOURCE_APPIMAGE):
+            button = Gtk.ToggleButton()
+            button.get_style_context().add_class("filter-chip")
+            button.connect("toggled", self.on_application_filter_toggled, source)
+            filter_row.add(button)
+            self.application_filter_buttons[source] = button
+        self.application_filter_buttons["all"].set_active(True)
+
+        self.applications_summary_label = Gtk.Label()
+        self.applications_summary_label.set_xalign(0)
+        self.applications_summary_label.get_style_context().add_class("dim-label")
+        container.pack_start(self.applications_summary_label, False, False, 0)
+
+        # TreeView store
+        self.applications_store = Gtk.ListStore(
+            GdkPixbuf.Pixbuf,     # _AC_ICON
+            str,                   # _AC_NAME
+            str,                   # _AC_SOURCE
+            str,                   # _AC_VERSION
+            int,                   # _AC_SIZE_KIB
+            str,                   # _AC_SIZE_STR
+            str,                   # _AC_LAST_UPDATED
+            str,                   # _AC_LOCATION
+            GObject.TYPE_PYOBJECT, # _AC_APP
+        )
+
+        self.applications_tree = Gtk.TreeView(model=self.applications_store)
+        self.applications_tree.set_headers_visible(True)
+        self.applications_tree.set_activate_on_single_click(False)
+        self.applications_tree.set_enable_search(False)
+        self.applications_tree.set_rubber_banding(False)
+        self.applications_tree.get_style_context().add_class("applications-tree")
+        self.applications_tree.connect("row-activated", self.on_application_tree_activated)
+        self.applications_tree.connect("button-press-event", self.on_application_tree_button_press)
+
+        selection = self.applications_tree.get_selection()
+        selection.set_mode(Gtk.SelectionMode.SINGLE)
+        selection.connect("changed", self.on_application_selection_changed)
+
+        # Column: App (icon + name)
+        app_col = Gtk.TreeViewColumn()
+        self.applications_tree_col_app = app_col
+        icon_renderer = Gtk.CellRendererPixbuf()
+        icon_renderer.set_property("xpad", 4)
+        icon_renderer.set_property("ypad", 3)
+        icon_renderer.set_fixed_size(34, 34)
+        name_renderer = Gtk.CellRendererText()
+        name_renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
+        app_col.pack_start(icon_renderer, False)
+        app_col.pack_start(name_renderer, True)
+        app_col.add_attribute(icon_renderer, "pixbuf", _AC_ICON)
+        app_col.add_attribute(name_renderer, "text", _AC_NAME)
+        app_col.set_sort_column_id(_AC_NAME)
+        app_col.set_resizable(True)
+        app_col.set_expand(True)
+        app_col.set_min_width(180)
+        self.applications_tree.append_column(app_col)
+
+        # Column: Source
+        source_renderer = Gtk.CellRendererText()
+        source_col = Gtk.TreeViewColumn()
+        self.applications_tree_col_source = source_col
+        source_col.pack_start(source_renderer, True)
+        source_col.add_attribute(source_renderer, "text", _AC_SOURCE)
+        source_col.set_sort_column_id(_AC_SOURCE)
+        source_col.set_resizable(True)
+        source_col.set_fixed_width(90)
+        self.applications_tree.append_column(source_col)
+
+        # Column: Version
+        version_renderer = Gtk.CellRendererText()
+        version_renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
+        version_col = Gtk.TreeViewColumn()
+        self.applications_tree_col_version = version_col
+        version_col.pack_start(version_renderer, True)
+        version_col.add_attribute(version_renderer, "text", _AC_VERSION)
+        version_col.set_sort_column_id(_AC_VERSION)
+        version_col.set_resizable(True)
+        version_col.set_fixed_width(100)
+        self.applications_tree.append_column(version_col)
+
+        # Column: Size
+        size_renderer = Gtk.CellRendererText()
+        size_col = Gtk.TreeViewColumn()
+        self.applications_tree_col_size = size_col
+        size_col.pack_start(size_renderer, True)
+        size_col.add_attribute(size_renderer, "text", _AC_SIZE_STR)
+        size_col.set_sort_column_id(_AC_SIZE_KIB)
+        size_col.set_resizable(True)
+        size_col.set_fixed_width(90)
+        self.applications_tree.append_column(size_col)
+
+        # Column: Last Updated
+        date_renderer = Gtk.CellRendererText()
+        date_col = Gtk.TreeViewColumn()
+        self.applications_tree_col_date = date_col
+        date_col.pack_start(date_renderer, True)
+        date_col.add_attribute(date_renderer, "text", _AC_LAST_UPDATED)
+        date_col.set_sort_column_id(_AC_LAST_UPDATED)
+        date_col.set_resizable(True)
+        date_col.set_fixed_width(130)
+        self.applications_tree.append_column(date_col)
+
+        # Column: Location
+        location_renderer = Gtk.CellRendererText()
+        location_renderer.set_property("ellipsize", Pango.EllipsizeMode.MIDDLE)
+        location_col = Gtk.TreeViewColumn()
+        self.applications_tree_col_location = location_col
+        location_col.pack_start(location_renderer, True)
+        location_col.add_attribute(location_renderer, "text", _AC_LOCATION)
+        location_col.set_sort_column_id(_AC_LOCATION)
+        location_col.set_resizable(True)
+        location_col.set_expand(True)
+        location_col.set_min_width(120)
+        self.applications_tree.append_column(location_col)
+
+        applications_scroller = Gtk.ScrolledWindow()
+        applications_scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        applications_scroller.add(self.applications_tree)
+        container.pack_start(applications_scroller, True, True, 0)
+
+        # Action bar below tree
+        action_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        action_bar.get_style_context().add_class("action-bar")
+        container.pack_start(action_bar, False, False, 0)
+
+        self.applications_launch_btn = Gtk.Button()
+        self.applications_launch_btn.connect("clicked", lambda _b: self._on_selected_app_action(self.on_launch_application))
+        action_bar.pack_start(self.applications_launch_btn, False, False, 0)
+
+        self.applications_action_update_btn = Gtk.Button()
+        self.applications_action_update_btn.connect("clicked", lambda _b: self._on_selected_app_action(self.on_update_application))
+        action_bar.pack_start(self.applications_action_update_btn, False, False, 0)
+
+        self.applications_action_location_btn = Gtk.Button()
+        self.applications_action_location_btn.connect("clicked", lambda _b: self._on_selected_app_action(self.on_open_application_location))
+        action_bar.pack_start(self.applications_action_location_btn, False, False, 0)
+
+        self.applications_action_remove_btn = Gtk.Button()
+        self.applications_action_remove_btn.get_style_context().add_class("outline-danger")
+        self.applications_action_remove_btn.connect("clicked", lambda _b: self._on_selected_app_action(self.on_remove_application))
+        action_bar.pack_start(self.applications_action_remove_btn, False, False, 0)
+
+        # All action bar buttons start disabled
+        for btn in (self.applications_launch_btn, self.applications_action_update_btn,
+                    self.applications_action_location_btn, self.applications_action_remove_btn):
+            btn.set_sensitive(False)
+
+        self.applications_diagnostics_expander = Gtk.Expander()
+        self.applications_diagnostics_expander.get_style_context().add_class("diagnostics-expander")
+        diagnostics_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        diagnostics_box.set_border_width(8)
+        self.applications_diagnostics_label = Gtk.Label()
+        self.applications_diagnostics_label.set_xalign(0)
+        self.applications_diagnostics_label.set_line_wrap(True)
+        self.applications_diagnostics_label.get_style_context().add_class("dim-label")
+        diagnostics_box.pack_start(self.applications_diagnostics_label, False, False, 0)
+        self.applications_diagnostics_list = Gtk.ListBox()
+        self.applications_diagnostics_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        diagnostics_box.pack_start(self.applications_diagnostics_list, False, False, 0)
+        self.applications_diagnostics_expander.add(diagnostics_box)
+        container.pack_start(self.applications_diagnostics_expander, False, False, 0)
+
+        self.applications_status = Gtk.Label()
+        self.applications_status.set_xalign(0)
+        self.applications_status.set_line_wrap(True)
+        container.pack_start(self.applications_status, False, False, 0)
+
     def _build_slider_section(
         self,
         parent: Gtk.Box,
@@ -459,7 +1023,7 @@ class IconSettingsWindow(Gtk.Window):
         maximum: int,
         marks: tuple[tuple[int, str], ...] = (),
     ):
-        section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
 
         title_label = Gtk.Label()
@@ -517,12 +1081,199 @@ class IconSettingsWindow(Gtk.Window):
         safe_message = GLib.markup_escape_text(message)
         self.layouts_status.set_markup(f'<span foreground="{color}">{safe_message}</span>')
 
+    def _set_applications_status(self, message: str, color: str) -> None:
+        safe_message = GLib.markup_escape_text(message)
+        self.applications_status.set_markup(f'<span foreground="{color}">{safe_message}</span>')
+
+    def _application_source_label(self, source: str) -> str:
+        key = f"applications_source_{source}"
+        return t(self.preferences.language, key)
+
+    def _application_error_message(self, message: str) -> str:
+        if message == "Manual update required":
+            return t(self.preferences.language, "applications_manual_update_required")
+        if "dpkg" in message.lower() and ("configure -a" in message or "kesintiye" in message.lower()):
+            return t(self.preferences.language, "applications_dpkg_interrupted")
+        if "/var/lib/apt/lists/lock" in message or "kilitlenemiyor" in message.lower() or "could not get lock" in message.lower():
+            return t(self.preferences.language, "applications_apt_locked")
+        if "lock-frontend" in message.lower() or "kilidi alınamadı" in message.lower() or "önbellek kilidi" in message.lower():
+            return t(self.preferences.language, "applications_apt_locked")
+        return translate_backend_message(self.preferences.language, message)
+
+    def _format_application_size(self, kib: int | None) -> str:
+        if kib is None:
+            return ""
+        if kib >= 1024 * 1024:
+            return f"{kib / (1024 * 1024):.1f} GB"
+        if kib >= 1024:
+            return f"{kib / 1024:.1f} MB"
+        return f"{kib} KB"
+
+    def _filtered_application_items(self) -> list[UnifiedApplication]:
+        query = self.application_search_text.strip().lower()
+        selected_source = self.application_filter_source
+        items = []
+        for application in self.applications:
+            haystack = " ".join(
+                (
+                    application.name,
+                    application.category,
+                    application.source,
+                    application.version,
+                )
+            ).lower()
+            if query and query not in haystack:
+                continue
+            if selected_source == "updates":
+                if not application.update_available:
+                    continue
+            elif selected_source != "all" and application.source != selected_source:
+                continue
+            items.append(application)
+
+        items.sort(key=lambda item: item.name.lower())
+        return items
+
+    def _render_applications_list(self) -> None:
+        if not hasattr(self, "applications_store"):
+            return
+
+        self.applications_store.clear()
+        items = self._filtered_application_items()
+        self.filtered_applications = items
+
+        for application in items:
+            pixbuf = self._get_app_pixbuf(application)
+            size_str = self._format_application_size(application.installed_size_kib) or ""
+            location = application.install_path or application.desktop_file or application.executable
+            source_label = self._application_source_label(application.source)
+            if application.update_available:
+                source_label += " ↑"
+            self.applications_store.append([
+                pixbuf,
+                application.name,
+                source_label,
+                application.version,
+                application.installed_size_kib or 0,
+                size_str,
+                application.last_updated,
+                location,
+                application,
+            ])
+
+        total = len(self.applications)
+        shown = len(items)
+        self.applications_summary_label.set_text(
+            t(self.preferences.language, "applications_count_summary").format(count=shown, total=total)
+        )
+
+        if not items:
+            if self.applications:
+                self.applications_summary_label.set_text(t(self.preferences.language, "applications_no_results"))
+            else:
+                self.applications_summary_label.set_text(t(self.preferences.language, "applications_empty"))
+
+        self._render_application_diagnostics()
+        self._set_application_controls_sensitive(not self.applications_busy)
+        self.on_application_selection_changed(self.applications_tree.get_selection())
+
+    _icon_pixbuf_cache: dict[str, GdkPixbuf.Pixbuf | None] = {}
+
+    def _get_app_pixbuf(self, application: UnifiedApplication) -> GdkPixbuf.Pixbuf | None:
+        cache_key = application.icon or ""
+        if cache_key in self._icon_pixbuf_cache:
+            return self._icon_pixbuf_cache[cache_key]
+        size = 24
+        pixbuf = None
+        if application.icon and os.path.exists(application.icon):
+            try:
+                raw = GdkPixbuf.Pixbuf.new_from_file_at_scale(application.icon, size, size, True)
+                pixbuf = self._center_pixbuf(raw, size)
+            except Exception:
+                pass
+        if pixbuf is None:
+            theme = Gtk.IconTheme.get_default()
+            for icon_name in (application.icon or "", "application-x-executable"):
+                if not icon_name:
+                    continue
+                try:
+                    pixbuf = theme.load_icon(icon_name, size, Gtk.IconLookupFlags.FORCE_SIZE)
+                    break
+                except Exception:
+                    pass
+        self._icon_pixbuf_cache[cache_key] = pixbuf
+        return pixbuf
+
+    def _center_pixbuf(self, pixbuf: GdkPixbuf.Pixbuf, size: int) -> GdkPixbuf.Pixbuf:
+        if pixbuf.get_width() == size and pixbuf.get_height() == size:
+            return pixbuf
+        canvas = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, size, size)
+        canvas.fill(0x00000000)
+        width = min(size, pixbuf.get_width())
+        height = min(size, pixbuf.get_height())
+        pixbuf.copy_area(
+            0,
+            0,
+            width,
+            height,
+            canvas,
+            max(0, (size - width) // 2),
+            max(0, (size - height) // 2),
+        )
+        return canvas
+
+    def _render_application_diagnostics(self) -> None:
+        for row in self.applications_diagnostics_list.get_children():
+            self.applications_diagnostics_list.remove(row)
+
+        issue_count = len(self.application_issues)
+        provider_count = len(self.application_provider_errors)
+        self.applications_diagnostics_label.set_text(
+            t(self.preferences.language, "applications_diagnostics_summary").format(
+                issues=issue_count,
+                providers=provider_count,
+            )
+        )
+
+        for issue in self.application_issues[:8]:
+            row = Gtk.ListBoxRow()
+            label = Gtk.Label()
+            label.set_xalign(0)
+            label.set_line_wrap(True)
+            detail = f"{issue.title}: {issue.detail}" if issue.detail else issue.title
+            label.set_text(detail)
+            row.add(label)
+            self.applications_diagnostics_list.add(row)
+
+        for error in self.application_provider_errors[:4]:
+            row = Gtk.ListBoxRow()
+            label = Gtk.Label(label=error)
+            label.set_xalign(0)
+            label.set_line_wrap(True)
+            row.add(label)
+            self.applications_diagnostics_list.add(row)
+        self.applications_diagnostics_list.show_all()
+
+    def _set_application_controls_sensitive(self, enabled: bool) -> None:
+        sensitive = enabled and not self.applications_loading
+        for widget in (
+            self.applications_refresh_btn,
+            self.applications_check_updates_btn,
+            self.applications_update_all_btn,
+        ):
+            widget.set_sensitive(sensitive)
+        self.applications_update_all_btn.set_sensitive(sensitive and bool(self.applications))
+        # Re-evaluate selection-dependent buttons
+        if hasattr(self, "applications_tree"):
+            self.on_application_selection_changed(self.applications_tree.get_selection())
+
     def _refresh_texts(self) -> None:
         language = self.preferences.language
         self.settings_btn.set_label(t(language, "settings"))
         self.settings_tab_label.set_text(t(language, "tab_icon_settings"))
         self.desktop_tab_label.set_text(t(language, "tab_desktop_entries"))
         self.layouts_tab_label.set_text(t(language, "tab_layouts"))
+        self.applications_tab_label.set_text(t(language, "tab_applications"))
         self.set_title(t(language, "app_title"))
         self.title_label.set_markup(f'<span size="large" weight="bold">{t(language, "app_title")}</span>')
         self.subtitle_label.set_text(t(language, "subtitle"))
@@ -535,11 +1286,11 @@ class IconSettingsWindow(Gtk.Window):
         self.desktop_list_title.set_markup(f"<b>{t(language, 'desktop_list')}</b>")
         self.desktop_details_title.set_markup(f"<b>{t(language, 'desktop_details')}</b>")
         self.desktop_dir_label.set_text(f"{t(language, 'desktop_path')}: {self.desktop_store.desktop_dir}")
-        self.desktop_display_name_label.set_text(f"{t(language, 'desktop_display_name')}: ")
-        self.desktop_file_name_label.set_text(f"{t(language, 'desktop_file_name')}: ")
-        self.desktop_icon_label.set_text(f"{t(language, 'desktop_icon')}: ")
-        self.desktop_exec_label.set_text(f"{t(language, 'desktop_exec')}: ")
-        self.desktop_comment_label.set_text(f"{t(language, 'desktop_comment')}: ")
+        self.desktop_display_name_label.set_markup(f"<b>{t(language, 'desktop_display_name')}</b>")
+        self.desktop_file_name_label.set_markup(f"<b>{t(language, 'desktop_file_name')}</b>")
+        self.desktop_icon_label.set_markup(f"<b>{t(language, 'desktop_icon')}</b>")
+        self.desktop_exec_label.set_markup(f"<b>{t(language, 'desktop_exec')}</b>")
+        self.desktop_comment_label.set_markup(f"<b>{t(language, 'desktop_comment')}</b>")
         self.desktop_browse_icon_btn.set_label(t(language, "desktop_browse_icon"))
         self.desktop_clear_icon_btn.set_label(t(language, "desktop_icon_clear"))
         self.desktop_save_btn.set_label(t(language, "desktop_save"))
@@ -567,6 +1318,29 @@ class IconSettingsWindow(Gtk.Window):
         self.layouts_reload_btn.set_label(t(language, "menu_refresh_layouts"))
         self.layouts_desktop_count_label.set_text(t(language, "layouts_desktop_summary").format(count=self.desktop_item_count))
         self.layouts_startup_label.set_text(self._startup_summary_text())
+        self.applications_refresh_btn.set_label(t(language, "applications_refresh"))
+        self.applications_check_updates_btn.set_label(t(language, "applications_check_updates"))
+        self.applications_update_all_btn.set_label(t(language, "applications_update_all"))
+        self.applications_title_label.set_markup(f'<span size="large" weight="bold">{t(language, "applications_title")}</span>')
+        self.applications_subtitle_label.set_text(t(language, "applications_subtitle"))
+        self.applications_search_entry.set_placeholder_text(t(language, "applications_search_placeholder"))
+        # Column headers
+        self.applications_tree_col_app.set_title(t(language, "applications_col_app"))
+        self.applications_tree_col_source.set_title(t(language, "applications_col_source"))
+        self.applications_tree_col_version.set_title(t(language, "applications_col_version"))
+        self.applications_tree_col_size.set_title(t(language, "applications_col_size"))
+        self.applications_tree_col_date.set_title(t(language, "applications_col_date"))
+        self.applications_tree_col_location.set_title(t(language, "applications_col_location"))
+        # Action bar
+        self.applications_launch_btn.set_label(t(language, "applications_launch"))
+        self.applications_action_update_btn.set_label(t(language, "applications_update"))
+        self.applications_action_location_btn.set_label(t(language, "applications_open_location"))
+        self.applications_action_remove_btn.set_label(t(language, "applications_remove"))
+        self.applications_diagnostics_expander.set_label(t(language, "applications_diagnostics"))
+        # Filter chips
+        for source, button in self.application_filter_buttons.items():
+            button.set_label(self._application_source_label(source))
+        self._render_applications_list()
         if not self.selected_desktop_path:
             self._set_desktop_status(t(language, "desktop_select_hint"), "#666666")
         if not self.selected_layout_key:
@@ -1092,6 +1866,321 @@ class IconSettingsWindow(Gtk.Window):
         self.selected_layout_key = None
         self.reload_layouts(preserve_selection=False)
         self._set_layout_status(t(self.preferences.language, "layouts_deleted"), "#1f7a1f")
+
+    def reload_applications_async(self) -> None:
+        if self.applications_loading:
+            return
+
+        self.applications_loading = True
+        self.application_issues = []
+        self.application_provider_errors = []
+        self._set_applications_status(t(self.preferences.language, "applications_loading"), "#666666")
+        # Keep existing list visible; just disable controls while loading
+        self._set_application_controls_sensitive(True)
+
+        worker = threading.Thread(target=self._load_applications_worker, daemon=True)
+        worker.start()
+
+    def _load_applications_worker(self) -> None:
+        try:
+            snapshot = self.application_registry.load()
+        except Exception as exc:
+            snapshot = ApplicationSnapshot(applications=[], provider_errors=[str(exc)])
+        GLib.idle_add(self._finish_applications_load, snapshot)
+
+    def _finish_applications_load(self, snapshot: ApplicationSnapshot) -> bool:
+        self.applications_loading = False
+        self.applications = snapshot.applications
+        self.application_issues = snapshot.issues
+        self.application_provider_errors = snapshot.provider_errors
+        self._render_applications_list()
+
+        if self.application_provider_errors and not self.applications:
+            self._set_applications_status(t(self.preferences.language, "applications_load_partial"), "#cc7a00")
+        else:
+            self._set_applications_status(t(self.preferences.language, "applications_loaded"), "#1f7a1f")
+
+        # On first load, run silent background update cache check
+        if not hasattr(self, "_startup_update_done"):
+            self._startup_update_done = True
+            def _silent_check():
+                self.application_registry.refresh_update_cache_silent()
+                GLib.idle_add(self.reload_applications_async)
+            threading.Thread(target=_silent_check, daemon=True).start()
+
+        return False
+
+    def on_reload_applications(self, *_args) -> None:
+        self.reload_applications_async()
+
+    def on_check_for_updates(self, *_args) -> None:
+        lang = self.preferences.language
+        self._run_application_task(
+            self.application_registry.refresh_update_cache,
+            "applications_updates_checked",
+            refresh_after=True,
+            show_progress=True,
+            progress_title=t(lang, "applications_progress_check"),
+            progress_message="",
+        )
+
+    def on_applications_search_changed(self, entry: Gtk.SearchEntry) -> None:
+        self.application_search_text = entry.get_text()
+        self._render_applications_list()
+
+    def on_application_filter_toggled(self, button: Gtk.ToggleButton, source: str) -> None:
+        if getattr(self, "_updating_application_filters", False):
+            return
+        if not button.get_active():
+            if source == self.application_filter_source:
+                button.set_active(True)
+            return
+
+        self._updating_application_filters = True
+        for filter_source, filter_button in self.application_filter_buttons.items():
+            filter_button.set_active(filter_source == source)
+        self._updating_application_filters = False
+        self.application_filter_source = source
+        self._render_applications_list()
+
+    def on_application_tree_activated(self, _tree: Gtk.TreeView, path, _col) -> None:
+        """Double-click launches the application."""
+        store = self.applications_store
+        it = store.get_iter(path)
+        if it is None:
+            return
+        application = store.get_value(it, _AC_APP)
+        if application is not None:
+            self.on_launch_application(None, application)
+
+    def on_application_tree_button_press(self, _tree: Gtk.TreeView, event) -> bool:
+        if event.button != 3:
+            return False
+        result = self.applications_tree.get_path_at_pos(int(event.x), int(event.y))
+        if result is None:
+            return False
+        path, _col, _cx, _cy = result
+        self.applications_tree.set_cursor(path)
+        it = self.applications_store.get_iter(path)
+        if it is None:
+            return False
+        application = self.applications_store.get_value(it, _AC_APP)
+        if application is None:
+            return False
+        self._show_application_context_menu(application, event)
+        return True
+
+    def on_application_selection_changed(self, selection: Gtk.TreeSelection) -> None:
+        model, it = selection.get_selected()
+        has_sel = it is not None
+        application = model.get_value(it, _AC_APP) if it is not None else None
+        actionable = has_sel and not self.applications_busy and not self.applications_loading
+        for btn in (self.applications_launch_btn, self.applications_action_location_btn, self.applications_action_remove_btn):
+            btn.set_sensitive(actionable)
+        if self.applications_action_update_btn is not None:
+            update_ok = (
+                actionable
+                and application is not None
+                and application.update_available
+                and (application.source != SOURCE_APPIMAGE or application.update_supported)
+            )
+            self.applications_action_update_btn.set_sensitive(update_ok)
+
+    def _on_selected_app_action(self, callback) -> None:
+        selection = self.applications_tree.get_selection()
+        model, it = selection.get_selected()
+        if it is None:
+            return
+        application = model.get_value(it, _AC_APP)
+        if application is not None:
+            callback(None, application)
+
+    def _show_application_context_menu(self, application: UnifiedApplication, event) -> None:
+        menu = Gtk.Menu()
+        items = [
+            (t(self.preferences.language, "applications_launch"), self.on_launch_application, not self.applications_busy),
+            (
+                t(self.preferences.language, "applications_update"),
+                self.on_update_application,
+                not self.applications_busy and (application.source != SOURCE_APPIMAGE or application.update_supported),
+            ),
+            (t(self.preferences.language, "applications_open_location"), self.on_open_application_location, not self.applications_busy),
+            (t(self.preferences.language, "applications_remove"), self.on_remove_application, not self.applications_busy),
+        ]
+        for label, callback, sensitive in items:
+            item = Gtk.MenuItem(label=label)
+            item.set_sensitive(sensitive)
+            item.connect("activate", lambda _item, func=callback: func(None, application))
+            menu.append(item)
+
+        menu.show_all()
+        if hasattr(menu, "popup_at_pointer"):
+            menu.popup_at_pointer(event)
+        else:
+            menu.popup(None, None, None, None, event.button, event.time)
+
+    def on_launch_application(self, _button: Gtk.Button | None, application: UnifiedApplication) -> None:
+        self._run_application_task(
+            lambda: self.application_registry.launch(application),
+            "applications_launch_started",
+            refresh_after=False,
+        )
+
+    def on_update_application(self, _button: Gtk.Button | None, application: UnifiedApplication) -> None:
+        lang = self.preferences.language
+        self._run_application_task(
+            lambda: self.application_registry.update(application),
+            "applications_update_done",
+            refresh_after=True,
+            show_progress=True,
+            progress_title=t(lang, "applications_progress_update"),
+            progress_message=application.name,
+        )
+
+    def on_open_application_location(self, _button: Gtk.Button | None, application: UnifiedApplication) -> None:
+        self._run_application_task(
+            lambda: self.application_registry.open_location(application),
+            "applications_location_opened",
+            refresh_after=False,
+        )
+
+    def on_update_all_applications(self, _button: Gtk.Button) -> None:
+        if not self.applications:
+            self._set_applications_status(t(self.preferences.language, "applications_empty"), "#cc7a00")
+            return
+        lang = self.preferences.language
+        self._run_application_task(
+            lambda: self.application_registry.update_all(self.applications),
+            "applications_update_done",
+            refresh_after=True,
+            show_progress=True,
+            progress_title=t(lang, "applications_progress_update_all"),
+            progress_message="",
+        )
+
+    def on_remove_application(self, _button: Gtk.Button | None, application: UnifiedApplication) -> None:
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            flags=0,
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.OK_CANCEL,
+            text=t(self.preferences.language, "applications_remove_title"),
+        )
+        dialog.format_secondary_text(
+            t(self.preferences.language, "applications_remove_message").format(
+                name=application.name,
+                source=self._application_source_label(application.source),
+            )
+        )
+        response = dialog.run()
+        dialog.destroy()
+        if response != Gtk.ResponseType.OK:
+            return
+
+        lang = self.preferences.language
+        self._run_application_task(
+            lambda: self.application_registry.remove(application),
+            "applications_remove_done",
+            refresh_after=True,
+            show_progress=True,
+            progress_title=t(lang, "applications_progress_remove"),
+            progress_message=application.name,
+        )
+
+    def _run_application_task(
+        self,
+        task: Callable[[], None],
+        success_key: str,
+        refresh_after: bool,
+        retry: bool = False,
+        show_progress: bool = False,
+        progress_title: str = "",
+        progress_message: str = "",
+    ) -> None:
+        if self.applications_busy and not retry:
+            return
+
+        self.applications_busy = True
+        self._set_application_controls_sensitive(False)
+        self._set_applications_status(t(self.preferences.language, "applications_action_running"), "#666666")
+
+        progress_dialog: OperationProgressWindow | None = None
+        if show_progress:
+            progress_dialog = OperationProgressWindow(
+                title=progress_title, message=progress_message, parent=self
+            )
+            self.application_registry.runner.set_output_callback(
+                lambda line: GLib.idle_add(progress_dialog.append_log, line)
+            )
+
+        def worker() -> None:
+            try:
+                task()
+            except AuthRequiredError as exc:
+                self.application_registry.runner.set_output_callback(None)
+                if progress_dialog is not None:
+                    GLib.idle_add(progress_dialog.destroy)
+                GLib.idle_add(
+                    self._handle_application_auth_required,
+                    task, success_key, refresh_after, exc, retry,
+                    show_progress, progress_title, progress_message,
+                )
+            except BackendError as exc:
+                self.application_registry.runner.set_output_callback(None)
+                msg = self._application_error_message(str(exc))
+                if progress_dialog is not None:
+                    GLib.idle_add(progress_dialog.finish, False, msg)
+                GLib.idle_add(self._finish_application_task, False, msg, False)
+            except Exception as exc:
+                self.application_registry.runner.set_output_callback(None)
+                msg = str(exc)
+                if progress_dialog is not None:
+                    GLib.idle_add(progress_dialog.finish, False, msg)
+                GLib.idle_add(self._finish_application_task, False, msg, False)
+            else:
+                self.application_registry.runner.set_output_callback(None)
+                msg = t(self.preferences.language, success_key)
+                if progress_dialog is not None:
+                    GLib.idle_add(progress_dialog.finish, True, msg)
+                GLib.idle_add(self._finish_application_task, True, msg, refresh_after)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _handle_application_auth_required(
+        self,
+        task: Callable[[], None],
+        success_key: str,
+        refresh_after: bool,
+        exc: AuthRequiredError,
+        retry: bool,
+        show_progress: bool = False,
+        progress_title: str = "",
+        progress_message: str = "",
+    ) -> bool:
+        password = self._ask_sudo_password(
+            retry=retry or exc.password_failed,
+            message_key="applications_password_message",
+            retry_key="applications_password_retry",
+        )
+        if password is None:
+            self._finish_application_task(False, t(self.preferences.language, "status_cancelled"), False)
+            return False
+
+        self.application_registry.set_sudo_password(password)
+        self.applications_busy = False
+        self._run_application_task(
+            task, success_key, refresh_after, retry=True,
+            show_progress=show_progress, progress_title=progress_title, progress_message=progress_message,
+        )
+        return False
+
+    def _finish_application_task(self, success: bool, message: str, refresh_after: bool) -> bool:
+        self.applications_busy = False
+        self._set_application_controls_sensitive(True)
+        self._set_applications_status(message, "#1f7a1f" if success else "red")
+        if refresh_after:
+            self.reload_applications_async()
+        return False
 
     def on_open_settings(self, _button: Gtk.Button) -> None:
         dialog = Gtk.Dialog(

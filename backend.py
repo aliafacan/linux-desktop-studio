@@ -249,13 +249,17 @@ class IconSettingsBackend:
         raise BackendError(f"{path} okunamadi: dosya bulunamadi.")
 
     def _write_text(self, path: str, content: str) -> None:
-        if self._path_exists_locally(path) and os.access(path, os.W_OK):
-            try:
-                with open(path, "w", encoding="utf-8") as handle:
-                    handle.write(content)
-                return
-            except OSError as exc:
-                raise BackendError(f"{path} yazilamadi: {exc}") from exc
+        if self._path_exists_locally(path):
+            if os.access(path, os.W_OK):
+                try:
+                    with open(path, "w", encoding="utf-8") as handle:
+                        handle.write(content)
+                    return
+                except OSError as exc:
+                    raise BackendError(f"{path} yazilamadi: {exc}") from exc
+
+            self._write_local_text(path, content)
+            return
 
         if self.host_bridge_available and self._path_exists_on_host(path):
             self._write_host_text(path, content)
@@ -264,6 +268,12 @@ class IconSettingsBackend:
         raise BackendError(f"{path} yazilamadi: uygun yazma yolu bulunamadi.")
 
     def _write_host_text(self, path: str, content: str) -> None:
+        result = self._run_privileged_command(["tee", path], input_text=content)
+        if result.returncode != 0:
+            stderr = result.stderr.strip() or result.stdout.strip() or "bilinmeyen hata"
+            raise BackendError(f"{path} sudo ile yazilamadi: {stderr}")
+
+    def _write_local_text(self, path: str, content: str) -> None:
         result = self._run_privileged_command(["tee", path], input_text=content)
         if result.returncode != 0:
             stderr = result.stderr.strip() or result.stdout.strip() or "bilinmeyen hata"
@@ -335,9 +345,25 @@ class IconSettingsBackend:
         command: list[str],
         input_text: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
+        if self.host_bridge_available:
+            return self._run_host_privileged_command(command, input_text)
+        return self._run_local_privileged_command(command, input_text)
+
+    def _run_host_privileged_command(
+        self,
+        command: list[str],
+        input_text: str | None,
+    ) -> subprocess.CompletedProcess[str]:
         sudo_probe = self._run_host_command(["sudo", "-n", "true"], check=False)
         if sudo_probe.returncode == 0:
-            return self._run_host_command(["sudo", "-n", *command], check=False)
+            return subprocess.run(
+                ["flatpak-spawn", "--host", "sudo", "-n", *command],
+                input=input_text,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
 
         if not self._sudo_password:
             raise AuthRequiredError(
@@ -350,6 +376,55 @@ class IconSettingsBackend:
 
         result = subprocess.run(
             ["flatpak-spawn", "--host", "sudo", "-S", "-p", "", *command],
+            input=stdin_text,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if result.returncode != 0:
+            stderr = (result.stderr or "").strip().lower()
+            if "password" in stderr or "try again" in stderr or "incorrect" in stderr:
+                self.clear_sudo_password()
+                raise AuthRequiredError(
+                    "Yonetici parolasi hatali. Lutfen tekrar dene.",
+                    password_failed=True,
+                )
+        return result
+
+    def _run_local_privileged_command(
+        self,
+        command: list[str],
+        input_text: str | None,
+    ) -> subprocess.CompletedProcess[str]:
+        sudo_probe = subprocess.run(
+            ["sudo", "-n", "true"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if sudo_probe.returncode == 0:
+            return subprocess.run(
+                ["sudo", "-n", *command],
+                input=input_text,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+
+        if not self._sudo_password:
+            raise AuthRequiredError(
+                "Yonetici parolasi gerekiyor. Canli onizlemeyi uygulama icinden acmak icin parolayi gir.",
+            )
+
+        stdin_text = f"{self._sudo_password}\n"
+        if input_text is not None:
+            stdin_text += input_text
+
+        result = subprocess.run(
+            ["sudo", "-S", "-p", "", *command],
             input=stdin_text,
             capture_output=True,
             text=True,
