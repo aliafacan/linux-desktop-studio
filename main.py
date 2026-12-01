@@ -83,33 +83,14 @@ def main() -> int:
     parser.add_argument("--restore-startup-layout", action="store_true")
     parser.add_argument("--watch-desktop", action="store_true")
     parser.add_argument("--page", default="overview")
+    parser.add_argument("--app-id", default="")
     parser.add_argument("--integration-capabilities", action="store_true")
     args, _unknown = parser.parse_known_args()
 
+    from studio.core.integration import build_integration_capabilities, normalize_page_name
+
     if args.integration_capabilities:
-        print(
-            json.dumps(
-                {
-                    "app": "zorin-desktop-studio",
-                    "version": APP_VERSION,
-                    "contract_version": 1,
-                    "capabilities": [
-                        "icon-settings",
-                        "desktop-launchers",
-                        "desktop-layouts",
-                        "startup-manager",
-                        "systemd-user-services",
-                        "diagnostics",
-                        "workspace-profiles",
-                        "inventory-export",
-                    ],
-                    "profile_schema": 1,
-                    "inventory_schema": 1,
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
+        print(json.dumps(build_integration_capabilities(), ensure_ascii=False, indent=2))
         return 0
 
     preferences_store = PreferencesStore()
@@ -138,7 +119,7 @@ def main() -> int:
         backend,
         preferences_store,
         backend_error=backend_error,
-        initial_page=args.page,
+        initial_page=normalize_page_name(args.page),
     )
     window.connect("destroy", Gtk.main_quit)
     window.show_all()

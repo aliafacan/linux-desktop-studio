@@ -49,3 +49,8 @@
 ### Faz 8 — Workspace Profiles Enhancements
 - [x] Added `apply_extensions` in `studio/profiles/providers/extensions.py` and wired extension state restore + rollback into `restore.py` & `rollback.py` (never auto-installs missing extensions)
 - [x] Verified `tests/test_faz8_profile_migration.py` + full suite (`73/73` pytest passing)
+
+### Faz 9 — SourceDock Integration Contract (v2)
+- [x] Created `studio/core/integration.py` (`CONTRACT_VERSION = 2`, `--page` alias normalization, 1 MiB / schema-1 JSON validation, SourceDock details/updates launchers, install plan builder)
+- [x] Updated `main.py`, `docs/INTEGRATION.md`, and `tests/test_faz5_integration_and_packaging.py`
+- [x] Verified `tests/test_integration_contract.py` + full suite (`76/76` pytest passing)

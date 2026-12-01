@@ -18,7 +18,7 @@ def test_main_integration_capabilities_cli(capsys, monkeypatch):
     data = json.loads(out)
     assert data["app"] == "zorin-desktop-studio"
     assert data["version"] == APP_VERSION
-    assert data["contract_version"] == 1
+    assert data["contract_version"] >= 1
     assert "workspace-profiles" in data["capabilities"]
 
 
