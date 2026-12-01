@@ -54,3 +54,7 @@
 - [x] Created `studio/core/integration.py` (`CONTRACT_VERSION = 2`, `--page` alias normalization, 1 MiB / schema-1 JSON validation, SourceDock details/updates launchers, install plan builder)
 - [x] Updated `main.py`, `docs/INTEGRATION.md`, and `tests/test_faz5_integration_and_packaging.py`
 - [x] Verified `tests/test_integration_contract.py` + full suite (`76/76` pytest passing)
+
+### Faz 10 — Flatpak Permission Manager
+- [x] Created `studio/permissions/{__init__.py,models.py,flatpak.py}` (validated Flatpak app IDs, manifest vs user override parsing, risky flag classification, `--user`-scoped preview/apply/reset)
+- [x] Verified `tests/test_flatpak_permissions.py` + full suite (`79/79` pytest passing)

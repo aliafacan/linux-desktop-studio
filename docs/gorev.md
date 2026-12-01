@@ -12,7 +12,7 @@
 - [x] **Faz 7** — Güç Yönetimi tamamlama (profiller, uyku/ekran zamanlayıcıları)
 - [x] **Faz 8** — Çalışma Alanı Profilleri iyileştirmeleri
 - [x] **Faz 9** — SourceDock entegrasyonu
-- [ ] **Faz 10** — Flatpak İzin Yöneticisi
+- [x] **Faz 10** — Flatpak İzin Yöneticisi
 - [ ] **Faz 11** — Sistem Bakım & Temizlik (güvenli cache/journal/trash)
 - [ ] **Faz 12** — Gelişmiş Tanılama
 - [ ] **Faz 13** — Performans & Önbellek iyileştirmeleri
