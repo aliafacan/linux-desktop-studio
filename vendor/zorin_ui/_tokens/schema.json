@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/zorin-ui-kit/token-schema.json",
+  "title": "Zorin UI Kit token document",
+  "type": "object",
+  "required": ["schemaVersion", "color", "spacing", "radius", "typography", "density", "motion"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "color": {"$ref": "#/$defs/colorModes"},
+    "spacing": {"$ref": "#/$defs/numberMap"},
+    "radius": {"$ref": "#/$defs/numberMap"},
+    "typography": {"type": "object"},
+    "density": {"type": "object"},
+    "motion": {"type": "object"}
+  },
+  "$defs": {
+    "hex": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+    "numberMap": {"type": "object", "additionalProperties": {"type": "number", "minimum": 0}},
+    "palette": {
+      "type": "object",
+      "required": ["background", "surface", "surfaceRaised", "textPrimary", "textSecondary", "border", "actionPrimary", "onActionPrimary", "focus", "success", "warning", "error"],
+      "additionalProperties": {"$ref": "#/$defs/hex"}
+    },
+    "colorModes": {
+      "type": "object",
+      "required": ["light", "dark"],
+      "additionalProperties": false,
+      "properties": {"light": {"$ref": "#/$defs/palette"}, "dark": {"$ref": "#/$defs/palette"}}
+    }
+  }
+}
+

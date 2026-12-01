@@ -57,15 +57,17 @@ cp -r "${ROOT_DIR}/studio" "${PKGDIR}/usr/lib/${NAME}/studio"
 find "${PKGDIR}/usr/lib/${NAME}/studio" -type d -name "__pycache__" -prune -exec rm -rf {} +
 install -m 644 "${ROOT_DIR}/LICENSE" "${PKGDIR}/usr/share/doc/${NAME}/LICENSE"
 
-# Bundle zorin-ui-kit (MIT, core + gtk3 + _tokens only, no GTK4 dependency)
-UI_KIT_SRC="${ROOT_DIR}/../zorin-ui-kit/src/zorin_ui"
-if [ -d "${UI_KIT_SRC}" ]; then
-    mkdir -p "${PKGDIR}/usr/lib/${NAME}/zorin_ui"
-    cp "${UI_KIT_SRC}/__init__.py" "${UI_KIT_SRC}/py.typed" "${PKGDIR}/usr/lib/${NAME}/zorin_ui/"
-    cp -r "${UI_KIT_SRC}/core" "${UI_KIT_SRC}/gtk3" "${UI_KIT_SRC}/_tokens" "${PKGDIR}/usr/lib/${NAME}/zorin_ui/"
-    find "${PKGDIR}/usr/lib/${NAME}/zorin_ui" -type d -name "__pycache__" -prune -exec rm -rf {} +
-    install -m 644 "${ROOT_DIR}/../zorin-ui-kit/LICENSE" "${PKGDIR}/usr/share/doc/${NAME}/LICENSE.zorin-ui-kit"
+# Bundle vendored zorin-ui-kit (MIT, core + gtk3 + _tokens only, no GTK4 dependency)
+UI_KIT_SRC="${ROOT_DIR}/vendor/zorin_ui"
+if [ ! -d "${UI_KIT_SRC}" ]; then
+    echo "ERROR: Missing vendored zorin_ui at ${UI_KIT_SRC}" >&2
+    exit 1
 fi
+mkdir -p "${PKGDIR}/usr/lib/${NAME}/zorin_ui"
+cp "${UI_KIT_SRC}/__init__.py" "${UI_KIT_SRC}/py.typed" "${PKGDIR}/usr/lib/${NAME}/zorin_ui/"
+cp -r "${UI_KIT_SRC}/core" "${UI_KIT_SRC}/gtk3" "${UI_KIT_SRC}/_tokens" "${PKGDIR}/usr/lib/${NAME}/zorin_ui/"
+find "${PKGDIR}/usr/lib/${NAME}/zorin_ui" -type d -name "__pycache__" -prune -exec rm -rf {} +
+install -m 644 "${UI_KIT_SRC}/LICENSE" "${PKGDIR}/usr/share/doc/${NAME}/LICENSE.zorin-ui-kit"
 install -m 644 "${ROOT_DIR}/assets/zorin-desktop-studio.svg" "${PKGDIR}/usr/share/icons/hicolor/scalable/apps/zorin-desktop-studio.svg"
 if [ -f "${ROOT_DIR}/assets/zorin-desktop-studio-64.png" ]; then
     install -m 644 "${ROOT_DIR}/assets/zorin-desktop-studio-64.png" "${PKGDIR}/usr/share/icons/hicolor/64x64/apps/zorin-desktop-studio.png"

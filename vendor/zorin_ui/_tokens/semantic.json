@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "color": {
+    "light": {
+      "background": "#F6F7F8", "surface": "#FFFFFF", "surfaceRaised": "#FFFFFF",
+      "textPrimary": "#22272A", "textSecondary": "#4E5A61", "border": "#D2D8DC",
+      "actionPrimary": "#1A5FB4", "onActionPrimary": "#FFFFFF", "focus": "#146DAC",
+      "success": "#21764B", "warning": "#805800", "error": "#B62E3B"
+    },
+    "dark": {
+      "background": "#202223", "surface": "#282B2C", "surfaceRaised": "#343738",
+      "textPrimary": "#F0F2F3", "textSecondary": "#BCC3C6", "border": "#414546",
+      "actionPrimary": "#78AEED", "onActionPrimary": "#15202B", "focus": "#87C4EC",
+      "success": "#77D5A1", "warning": "#EAC46A", "error": "#FF9393"
+    }
+  },
+  "spacing": {"none": 0, "xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 24, "2xl": 32},
+  "radius": {"control": 6, "card": 10, "dialog": 12, "pill": 999},
+  "typography": {
+    "family": "system-ui", "bodyPt": 10.5, "captionPt": 9, "titlePt": 16,
+    "weightNormal": 400, "weightEmphasis": 600, "scaleOptions": [0.9, 1.0, 1.1, 1.25]
+  },
+  "density": {"controlMinHeight": 36, "touchTargetMin": 44, "contentMaxWidth": 920},
+  "motion": {"fastMs": 100, "standardMs": 150, "reducedMs": 0}
+}
+

@@ -16,3 +16,9 @@
 - [x] Created `studio/core/commands.py` (`CommandResult`, `which_binary`, `run_command` with timeout, `shell=False`, and `redact_sensitive_text`)
 - [x] Created `studio/core/capabilities.py` (`SystemCapabilities`, `detect_capabilities` with 60s TTL cache)
 - [x] Verified `tests/test_core_commands_capabilities.py` (6/6 passed)
+
+### Faz 2 — Deterministic UI Kit Packaging
+- [x] Vendored `zorin_ui` (`v0.4.1-1-g94e543b`: `core`, `gtk3`, `_tokens`, `LICENSE`, `VENDORED_FROM.txt`) into `vendor/zorin_ui/`
+- [x] Added `vendor/` `sys.path` fallback in `main.py` and `tests/conftest.py`
+- [x] Updated `build_deb.sh` to bundle `vendor/zorin_ui` and fail if missing; updated Flatpak manifest
+- [x] Verified `bash build_deb.sh` + `dpkg-deb -c` + `56/56` pytest passing

@@ -5,6 +5,15 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
+import sys
+
+_VENDOR_DIR = Path(__file__).resolve().parent / "vendor"
+if _VENDOR_DIR.is_dir():
+    try:
+        import zorin_ui  # noqa: F401
+    except ImportError:
+        sys.path.insert(0, str(_VENDOR_DIR))
 
 from backend import BackendError, IconSettingsBackend
 from constants import APP_ICON_NAME, APP_VERSION
