@@ -11,13 +11,13 @@ from studio.core.history import ActionHistoryStore
 from studio.desktop.watcher_lock import WatcherPauseController
 from studio.profiles.compatibility import check_profile_compatibility
 from studio.profiles.models import ProfileBundle, RestoreReport
-from studio.profiles.providers.extensions import apply_extensions
+from studio.profiles.providers.extensions import _list_installed_extensions, apply_extensions
 from studio.profiles.providers.gnome import GSettingsBackend, apply_gnome_entries
 from studio.profiles.providers.layouts import apply_layouts
 from studio.profiles.providers.services import apply_user_services
 from studio.profiles.providers.shortcuts import apply_shortcuts
 from studio.profiles.providers.startup import apply_startup_preferences
-from studio.profiles.providers.tools import apply_tool_settings
+from studio.profiles.providers.tools import apply_tool_settings, collect_tool_settings
 from studio.profiles.rollback import RollbackStore
 
 
@@ -74,6 +74,70 @@ class ProfileRestoreService:
         self.gsettings_backend = gsettings_backend or GSettingsBackend()
         self._apply_lock = _ProfileApplyLock(apply_lock_path)
 
+    def preview_non_rollbackable(self, bundle: ProfileBundle, selected_ids: set[str]) -> list[str]:
+        """Identify selected items that cannot be automatically rolled back before applying."""
+        non_rb: list[str] = []
+        comps = bundle.components
+        if "desktop/layouts.json" in comps or "desktop/launchers.json" in comps:
+            for sid in sorted(selected_ids):
+                if sid.startswith(("layout:", "launcher:")):
+                    non_rb.append(sid)
+        return non_rb
+
+    def _capture_pre_apply_backups(
+        self, bundle: ProfileBundle, selected_ids: set[str]
+    ) -> dict[str, Any]:
+        """Capture current system state BEFORE any provider mutation (write-ahead)."""
+        backups: dict[str, Any] = {}
+        comps = bundle.components
+
+        for comp_name in ("gnome/appearance.json", "gnome/windows.json"):
+            if comp_name in comps:
+                entries: list[dict[str, Any]] = []
+                for entry in comps[comp_name].get("entries", []):
+                    schema_id = str(entry.get("schema", ""))
+                    key = str(entry.get("key", ""))
+                    if f"{schema_id}.{key}" not in selected_ids:
+                        continue
+                    ok, cur_type, cur_val = self.gsettings_backend.read_key(schema_id, key)
+                    if ok:
+                        entries.append({"schema": schema_id, "key": key, "type": cur_type, "value": cur_val})
+                if entries:
+                    backups[comp_name] = {"entries": entries}
+
+        if "gnome/shortcuts.json" in comps:
+            bindings: list[dict[str, Any]] = []
+            for entry in comps["gnome/shortcuts.json"].get("bindings", []):
+                schema_id = str(entry.get("schema", ""))
+                key = str(entry.get("key", ""))
+                if f"{schema_id}.{key}" not in selected_ids:
+                    continue
+                ok, cur_type, cur_val = self.gsettings_backend.read_key(schema_id, key)
+                if ok:
+                    bindings.append({"schema": schema_id, "key": key, "type": cur_type, "value": cur_val})
+            if bindings:
+                backups["gnome/shortcuts.json"] = {"bindings": bindings}
+
+        for tool_comp in ("tools/desktop-studio.json", "tools/sourcedock.json", "tools/zclone.json"):
+            if tool_comp in comps and any(sid.startswith(f"{tool_comp}:") for sid in selected_ids):
+                cur_tool = collect_tool_settings(tool_comp)
+                backups[tool_comp] = {
+                    "had_file": cur_tool is not None,
+                    "previous": cur_tool.get("settings") if cur_tool else None,
+                }
+
+        if "extensions/inventory.json" in comps or "extensions/settings.json" in comps:
+            installed = {str(e.get("uuid", "")): e for e in _list_installed_extensions() if e.get("uuid")}
+            states: dict[str, bool] = {}
+            for ext in comps.get("extensions/inventory.json", {}).get("extensions", []):
+                uuid = str(ext.get("uuid", ""))
+                if uuid and f"ext:{uuid}" in selected_ids and uuid in installed:
+                    states[uuid] = bool(installed[uuid].get("enabled"))
+            if states:
+                backups["extensions/settings.json"] = {"states": states}
+
+        return backups
+
     def apply_profile(
         self,
         bundle: ProfileBundle,
@@ -93,11 +157,11 @@ class ProfileRestoreService:
         succeeded: list[str] = []
         failed: list[str] = []
         skipped: list[str] = []
-        backups: dict[str, Any] = {}
-        non_rollbackable: list[str] = []
+        # Stage 1-3: Capture previous state and persist write-ahead rollback snapshot BEFORE any mutation.
+        backups: dict[str, Any] = self._capture_pre_apply_backups(bundle, selected_ids)
+        non_rollbackable: list[str] = self.preview_non_rollbackable(bundle, selected_ids)
         rolled_back: list[str] = []
 
-        # Persist pre-apply rollback snapshot and crash-recovery marker BEFORE mutating host state.
         rb_point = self.rollback_store.create_snapshot(
             profile_id=bundle.manifest.profile_id,
             profile_name=bundle.manifest.name,
@@ -222,16 +286,20 @@ class ProfileRestoreService:
         return self.rollback_store.get_pending_restore()
 
     def recover_incomplete_restore(self) -> tuple[list[str], list[str]] | None:
-        """Rollback an interrupted profile apply and clear its pending marker."""
-        pending = self.detect_incomplete_restore()
-        if not pending:
-            return None
-        rid = str(pending.get("rollback_id", ""))
-        if not rid:
+        """Rollback an interrupted profile apply under exclusive lock; preserve marker if recovery fails."""
+        if not self._apply_lock.acquire():
+            raise ConcurrentApplyError("Another profile apply or recovery operation is already in progress.")
+        try:
+            pending = self.detect_incomplete_restore()
+            if not pending:
+                return None
+            rid = str(pending.get("rollback_id", ""))
+            if not rid:
+                raise ValueError("Corrupted pending restore marker: missing rollback_id")
+            rb_ok, rb_non = self.rollback_store.restore_rollback_point(
+                rid, gsettings_backend=self.gsettings_backend
+            )
             self.rollback_store.clear_pending_restore()
-            return None
-        rb_ok, rb_non = self.rollback_store.restore_rollback_point(
-            rid, gsettings_backend=self.gsettings_backend
-        )
-        self.rollback_store.clear_pending_restore()
-        return rb_ok, rb_non
+            return rb_ok, rb_non
+        finally:
+            self._apply_lock.release()
