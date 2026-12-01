@@ -26,6 +26,7 @@ class ShortcutsPageController:
         self.search_text = ""
         self._dirty = False
         self._loading_form = False
+        self._narrow_showing_detail = False
         self._build_ui()
 
     def _lang(self) -> str:
@@ -104,6 +105,7 @@ class ShortcutsPageController:
 
         detail_scroll = Gtk.ScrolledWindow()
         detail_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        detail_scroll.set_propagate_natural_width(False)
         self.detail_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.detail_card.get_style_context().add_class("kit-card")
 
@@ -223,16 +225,28 @@ class ShortcutsPageController:
         narrow = self._is_narrow_window()
         self.back_btn.set_visible(narrow)
         if not narrow:
+            self._narrow_showing_detail = False
+            self.left_pane.set_hexpand(False)
+            self.left_pane.set_size_request(280, -1)
             self.left_pane.set_visible(True)
             self.right_stack.set_visible(True)
-        elif self.selected_entry is None:
-            self.left_pane.set_visible(True)
-            self.right_stack.set_visible(False)
+        else:
+            self.left_pane.set_size_request(-1, -1)
+            self.left_pane.set_hexpand(True)
+            if self._narrow_showing_detail and self.selected_entry is not None:
+                self.left_pane.set_visible(False)
+                self.right_stack.set_visible(True)
+            else:
+                self.left_pane.set_visible(True)
+                self.right_stack.set_visible(False)
 
     def _on_back_to_list(self, _btn: Gtk.Button) -> None:
-        if self._confirm_discard_if_dirty():
-            self.left_pane.set_visible(True)
-            self.right_stack.set_visible(False)
+        if self._confirm_leave_dirty():
+            self._narrow_showing_detail = False
+            self.listbox.handler_block_by_func(self._on_row_selected)
+            self.listbox.unselect_all()
+            self.listbox.handler_unblock_by_func(self._on_row_selected)
+            self.sync_responsive_mode()
 
     def _build_icon_image(self, icon_name: str, size: int = 32) -> Gtk.Image:
         if icon_name:
@@ -342,23 +356,52 @@ class ShortcutsPageController:
             self.right_stack.set_visible_child_name("empty")
         self.sync_responsive_mode()
 
-    def _confirm_discard_if_dirty(self) -> bool:
+    def _confirm_leave_dirty(self) -> bool:
         if not self._dirty:
             return True
         dialog = Gtk.MessageDialog(
             transient_for=self.window if isinstance(self.window, Gtk.Window) else None,
             modal=True,
             message_type=Gtk.MessageType.WARNING,
-            buttons=Gtk.ButtonsType.YES_NO,
+            buttons=Gtk.ButtonsType.NONE,
             text=self._tr(
-                "Kaydedilmemiş değişiklikler var. Kaydetmeden devam edilsin mi?",
-                "You have unsaved changes. Discard and continue?",
+                "Kaydedilmemiş değişiklikler var",
+                "You have unsaved changes",
             ),
         )
+        dialog.format_secondary_text(
+            self._tr(
+                "Başka bir kısayola geçmeden önce değişiklikleri kaydetmek ister misiniz?",
+                "Do you want to save your changes before switching shortcuts?",
+            )
+        )
         dialog.get_style_context().add_class("kit-window")
+        dialog.add_button(self._tr("İptal", "Cancel"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(self._tr("Vazgeç", "Discard"), Gtk.ResponseType.NO)
+        save_b = dialog.add_button(self._tr("Kaydet", "Save"), Gtk.ResponseType.ACCEPT)
+        save_b.get_style_context().add_class("suggested-action")
         resp = dialog.run()
         dialog.destroy()
-        return resp == Gtk.ResponseType.YES
+        if resp == Gtk.ResponseType.ACCEPT:
+            self._on_save(self.save_btn)
+            return not self._dirty
+        if resp == Gtk.ResponseType.NO:
+            self._set_dirty(False)
+            return True
+        return False
+
+    def _reselect_current_entry(self) -> None:
+        if self.selected_entry is None:
+            return
+        self.listbox.handler_block_by_func(self._on_row_selected)
+        try:
+            for row in self.listbox.get_children():
+                ent = getattr(row, "_desktop_entry", None)
+                if ent is not None and ent.path == self.selected_entry.path:
+                    self.listbox.select_row(row)
+                    break
+        finally:
+            self.listbox.handler_unblock_by_func(self._on_row_selected)
 
     def _on_row_selected(self, _lb: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         if row is None:
@@ -367,7 +410,8 @@ class ShortcutsPageController:
         if entry is None:
             return
         if self.selected_entry is not None and entry.path != self.selected_entry.path:
-            if not self._confirm_discard_if_dirty():
+            if not self._confirm_leave_dirty():
+                self._reselect_current_entry()
                 return
 
         self.selected_entry = entry
@@ -377,9 +421,8 @@ class ShortcutsPageController:
         self.right_stack.show_all()
         self.right_stack.set_visible_child_name("detail")
         if self._is_narrow_window():
-            self.left_pane.set_visible(False)
-            self.right_stack.set_visible(True)
-            self.back_btn.set_visible(True)
+            self._narrow_showing_detail = True
+            self.sync_responsive_mode()
 
     def _populate_form(self, entry: DesktopEntry) -> None:
         self._loading_form = True

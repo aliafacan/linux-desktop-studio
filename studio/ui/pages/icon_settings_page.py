@@ -5,7 +5,8 @@ from __future__ import annotations
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gtk
 
 from zorin_ui.gtk3 import page_header
 
@@ -99,7 +100,7 @@ class IconSettingsPageController:
         btn_box.set_halign(Gtk.Align.END)
 
         self.window.reset_btn = Gtk.Button()
-        self.window.reset_btn.get_style_context().add_class("destructive-action")
+        self.window.reset_btn.get_style_context().add_class("kit-secondary-action")
         self.window.reset_btn.connect("clicked", self.window.on_reset)
         btn_box.pack_start(self.window.reset_btn, False, False, 0)
 
@@ -148,9 +149,11 @@ class IconSettingsPageController:
         title_lbl = Gtk.Label(xalign=0)
         header.pack_start(title_lbl, True, True, 0)
 
-        value_lbl = Gtk.Label(xalign=1)
-        value_lbl.get_style_context().add_class("dim-label")
-        header.pack_end(value_lbl, False, False, 0)
+        # Dummy label for ui.py _update_value_labels(); SpinButton displays the single numeric value
+        value_lbl = Gtk.Label()
+        unit_lbl = Gtk.Label(label="px", xalign=0)
+        unit_lbl.get_style_context().add_class("dim-label")
+        header.pack_end(unit_lbl, False, False, 0)
 
         adj = Gtk.Adjustment(value=minimum, lower=minimum, upper=maximum, step_increment=1, page_increment=4)
         spin = Gtk.SpinButton(adjustment=adj, climb_rate=1, digits=0)
@@ -200,30 +203,56 @@ class IconSettingsPageController:
 
         # Scale down proportionally to fit preview canvas cleanly
         scale = 0.48
-        box_sz = max(14.0, icon_sz * scale)
-        step_x = max(box_sz + 18.0, h_gap * scale * 1.15)
-        step_y = max(box_sz + 16.0, v_gap * scale * 0.72)
+        box_sz = max(16, int(round(icon_sz * scale)))
+        step_x = max(box_sz + 24.0, h_gap * scale * 1.15)
+        step_y = max(box_sz + 20.0, v_gap * scale * 0.72)
 
+        samples = (
+            ("folder", self._tr("Klasör", "Folder")),
+            ("text-x-generic", self._tr("Belge", "Document")),
+            ("drive-harddisk", self._tr("Disk", "Drive")),
+            ("image-x-generic", self._tr("Görsel", "Image")),
+            ("user-trash", self._tr("Çöp", "Trash")),
+            ("applications-other", self._tr("Uygulama", "App")),
+        )
         cols = 3
         rows = 2
         total_w = (cols - 1) * step_x + box_sz
-        total_h = (rows - 1) * step_y + box_sz + 10.0
+        total_h = (rows - 1) * step_y + box_sz + 14.0
         start_x = max(16.0, (w - total_w) / 2.0)
-        start_y = max(14.0, (h - total_h) / 2.0)
+        start_y = max(12.0, (h - total_h) / 2.0)
+        theme = Gtk.IconTheme.get_default()
 
-        for r in range(rows):
-            for c in range(cols):
-                ix = start_x + c * step_x
-                iy = start_y + r * step_y
-                # Icon tile
+        for idx, (icon_name, label_text) in enumerate(samples):
+            r = idx // cols
+            c = idx % cols
+            ix = start_x + c * step_x
+            iy = start_y + r * step_y
+
+            drawn = False
+            if theme is not None:
+                try:
+                    pb = theme.load_icon(icon_name, box_sz, Gtk.IconLookupFlags.FORCE_SIZE)
+                    if pb is not None:
+                        Gdk.cairo_set_source_pixbuf(cr, pb, ix, iy)
+                        cr.paint()
+                        drawn = True
+                except Exception:
+                    drawn = False
+            if not drawn:
                 cr.set_source_rgba(0.21, 0.52, 0.89, 0.88)
                 cr.rectangle(ix, iy, box_sz, box_sz)
                 cr.fill()
-                # Label bar underneath
-                if is_dark:
-                    cr.set_source_rgba(0.85, 0.88, 0.92, 0.65)
-                else:
-                    cr.set_source_rgba(0.20, 0.24, 0.28, 0.65)
-                cr.rectangle(ix + box_sz * 0.1, iy + box_sz + 4, box_sz * 0.8, 4)
-                cr.fill()
+
+            # Label underneath
+            if is_dark:
+                cr.set_source_rgba(0.90, 0.92, 0.95, 0.88)
+            else:
+                cr.set_source_rgba(0.15, 0.18, 0.22, 0.88)
+            cr.set_font_size(9.5)
+            ext = cr.text_extents(label_text)
+            tx = ix + (box_sz - ext.width) / 2.0
+            ty = iy + box_sz + 11.0
+            cr.move_to(tx, ty)
+            cr.show_text(label_text)
         return False

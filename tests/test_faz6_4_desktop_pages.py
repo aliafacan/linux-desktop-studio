@@ -109,6 +109,8 @@ def test_icon_settings_page_mock_backend_and_spin_sync() -> None:
 
     assert win.size_slider.get_sensitive()
     assert ctrl.size_spin.get_sensitive()
+    assert win.reset_btn.get_style_context().has_class("kit-secondary-action")
+    assert not win.reset_btn.get_style_context().has_class("destructive-action")
     win.size_slider.set_value(64)
     assert int(ctrl.size_spin.get_value()) == 64
     ctrl.width_spin.set_value(120)
@@ -148,10 +150,19 @@ def test_shortcuts_page_master_detail_dirty_and_narrow_back() -> None:
     assert len(win.desktop_store._saved) == 1
     assert win.desktop_store._saved[0]["display_name"] == "Firefox Custom"
 
-    # Narrow mode back button visibility
+    # Narrow mode: shows list first, selecting a row opens detail with back_btn, back returns to list
     win.get_size = lambda: (800, 600)
     ctrl.sync_responsive_mode()
+    assert ctrl.left_pane.get_visible()
+    assert not ctrl.right_stack.get_visible()
+    rows = ctrl.listbox.get_children()
+    ctrl.listbox.select_row(rows[1])
+    assert not ctrl.left_pane.get_visible()
+    assert ctrl.right_stack.get_visible()
     assert ctrl.back_btn.get_visible()
+    ctrl.back_btn.clicked()
+    assert ctrl.left_pane.get_visible()
+    assert not ctrl.right_stack.get_visible()
 
 
 def test_layouts_page_coordinate_preview_and_empty_state() -> None:

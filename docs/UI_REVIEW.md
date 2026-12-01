@@ -133,3 +133,29 @@ Bu aşamada yalnızca ilk üç ekran yeniden tasarlandı ve ana pencereye (`ui.p
 - **Testler**: [tests/test_faz6_4_desktop_pages.py](tests/test_faz6_4_desktop_pages.py) dahil **45/45** test geçti (`xvfb-run -a env PYTHONPATH=. /home/ali/Desktop/projeler/zorin/zorin-ui-kit/.venv/bin/pytest -v tests/`).
 - **Görsel Doğrulama**: `artifacts/ui-review-v6/` (`report.json`, `report.csv`) ve `artifacts/desktop-studio-v3-ui-review-v6.zip` (20 yakalama; çalışan mock backend, dolu/boş listeler, kaydedilmemiş değişiklikler, `%100`/`%125` ölçek, açık/koyu tema) üretildi ve incelendi.
 - **Debian Paketi**: `bash build_deb.sh` ile `dist/zorin-icon-settings_3.0.0_all.deb` yeniden derlendi.
+
+---
+
+# Faz 6.4.1 – Masaüstü Yönetimi Kritik UI Düzeltmeleri
+
+## 1. Çözülen Kritik Sorunlar
+
+- **Masaüstü Kısayolları (`studio/ui/pages/shortcuts_page.py`)**:
+  - Seçili satırın sağdaki `right_stack` düzenleyici formunu (`detail_card.show_all()`) her durumda açması sağlandı; `desktop_entries_title` / `desktop_entries_subtitle` / `desktop_browse_icon` / `desktop_icon_clear` anahtarları düzeltildi.
+  - Kaydedilmemiş değişikliklerde (`_dirty`) başka satıra geçerken `Kaydet` / `Vazgeç` / `İptal` seçenekli `_confirm_leave_dirty()` koruması ve iptalde mevcut satırı yeniden seçme (`_reselect_current_entry`) eklendi.
+  - Dar pencerede (`800×600`) yalnızca liste → seçimde `← Listeye Dön` düğmeli ayrıntı görünümü ve dikey kaydırma doğrulandı.
+  - `shortcuts_light_1366x768.png` (`fb5e50cf58a8e294`) ve `shortcuts_dirty_light_1366x768.png` (`6c01a77abc509479`) SHA-256 doğrulaması geçti.
+- **İkon Ayarları (`studio/ui/pages/icon_settings_page.py`, `studio/ui/theme_bridge.py`)**:
+  - Açık temada `Gtk.SpinButton` metin kontrastı `.kit-window spinbutton, .kit-window spinbutton entry` CSS kuralıyla düzeltildi; yinelenen sayısal etiket kaldırılarak tek `"px"` birimi bırakıldı.
+  - `Sıfırla` düğmesi nötr ikincil eylem (`kit-secondary-action`) yapıldı; pasif önizleme gerçek masaüstü ikonlarıyla (`Klasör`, `Belge`, `Disk`, `Görsel`, `Çöp`, `Uygulama`) güncellendi.
+- **Masaüstü Yerleşimleri (`studio/ui/pages/layouts_page.py`)**:
+  - `800×600` yatay taşması `Geri Yükle` kısaltması, `Başlangıç Düzeni` etiketinin kayıt adının altına alınması ve dar pencerede eylemlerin ikinci satıra sarılmasıyla giderildi.
+  - Gerçek `autostart` / `watcher_autostart` / `startup_layout_key` durumunu yansıtan `Başlangıç ve Otomatik Koruma` kartı eklendi.
+- **Sabit Sidebar Alt Bölümü (`ui.py`)**:
+  - `Ayarlar` ve `Yardım / Hakkında` düğmeleri `sidebar_footer` içinde alt kısma sabitlenerek `800×600` (`60px` kompakt) ve `%125` ölçekte (`288px`) kesintisiz erişilebilir kılındı.
+
+## 2. Doğrulama
+
+- **Testler**: **45/45** test geçti (`xvfb-run -a env PYTHONPATH=. /home/ali/Desktop/projeler/zorin/zorin-ui-kit/.venv/bin/pytest -v tests/`).
+- **Görsel Kabul**: `artifacts/ui-review-v6.1/` (`report.json`, `report.csv`) ve `artifacts/desktop-studio-v3-ui-review-v6.1.zip` (10 yakalama) üretildi ve incelendi.
+- **Debian Paketi**: `bash build_deb.sh` ile `dist/zorin-icon-settings_3.0.0_all.deb` yeniden derlendi.

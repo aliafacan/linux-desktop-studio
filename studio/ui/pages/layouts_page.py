@@ -99,10 +99,25 @@ class LayoutsPageController:
         self.preview_card.pack_start(self.preview_meta, False, False, 0)
 
         self.preview_area = Gtk.DrawingArea()
-        self.preview_area.set_size_request(-1, 140)
+        self.preview_area.set_hexpand(True)
+        self.preview_area.set_size_request(-1, 130)
         self.preview_area.connect("draw", self._on_draw_preview)
         self.preview_card.pack_start(self.preview_area, False, False, 0)
         self.container.pack_start(self.preview_card, False, False, 0)
+
+        # Startup & Auto-Protection summary card (read-only reflection of real backend state)
+        self.startup_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.startup_card.get_style_context().add_class("kit-card")
+        self.startup_card_title = Gtk.Label(
+            label=self._tr("Başlangıç ve Otomatik Koruma", "Startup & Auto-Protection"),
+            xalign=0,
+        )
+        self.startup_card_title.get_style_context().add_class("kit-section-title")
+        self.startup_card.pack_start(self.startup_card_title, False, False, 0)
+
+        self.startup_info_grid = Gtk.Grid(column_spacing=16, row_spacing=4)
+        self.startup_card.pack_start(self.startup_info_grid, False, False, 0)
+        self.container.pack_start(self.startup_card, False, False, 0)
 
         # Compact status footer
         footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -134,6 +149,7 @@ class LayoutsPageController:
             t(self._lang(), "layouts_desktop_summary").format(count=self.window.desktop_item_count)
         )
         self.window.layouts_startup_label.set_text(self.window._startup_summary_text())
+        self._render_startup_card()
 
         if not self.records:
             for child in list(self.empty_holder.get_children()):
@@ -160,50 +176,58 @@ class LayoutsPageController:
 
         target_row: Gtk.ListBoxRow | None = None
         startup_key = self.window.preferences.startup_layout_key
+        narrow = self._is_narrow_window()
         for record in self.records:
             row = Gtk.ListBoxRow()
             row._layout_record = record  # type: ignore[attr-defined]
-            hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-            hbox.set_margin_top(8)
-            hbox.set_margin_bottom(8)
-            hbox.set_margin_start(10)
-            hbox.set_margin_end(10)
+            outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            outer.set_margin_top(8)
+            outer.set_margin_bottom(8)
+            outer.set_margin_start(10)
+            outer.set_margin_end(10)
 
+            top_line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
             icon = Gtk.Image.new_from_icon_name("view-paged-symbolic", Gtk.IconSize.LARGE_TOOLBAR)
-            hbox.pack_start(icon, False, False, 0)
+            top_line.pack_start(icon, False, False, 0)
 
-            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
             name_lbl = Gtk.Label(label=record.name, xalign=0)
             name_lbl.set_ellipsize(Pango.EllipsizeMode.END)
             sub_lbl = Gtk.Label(
                 label=f"{record.saved_at} • {record.item_count} {self._tr('öğe', 'items')}",
                 xalign=0,
             )
+            sub_lbl.set_ellipsize(Pango.EllipsizeMode.END)
             sub_lbl.get_style_context().add_class("dim-label")
             col.pack_start(name_lbl, False, False, 0)
             col.pack_start(sub_lbl, False, False, 0)
-            hbox.pack_start(col, True, True, 0)
 
             if startup_key == record.key:
-                hbox.pack_end(
-                    status_badge(self._tr("Başlangıç Düzeni", "Startup Layout"), role="success"),
-                    False,
-                    False,
-                    0,
-                )
+                badge = status_badge(self._tr("Başlangıç Düzeni", "Startup Layout"), role="success")
+                badge.set_halign(Gtk.Align.START)
+                col.pack_start(badge, False, False, 0)
 
-            restore_btn = Gtk.Button(label=t(self._lang(), "layouts_restore"))
+            top_line.pack_start(col, True, True, 0)
+
+            actions_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            restore_btn = Gtk.Button(label=self._tr("Geri Yükle", "Restore"))
             restore_btn.connect("clicked", self._on_row_restore, record)
-            hbox.pack_end(restore_btn, False, False, 0)
-
             menu_btn = Gtk.Button()
             menu_btn.set_relief(Gtk.ReliefStyle.NONE)
             menu_btn.get_style_context().add_class("icon-button")
             menu_btn.add(Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.MENU))
             menu_btn.connect("clicked", self._on_row_menu, record)
-            hbox.pack_end(menu_btn, False, False, 0)
+            actions_box.pack_start(restore_btn, False, False, 0)
+            actions_box.pack_start(menu_btn, False, False, 0)
 
-            row.add(hbox)
+            outer.pack_start(top_line, False, False, 0)
+            if narrow:
+                actions_box.set_halign(Gtk.Align.END)
+                outer.pack_start(actions_box, False, False, 0)
+            else:
+                top_line.pack_end(actions_box, False, False, 0)
+
+            row.add(outer)
             self.listbox.add(row)
             if selected_key and record.key == selected_key:
                 target_row = row
@@ -214,6 +238,58 @@ class LayoutsPageController:
             target_row = self.listbox.get_children()[0]
         if target_row is not None:
             self.listbox.select_row(target_row)
+
+    def _is_narrow_window(self) -> bool:
+        get_size = getattr(self.window, "get_size", None)
+        if callable(get_size):
+            try:
+                return int(get_size()[0]) < 1000
+            except Exception:
+                return False
+        return False
+
+    def _render_startup_card(self) -> None:
+        self.startup_card_title.set_text(
+            self._tr("Başlangıç ve Otomatik Koruma", "Startup & Auto-Protection")
+        )
+        for child in list(self.startup_info_grid.get_children()):
+            self.startup_info_grid.remove(child)
+
+        startup_key = getattr(self.window.preferences, "startup_layout_key", None)
+        startup_rec = next((r for r in self.records if r.key == startup_key), None)
+        startup_name = startup_rec.name if startup_rec is not None else self._tr("Seçilmedi", "Not set")
+
+        autostart_mgr = getattr(self.window, "autostart", None)
+        watcher_mgr = getattr(self.window, "watcher_autostart", None)
+        auto_on = bool(autostart_mgr and autostart_mgr.is_enabled())
+        watch_on = bool(watcher_mgr and watcher_mgr.is_enabled())
+
+        rows = (
+            (
+                self._tr("Başlangıç Düzeni:", "Startup Layout:"),
+                status_badge(startup_name, role="info" if startup_rec else "neutral"),
+            ),
+            (
+                self._tr("Oturum Açılışında Geri Yükleme:", "Restore on Login:"),
+                status_badge(
+                    self._tr("Etkin", "Enabled") if auto_on else self._tr("Devre Dışı", "Disabled"),
+                    role="success" if auto_on else "neutral",
+                ),
+            ),
+            (
+                self._tr("Otomatik Düzen Koruması (İzleyici):", "Auto Layout Guard (Watcher):"),
+                status_badge(
+                    self._tr("Etkin", "Enabled") if watch_on else self._tr("Devre Dışı", "Disabled"),
+                    role="success" if watch_on else "neutral",
+                ),
+            ),
+        )
+        for idx, (lbl_txt, badge) in enumerate(rows):
+            kl = Gtk.Label(label=lbl_txt, xalign=0)
+            kl.get_style_context().add_class("dim-label")
+            self.startup_info_grid.attach(kl, 0, idx, 1, 1)
+            self.startup_info_grid.attach(badge, 1, idx, 1, 1)
+        self.startup_info_grid.show_all()
 
     def _on_row_selected(self, _lb: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         record: LayoutRecord | None = getattr(row, "_layout_record", None) if row is not None else None

@@ -517,17 +517,10 @@ class IconSettingsWindow(Gtk.Window):
         root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         self.add(root)
 
-        self.sidebar_scroller = Gtk.ScrolledWindow()
-        self.sidebar_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.sidebar_scroller.set_propagate_natural_width(False)
-        self.sidebar_scroller.set_min_content_width(250)
-        self.sidebar_scroller.set_size_request(250, -1)
-        root.pack_start(self.sidebar_scroller, False, False, 0)
-
-        self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.sidebar.get_style_context().add_class("kit-sidebar")
-        self.sidebar.set_size_request(250, -1)
-        self.sidebar_scroller.add(self.sidebar)
+        self.sidebar_outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.sidebar_outer.get_style_context().add_class("kit-sidebar")
+        self.sidebar_outer.set_size_request(250, -1)
+        root.pack_start(self.sidebar_outer, False, False, 0)
 
         self.sidebar_toggle = Gtk.Button()
         self.sidebar_toggle.get_style_context().add_class("kit-logo-button")
@@ -540,8 +533,19 @@ class IconSettingsWindow(Gtk.Window):
         self._brand_box.pack_start(self.brand_label, True, True, 0)
         self.sidebar_toggle.add(self._brand_box)
         self.sidebar_toggle.connect("clicked", self._on_sidebar_toggle)
-        self.sidebar.pack_start(self.sidebar_toggle, False, False, 0)
+        self.sidebar_outer.pack_start(self.sidebar_toggle, False, False, 0)
         self._nav_rows: list[Gtk.Box] = []
+
+        self.sidebar_scroller = Gtk.ScrolledWindow()
+        self.sidebar_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.sidebar_scroller.set_propagate_natural_width(False)
+        self.sidebar_scroller.set_min_content_width(250)
+        self.sidebar_scroller.set_size_request(250, -1)
+        self.sidebar_outer.pack_start(self.sidebar_scroller, True, True, 0)
+
+        self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.sidebar.set_size_request(250, -1)
+        self.sidebar_scroller.add(self.sidebar)
 
         for group_key, items in NAV_GROUPS:
             group_lbl = Gtk.Label(xalign=0)
@@ -556,7 +560,9 @@ class IconSettingsWindow(Gtk.Window):
                 self._nav_buttons[item.key] = btn
                 self._nav_labels[item.key] = lbl
 
-        self.sidebar.pack_start(Gtk.Box(), True, True, 0)
+        self.sidebar_footer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.sidebar_outer.pack_end(self.sidebar_footer, False, False, 0)
+        self.sidebar_outer.pack_end(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
 
         for item in FOOTER_ITEMS:
             if item.key == "settings":
@@ -567,7 +573,7 @@ class IconSettingsWindow(Gtk.Window):
                 btn, lbl = self._make_nav_button(item.icon_name, is_toggle=True)
                 btn.connect("clicked", self._on_nav_clicked, item.key)
                 self._nav_buttons[item.key] = btn
-            self.sidebar.pack_start(btn, False, False, 0)
+            self.sidebar_footer.pack_start(btn, False, False, 0)
             self._nav_labels[item.key] = lbl
 
         self.pages = Gtk.Notebook()
@@ -666,6 +672,8 @@ class IconSettingsWindow(Gtk.Window):
         if compact == self._compact_sidebar:
             if not compact:
                 target_w = self._expanded_sidebar_width()
+                if hasattr(self, "sidebar_outer"):
+                    self.sidebar_outer.set_size_request(target_w, -1)
                 if hasattr(self, "sidebar_scroller"):
                     self.sidebar_scroller.set_min_content_width(target_w)
                     self.sidebar_scroller.set_size_request(target_w, -1)
@@ -674,17 +682,19 @@ class IconSettingsWindow(Gtk.Window):
             return
         self._compact_sidebar = compact
         target_w = 60 if compact else self._expanded_sidebar_width()
+        if hasattr(self, "sidebar_outer"):
+            self.sidebar_outer.set_size_request(target_w, -1)
+            ctx = self.sidebar_outer.get_style_context()
+            if compact:
+                ctx.add_class("kit-sidebar-compact")
+            else:
+                ctx.remove_class("kit-sidebar-compact")
         if hasattr(self, "sidebar_scroller"):
             self.sidebar_scroller.set_propagate_natural_width(False)
             self.sidebar_scroller.set_min_content_width(target_w)
             self.sidebar_scroller.set_size_request(target_w, -1)
         if hasattr(self, "sidebar"):
             self.sidebar.set_size_request(target_w, -1)
-            ctx = self.sidebar.get_style_context()
-            if compact:
-                ctx.add_class("kit-sidebar-compact")
-            else:
-                ctx.remove_class("kit-sidebar-compact")
         if hasattr(self, "_brand_box"):
             self._brand_box.set_halign(Gtk.Align.CENTER if compact else Gtk.Align.FILL)
         for row in getattr(self, "_nav_rows", []):

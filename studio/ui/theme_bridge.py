@@ -368,6 +368,13 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   opacity: 0.55;
 }
 
+.kit-window entry,
+.kit-window spinbutton,
+.kit-window spinbutton entry {
+  color: @kit_text;
+  background-color: @kit_surface;
+}
+
 .kit-window entry placeholder {
   color: @kit_muted;
   opacity: 1.0;
