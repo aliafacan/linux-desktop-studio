@@ -58,3 +58,7 @@
 ### Faz 10 — Flatpak Permission Manager
 - [x] Created `studio/permissions/{__init__.py,models.py,flatpak.py}` (validated Flatpak app IDs, manifest vs user override parsing, risky flag classification, `--user`-scoped preview/apply/reset)
 - [x] Verified `tests/test_flatpak_permissions.py` + full suite (`79/79` pytest passing)
+
+### Faz 11 — System Maintenance & Health Center
+- [x] Created `studio/maintenance/{__init__.py,models.py,service.py}` (safe cleanup candidate scanner with file lists & byte estimates, confirmation-gated executor, factual non-scored health checks)
+- [x] Verified `tests/test_maintenance.py` + full suite (`81/81` pytest passing)
