@@ -32,17 +32,25 @@ jobs:
             gir1.2-gtk-3.0 \
             gir1.2-glib-2.0 \
             xvfb \
-            dpkg-deb
+            dpkg
 
       - name: Syntax check
-        run: python3 -m compileall -q main.py ui.py studio tests
+        run: /usr/bin/python3 -m compileall -q main.py ui.py studio tests
 
       - name: Run unit, security, and GTK smoke tests
-        run: xvfb-run -a env PYTHONPATH=. pytest -v tests/
+        run: xvfb-run -a env PYTHONPATH=. /usr/bin/python3 -m pytest -v tests/
 
       - name: Build and inspect Debian package
         run: |
           bash build_deb.sh
           dpkg-deb -I dist/zorin-icon-settings_*.deb
-          dpkg-deb -c dist/zorin-icon-settings_*.deb | grep -q "zorin_ui/__init__.py"
-          dpkg-deb -c dist/zorin-icon-settings_*.deb | head -n 40
+          dpkg-deb -c dist/zorin-icon-settings_*.deb > /tmp/deb-contents.txt
+          grep -q "zorin_ui/__init__.py" /tmp/deb-contents.txt
+          head -n 40 /tmp/deb-contents.txt
+
+      - name: Upload Debian package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zorin-icon-settings-deb
+          path: dist/zorin-icon-settings_*.deb
+          if-no-files-found: error
