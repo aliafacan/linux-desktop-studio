@@ -71,6 +71,17 @@ class OverviewPageController:
         self.attention_status.set_no_show_all(True)
         self.container.pack_start(self.attention_status, False, False, 0)
 
+        self.disk_summary = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.disk_summary.set_no_show_all(True)
+        self.disk_summary_text = Gtk.Label(xalign=0, wrap=True)
+        self.disk_summary_text.get_style_context().add_class("dim-label")
+        self.disk_summary_button = Gtk.Button()
+        self.disk_summary_button.set_valign(Gtk.Align.CENTER)
+        self.disk_summary_button.connect("clicked", lambda _button: self.window._navigate_to("disk_health"))
+        self.disk_summary.pack_start(self.disk_summary_button, False, False, 0)
+        self.disk_summary.pack_start(self.disk_summary_text, True, True, 0)
+        self.container.pack_start(self.disk_summary, False, False, 0)
+
         self.quick_title = section_title("")
         self.quick_flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=8,
                                       row_spacing=8, max_children_per_line=5)
@@ -213,6 +224,16 @@ class OverviewPageController:
                 banner = inline_banner(message, role="warning", language=self.window.preferences.language)
                 self.attention_box.pack_start(banner, False, False, 0)
                 banner.show_all()
+
+    def refresh_disk_health(self) -> None:
+        controller = getattr(self.window, "disk_health_page", None)
+        if controller is None:
+            return
+        self.disk_summary_button.set_label(t(self.window.preferences.language, "disk_health_title"))
+        self.disk_summary_text.set_text(controller.summary_text())
+        self.disk_summary_button.show()
+        self.disk_summary_text.show()
+        self.disk_summary.show()
 
     def refresh(self) -> None:
         language = self.window.preferences.language

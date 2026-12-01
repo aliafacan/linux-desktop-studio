@@ -84,6 +84,7 @@ class ExtensionsPageController:
         installed_tab.set_margin_top(10)
 
         toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        toolbar.get_style_context().add_class("studio-search-surface")
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Eklenti adı veya UUID ara...", "Search extension name or UUID..."))
         self.search_entry.connect("search-changed", self._on_search_changed)
@@ -114,6 +115,7 @@ class ExtensionsPageController:
         discover_tab = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         discover_tab.set_margin_top(10)
         disc_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        disc_bar.get_style_context().add_class("studio-search-surface")
         self.discover_entry = Gtk.SearchEntry()
         self.discover_entry.set_placeholder_text(self._tr("extensions.gnome.org üzerinde ara...", "Search extensions.gnome.org..."))
         self.discover_entry.connect("activate", lambda _e: self._run_discover_search())
@@ -133,6 +135,7 @@ class ExtensionsPageController:
         updates_tab = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         updates_tab.set_margin_top(10)
         self.updates_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.updates_list.set_margin_top(6)
         updates_tab.pack_start(self.updates_list, True, True, 0)
         self.updates_tab_lbl = Gtk.Label(label=self._tr("Uyumluluk", "Compatibility"))
         self.notebook.append_page(updates_tab, self.updates_tab_lbl)
@@ -313,7 +316,7 @@ class ExtensionsPageController:
 
         sw = Gtk.Switch(valign=Gtk.Align.CENTER)
         sw.get_accessible().set_name(self._tr(f'{ext.name} eklentisi', f'{ext.name} extension'))
-        sw.set_tooltip_text(self._tr("Eklentiyi etkinleştir", "Enable extension"))
+        sw.set_tooltip_text(self._tr("Eklentiyi etkinleştir veya devre dışı bırak", "Enable or disable extension"))
         sw.set_active(ext.enabled)
         sw.connect("state-set", self._on_switch_toggled, ext.uuid)
         card.pack_end(sw, False, False, 0)

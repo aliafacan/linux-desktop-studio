@@ -125,6 +125,7 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   background-color: @kit_surface;
   border: 1px solid @kit_border;
   border-radius: {sm}px;
+  margin-bottom: {sm}px;
 }}
 
 .kit-window .studio-setting-row,
@@ -153,6 +154,26 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   border: 1px solid @kit_border;
   border-radius: 10px;
   padding: {md}px;
+  margin-top: {xs}px;
+  margin-bottom: {sm}px;
+}}
+
+.kit-window .studio-toolbar {{
+  margin-top: {xs}px;
+  margin-bottom: {sm}px;
+}}
+
+.kit-window .studio-toolbar button {{
+  padding-left: {sm}px;
+  padding-right: {sm}px;
+}}
+
+.kit-window .studio-search-surface {{
+  background-color: alpha(@kit_surface, 0.6);
+  border: 1px solid @kit_border;
+  border-radius: {sm}px;
+  padding: {sm}px;
+  margin-bottom: {sm}px;
 }}
 
 .kit-window .studio-toolbar button,

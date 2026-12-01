@@ -77,6 +77,7 @@ class ApplicationsPageController:
         self.container.pack_start(self.error_box, False, False, 0)
 
         toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        toolbar.get_style_context().add_class("studio-search-surface")
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Uygulama veya paket kimliği ara...", "Search app or package ID..."))
         self.search_entry.set_hexpand(True)
@@ -138,28 +139,28 @@ class ApplicationsPageController:
         self.detail_card.pack_start(self.detail_technical, False, False, 0)
 
         detail_actions = responsive_flowbox(spacing=8, max_per_line=4)
-        self.launch_btn = Gtk.Button(label=self._tr("Başlat", "Launch"))
+        self.launch_btn = compact_button(self._tr("Başlat", "Launch"), "media-playback-start-symbolic")
         self.launch_btn.connect("clicked", self._on_launch_app)
         detail_actions.add(self.launch_btn)
 
-        self.sd_details_btn = Gtk.Button(label=self._tr("SourceDock'ta Ayrıntılar", "Details in SourceDock"))
+        self.sd_details_btn = compact_button(self._tr("SourceDock'ta Ayrıntılar", "Details in SourceDock"), "dialog-information-symbolic")
         self.sd_details_btn.get_style_context().add_class("suggested-action")
         self.sd_details_btn.connect("clicked", self._on_sourcedock_details)
         detail_actions.add(self.sd_details_btn)
 
-        self.permissions_btn = Gtk.Button()
+        self.permissions_btn = compact_button("")
         self.permissions_btn.set_no_show_all(True)
         self.permissions_btn.connect("clicked", self._on_view_permissions)
         detail_actions.add(self.permissions_btn)
         self.permissions_btn.get_parent().set_no_show_all(True)
 
-        self.startup_btn = Gtk.Button()
+        self.startup_btn = compact_button("")
         self.startup_btn.set_no_show_all(True)
         self.startup_btn.connect("clicked", lambda _b: self.window.open_startup_for_app(self.selected_app))
         detail_actions.add(self.startup_btn)
         self.startup_btn.get_parent().set_no_show_all(True)
 
-        self.sd_remove_btn = Gtk.Button(label=self._tr("SourceDock ile Kaldır", "Uninstall in SourceDock"))
+        self.sd_remove_btn = compact_button(self._tr("SourceDock ile Kaldır", "Uninstall in SourceDock"), "user-trash-symbolic")
         self.sd_remove_btn.get_style_context().add_class("destructive-action")
         self.sd_remove_btn.connect("clicked", self._on_sourcedock_uninstall)
         detail_actions.add(self.sd_remove_btn)

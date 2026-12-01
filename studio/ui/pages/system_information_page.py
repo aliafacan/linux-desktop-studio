@@ -208,6 +208,10 @@ class SystemInformationPageController:
         else:
             self._group(tr("Depolama", "Storage"), [(tr("Diskler", "Drives"), unavailable)])
 
+        health_link = Gtk.Button(label=tr("Disk sağlığını görüntüle", "View disk health"), halign=Gtk.Align.START)
+        health_link.connect("clicked", lambda _button: self.window._navigate_to("disk_health"))
+        self.content_box.pack_start(health_link, False, False, 0)
+
         battery = snap.battery
         battery_status = {
             "charging": tr("Şarj oluyor", "Charging"),

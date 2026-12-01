@@ -17,6 +17,11 @@ def compact_button(label: str, icon_name: str | None = None, *, tooltip: str = "
         button.set_always_show_image(True)
     if tooltip:
         button.set_tooltip_text(tooltip)
+    # Icon-only controls still need a spoken name for keyboard and assistive
+    # technology users.  Callers can override this with a more specific
+    # tooltip/accessible name when the page has one.
+    if not label and tooltip:
+        button.get_accessible().set_name(tooltip)
     return button
 
 
@@ -40,6 +45,8 @@ def status_badge(text: str, role: str = "info") -> Gtk.Label:
     if role_norm in {"success", "warning", "error", "neutral", "info"}:
         ctx.add_class(f"kit-badge-{role_norm}")
     lbl.set_valign(Gtk.Align.CENTER)
+    lbl.set_tooltip_text(text)
+    lbl.get_accessible().set_name(text)
     return lbl
 
 
@@ -57,6 +64,8 @@ def responsive_flowbox(*, spacing: int = 6, max_per_line: int = 8) -> Gtk.FlowBo
 def section_title(text: str) -> Gtk.Label:
     title = Gtk.Label(label=text, xalign=0, wrap=True)
     title.get_style_context().add_class("kit-section-title")
+    title.set_margin_top(4)
+    title.set_margin_bottom(2)
     return title
 
 

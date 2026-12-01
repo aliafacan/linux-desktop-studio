@@ -33,6 +33,8 @@ PAGE_ALIASES: dict[str, str] = {
     "profiles": "profiles",
     "history": "history",
     "help": "help",
+    "disk-health": "disk_health",
+    "disk_health": "disk_health",
 }
 
 CAPABILITIES: tuple[str, ...] = (
@@ -50,6 +52,7 @@ CAPABILITIES: tuple[str, ...] = (
     "desktop-settings",
     "flatpak-permissions",
     "system-maintenance",
+    "disk-health",
 )
 
 

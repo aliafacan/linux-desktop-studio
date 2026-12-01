@@ -36,6 +36,8 @@ class SystemCapabilities:
     polkit_available: bool
     nvidia_available: bool
     sourcedock_available: bool
+    smartctl_available: bool = False
+    nvme_cli_available: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -111,6 +113,8 @@ def detect_capabilities(*, force_refresh: bool = False) -> SystemCapabilities:
         polkit_available=which_binary("pkexec") is not None,
         nvidia_available=which_binary("nvidia-smi") is not None or Path("/proc/driver/nvidia").exists(),
         sourcedock_available=_detect_sourcedock(),
+        smartctl_available=which_binary("smartctl") is not None,
+        nvme_cli_available=which_binary("nvme") is not None,
     )
     _cached_caps = caps
     _cached_at = now

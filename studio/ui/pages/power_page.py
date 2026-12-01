@@ -51,7 +51,7 @@ from studio.power.readiness import (
     collect_power_readiness,
     trigger_power_action,
 )
-from studio.ui.components import information_row, responsive_flowbox, section_title, settings_group, status_badge
+from studio.ui.components import compact_toolbar, information_row, responsive_flowbox, section_title, settings_group, status_badge
 
 
 def localize_dbus_capability(value: str, lang: str = "tr") -> tuple[str, str]:
@@ -105,8 +105,7 @@ class PowerPageController:
         return tr_text if self._lang() == "tr" else en_text
 
     def _build_ui(self) -> None:
-        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        actions.set_halign(Gtk.Align.START)
+        actions = compact_toolbar()
         self.refresh_btn = Gtk.Button(label=self._tr("Yenile", "Refresh"))
         self.refresh_btn.get_style_context().add_class("kit-secondary-action")
         self.refresh_btn.connect("clicked", lambda _b: self.reload_async())
@@ -132,7 +131,7 @@ class PowerPageController:
 
         # Section 1: Readiness Checks Card
         self.readiness_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.readiness_card.get_style_context().add_class("kit-card")
+        self.readiness_card.get_style_context().add_class("studio-detail-panel")
         self.readiness_title = Gtk.Label(xalign=0)
         self.readiness_title.get_style_context().add_class("kit-section-title")
         self.readiness_card.pack_start(self.readiness_title, False, False, 0)
@@ -143,7 +142,7 @@ class PowerPageController:
 
         # Section 2: Hibernate Status Button GNOME Extension Card
         self.ext_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.ext_card.get_style_context().add_class("kit-card")
+        self.ext_card.get_style_context().add_class("studio-detail-panel")
         self.ext_title = Gtk.Label(xalign=0)
         self.ext_title.get_style_context().add_class("kit-section-title")
         self.ext_card.pack_start(self.ext_title, False, False, 0)
@@ -177,7 +176,7 @@ class PowerPageController:
 
         # Section 2.5: Power Profiles & Sleep Timers
         self.profiles_sleep_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.profiles_sleep_card.get_style_context().add_class("kit-card")
+        self.profiles_sleep_card.get_style_context().add_class("studio-detail-panel")
         self.profiles_sleep_title = Gtk.Label(
             label=self._tr("Güç Profilleri ve Uyku Ayarları", "Power Profiles & Sleep Timers"),
             xalign=0,
@@ -191,7 +190,7 @@ class PowerPageController:
 
         # Section 3: Power Actions & Polkit Permissions
         self.actions_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.actions_card.get_style_context().add_class("kit-card")
+        self.actions_card.get_style_context().add_class("studio-detail-panel")
         self.actions_title = Gtk.Label(xalign=0)
         self.actions_title.get_style_context().add_class("kit-section-title")
         self.actions_card.pack_start(self.actions_title, False, False, 0)
@@ -225,7 +224,7 @@ class PowerPageController:
 
         # Section 4: Advanced Configuration (Never auto-applied!) & Rollback
         self.adv_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.adv_card.get_style_context().add_class("kit-card")
+        self.adv_card.get_style_context().add_class("studio-detail-panel")
         self.adv_title = Gtk.Label(xalign=0)
         self.adv_title.get_style_context().add_class("kit-section-title")
         self.adv_card.pack_start(self.adv_title, False, False, 0)

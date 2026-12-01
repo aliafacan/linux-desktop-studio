@@ -14,6 +14,7 @@ CONFIG_PATH = os.path.join(CONFIG_DIR, "settings.json")
 SUPPORTED_LANGUAGES = {"tr", "en"}
 SUPPORTED_THEMES = {"system", "dark", "light"}
 SUPPORTED_SCALES = {"90", "100", "110", "125"}
+DISK_HEALTH_INTERVALS = (0, 15, 30, 60, 180)
 
 
 @dataclass
@@ -22,6 +23,8 @@ class AppPreferences:
     theme: str = "system"
     scale: str = "100"
     startup_layout_key: str | None = None
+    disk_health_interval: int = 0
+    disk_health_notifications: bool = False
 
 
 class PreferencesStore:
@@ -52,11 +55,15 @@ class PreferencesStore:
         if scale not in SUPPORTED_SCALES:
             scale = defaults.scale
 
+        interval = raw.get("disk_health_interval", 0)
+        notifications = raw.get("disk_health_notifications", False)
         return AppPreferences(
             language=language,
             theme=theme,
             scale=scale,
             startup_layout_key=startup_layout_key,
+            disk_health_interval=interval if type(interval) is int and interval in DISK_HEALTH_INTERVALS else 0,
+            disk_health_notifications=notifications is True,
         )
 
     def save(self, preferences: AppPreferences) -> None:

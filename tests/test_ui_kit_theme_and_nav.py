@@ -17,6 +17,7 @@ def test_navigation_structure_complete():
         "applications",
         "startup_services",
         "power",
+        "disk_health",
         "maintenance_diagnostics",
         "profiles",
         "history",
@@ -26,7 +27,7 @@ def test_navigation_structure_complete():
     assert list(PAGE_ORDER) == [
         "overview", "system_information", "desktop_settings", "icon_settings", "launchers",
         "layouts", "extensions", "applications", "startup", "services", "permissions", "power",
-        "maintenance", "diagnostics", "profiles", "history", "help",
+        "maintenance", "diagnostics", "profiles", "history", "help", "disk_health",
     ]
     assert all(resolve_destination(key) is not None for key in PAGE_ORDER if key != "help")
     assert resolve_destination("help").key == "help"

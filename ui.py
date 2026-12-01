@@ -48,6 +48,7 @@ from studio.ui.pages.overview_page import OverviewPageController
 from studio.ui.pages.permissions_page import PermissionsPageController
 from studio.ui.pages.power_page import PowerPageController
 from studio.ui.pages.services_page import ServicesPageController
+from studio.ui.pages.storage_health_page import StorageHealthPageController
 from studio.ui.pages.shortcuts_page import ShortcutsPageController
 from studio.ui.pages.startup_page import StartupPageController
 from studio.ui.pages.system_information_page import SystemInformationPageController
@@ -676,6 +677,7 @@ class IconSettingsWindow(Gtk.Window):
         self.profiles_page = ProfilesPageController(self, self._page_builders["profiles"], self.history_store)
         self.history_page = HistoryPageController(self, self._page_builders["history"], self.history_store)
         self._build_help_page(self._page_builders["help"])
+        self.disk_health_page = StorageHealthPageController(self, self._page_builders["disk_health"])
 
         self.connect("size-allocate", self._on_shell_size_allocate)
         self._set_sidebar_compact(False)
@@ -689,6 +691,7 @@ class IconSettingsWindow(Gtk.Window):
 
     def _on_shell_mapped(self, _window: Gtk.Window) -> None:
         self._navigate_to(self._current_page_key)
+        self.disk_health_page.start()
 
     def _make_nav_button(self, icon_name: str, *, is_toggle: bool) -> tuple[Gtk.Button, Gtk.Label]:
         btn = Gtk.ToggleButton() if is_toggle else Gtk.Button()
@@ -722,6 +725,8 @@ class IconSettingsWindow(Gtk.Window):
             self._activate_page(page_keys[index], notebook.get_name())
 
     def _activate_page(self, page_key: str, destination_key: str) -> None:
+        if page_key != "disk_health":
+            self.disk_health_page.leave_page()
         self._current_page_key = page_key
         self.header.set_title(self._nav_labels[destination_key].get_text())
         for key, btn in self._nav_buttons.items():
@@ -754,6 +759,8 @@ class IconSettingsWindow(Gtk.Window):
             self.profiles_page.reload()
         elif page_key == "history" and hasattr(self, "history_page"):
             self.history_page.reload()
+        elif page_key == "disk_health":
+            self.disk_health_page.open_page()
         elif page_key == "overview":
             self.refresh_overview_metrics()
 
@@ -827,6 +834,12 @@ class IconSettingsWindow(Gtk.Window):
     def refresh_overview_metrics(self) -> None:
         if hasattr(self, "overview_page"):
             self.overview_page.refresh()
+
+    def refresh_storage_summary(self) -> None:
+        if not self._destroyed:
+            self.overview_page.refresh_disk_health()
+            self.maintenance_page.refresh_disk_health()
+            self.diagnostics_page.refresh_disk_health()
 
     def _build_placeholder_page(self, page_key: str, icon_name: str) -> None:
         container = self._page_builders[page_key]
@@ -1249,7 +1262,9 @@ class IconSettingsWindow(Gtk.Window):
             self.profiles_page.refresh_texts()
         if hasattr(self, "history_page"):
             self.history_page.refresh_texts()
+        self.disk_health_page.refresh_texts()
         self.refresh_overview_metrics()
+        self.refresh_storage_summary()
 
     def _refresh_slider_titles(self) -> None:
         for slider in (self.size_slider, self.width_slider, self.height_slider):
@@ -2270,6 +2285,7 @@ class IconSettingsWindow(Gtk.Window):
             "maintenance_page",
             "diagnostics_page",
             "power_page",
+            "disk_health_page",
         ):
             ctrl = getattr(self, attr, None)
             if ctrl is not None and hasattr(ctrl, "cleanup"):

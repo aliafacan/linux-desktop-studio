@@ -15,3 +15,26 @@ Zorin Desktop Studio v3.0.0-rc is a modular Python 3.10+ / GTK3 desktop and syst
 - **Startup & Services (`studio/startup/`)**: `xdg_autostart.py`, `systemd_user.py`, `process_metrics.py`, `journal_reader.py`, `diagnostics.py`.
 - **Profiles (`studio/profiles/`)**: `.zdsprofile` ZIP+JSON backup/import/diff/compatibility/write-ahead rollback/crash recovery and 9 category providers under `studio/profiles/providers/`.
 - **UI (`studio/ui/`)**: `navigation.py`, `theme_bridge.py`, `components.py`, and page controllers under `studio/ui/pages/`.
+
+### Storage health
+
+`studio/storage_health` separates physical inventory, telemetry normalization,
+UDisks operations, local history and exports. `lsblk` inventory preserves
+physical-to-mapped-volume relationships while excluding kernel virtual devices.
+WWN or model and serial form a hashed persistent identity. Devices without
+either are kept in the current session.
+
+SMART exit flags remain separate from process timeouts and permission errors.
+NVMe standard data units use 512,000 bytes per unit and comparisons use exact
+integer counters. ATA vendor-specific lifetime and I/O fields stay raw unless
+their semantics are known. See the
+[NVM Express Base Specification](https://www.nvmexpress.org/wp-content/uploads/NVM-Express-Base-Specification-2.0c-2022.10.04-Ratified.pdf)
+and [smartmontools source](https://github.com/smartmontools/smartmontools).
+
+GTK performs device I/O in a worker. Overview, Maintenance and Diagnostics
+consume the shared cached results. History is bounded, locked and atomically
+replaced with user-only permissions. Self-test operations are allowlisted and
+revalidate hardware before dispatching to the
+[UDisks ATA](https://storaged.org/udisks/docs/gdbus-org.freedesktop.UDisks2.Drive.Ata.html)
+or [UDisks NVMe](https://storaged.org/udisks/docs/gdbus-org.freedesktop.UDisks2.NVMe.Controller.html)
+interface.

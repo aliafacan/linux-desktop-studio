@@ -24,10 +24,12 @@ _CATEGORY_LABEL_KEYS = {
     "services": "history_category_services", "profiles": "history_category_profiles",
     "desktop": "history_category_desktop", "desktop_settings": "nav_desktop_settings",
     "permissions": "tab_permissions", "extensions": "nav_extensions",
-    "power": "nav_power", "maintenance": "tab_health", "inventory": "tab_installed",
+    "disk_health": "disk_health_title", "power": "nav_power", "maintenance": "tab_health", "inventory": "tab_installed",
 }
 
 _ACTION_LABELS = {
+    "health_alert": ("Disk Sağlığı Uyarısı", "Drive Health Alert"),
+    "disk_self_test": ("Disk Öz Testi", "Drive Self-test"),
     "apply": ("Profil Uygula", "Apply Profile"), "enable": ("Etkinleştir", "Enable"),
     "disable": ("Devre Dışı Bırak", "Disable"), "create": ("Oluştur", "Create"),
     "update": ("Güncelle", "Update"), "remove": ("Kaldır", "Remove"),

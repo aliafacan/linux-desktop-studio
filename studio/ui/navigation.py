@@ -30,6 +30,7 @@ NAV_GROUPS = (
         NavItem("startup_services", "nav_startup_services", "system-run-symbolic",
                 ("startup", "services")),
         NavItem("power", "nav_power", "system-shutdown-symbolic"),
+        NavItem("disk_health", "disk_health_title", "drive-harddisk-symbolic"),
         NavItem("maintenance_diagnostics", "nav_maintenance_diagnostics", "utilities-system-monitor-symbolic",
                 ("maintenance", "diagnostics")),
     )),
@@ -64,7 +65,7 @@ _PAGE_DESTINATIONS = {
 PAGE_ORDER = (
     "overview", "system_information", "desktop_settings", "icon_settings", "launchers",
     "layouts", "extensions", "applications", "startup", "services", "permissions",
-    "power", "maintenance", "diagnostics", "profiles", "history", "help",
+    "power", "maintenance", "diagnostics", "profiles", "history", "help", "disk_health",
 )
 
 

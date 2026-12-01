@@ -80,6 +80,12 @@ class DiagnosticsPageController:
         )
         self.container.pack_start(self.header, False, False, 0)
 
+        self.disk_health_link = Gtk.Button(halign=Gtk.Align.START)
+        self.disk_health_link.set_no_show_all(True)
+        self.disk_health_link.connect("clicked", lambda _button: self.window._navigate_to("disk_health"))
+        self.container.pack_start(self.disk_health_link, False, False, 0)
+
+
         self.sub_notebook = Gtk.Notebook(scrollable=True)
         self.sub_notebook.set_vexpand(True)
         self.container.pack_start(self.sub_notebook, True, True, 0)
@@ -190,6 +196,18 @@ class DiagnosticsPageController:
         self.logs_tab = Gtk.Label()
         self.sub_notebook.append_page(log_box, self.logs_tab)
         self.refresh_texts()
+
+    def refresh_disk_health(self) -> None:
+        controller = getattr(self.window, "disk_health_page", None)
+        if controller is None:
+            return
+        warnings = controller.warning_count()
+        if warnings:
+            label = self._tr(f"Disk sağlığı · {warnings} uyarılı disk", f"Disk health · {warnings} drives with alerts")
+        else:
+            label = self._tr("Fiziksel disk sağlığını görüntüle", "View physical disk health")
+        self.disk_health_link.set_label(label)
+        self.disk_health_link.set_visible(bool(warnings))
 
     def refresh_texts(self) -> None:
         self.diagnostics_tab.set_text(self._tr("Sorunlar", "Issues"))

@@ -68,6 +68,12 @@ class MaintenancePageController:
         )
         self.container.pack_start(self.header, False, False, 0)
 
+        self.disk_health_link = Gtk.Button(halign=Gtk.Align.START)
+        self.disk_health_link.set_no_show_all(True)
+        self.disk_health_link.connect("clicked", lambda _button: self.window._navigate_to("disk_health"))
+        self.container.pack_start(self.disk_health_link, False, False, 0)
+
+
         self.banner_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.container.pack_start(self.banner_slot, False, False, 0)
 
@@ -220,6 +226,18 @@ class MaintenancePageController:
             "info" if not res.errors else "warning",
         )
         self.reload_async()
+
+    def refresh_disk_health(self) -> None:
+        controller = getattr(self.window, "disk_health_page", None)
+        if controller is None:
+            return
+        warnings = controller.warning_count()
+        if warnings:
+            label = self._tr(f"Disk sağlığı · {warnings} uyarılı disk", f"Disk health · {warnings} drives with alerts")
+        else:
+            label = self._tr("Fiziksel disk sağlığını görüntüle", "View physical disk health")
+        self.disk_health_link.set_label(label)
+        self.disk_health_link.set_visible(True)
 
     def refresh_texts(self) -> None:
         self.refresh_btn.set_label(self._tr("Taramayı Yenile", "Rescan"))

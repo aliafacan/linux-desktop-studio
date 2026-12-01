@@ -6,6 +6,7 @@ from __future__ import annotations
 
 TRANSLATIONS = {
     "tr": {
+        "disk_health_title": "Disk Sağlığı",
         "sourcedock_accepted": 'SourceDock isteği kabul etti.',
         "sourcedock_process_exited": 'SourceDock isteği doğrulamadan kapandı. Yeniden deneyebilirsiniz.',
         "sourcedock_pending_open": 'SourceDock başlatılıyor…',
@@ -304,6 +305,7 @@ TRANSLATIONS = {
         "maintenance_subtitle": "Gerçek sağlık kontrolleri ve kullanıcı onaylı güvenli önbellek temizliği.",
     },
     "en": {
+        "disk_health_title": "Disk Health",
         "sourcedock_accepted": 'SourceDock accepted the request.',
         "sourcedock_process_exited": 'SourceDock closed before confirming the request. You can try again.',
         "sourcedock_pending_open": 'Launching SourceDock…',

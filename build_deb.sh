@@ -104,8 +104,8 @@ Version: ${VERSION}
 Section: utils
 Priority: optional
 Architecture: ${ARCH}
-Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, gir1.2-glib-2.0
-Suggests: sourcedock, systemd
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, gir1.2-glib-2.0, python3-gi-cairo
+Suggests: sourcedock, systemd, smartmontools, nvme-cli, udisks2
 Maintainer: Ali <ali@example.com>
 Description: Desktop tools suite for Zorin OS
  GTK-based utility for icon tuning, desktop launcher editing, and
