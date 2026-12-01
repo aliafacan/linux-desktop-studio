@@ -54,28 +54,22 @@ def find_sourcedock_command() -> list[str] | None:
     if fallback.is_file() and os.access(fallback, os.X_OK):
         return [str(fallback)]
 
-    has_host_spawn = shutil.which("flatpak-spawn") is not None
-    if has_host_spawn:
-        res = subprocess.run(
-            ["flatpak-spawn", "--host", "sh", "-lc", "command -v sourcedock"],
-            capture_output=True,
-            text=True,
-            timeout=3,
-            check=False,
-        )
-        if res.returncode == 0 and res.stdout.strip():
-            return ["flatpak-spawn", "--host", res.stdout.strip()]
-
+    probes: list[tuple[list[str], list[str]]] = []
+    if shutil.which("flatpak-spawn"):
+        probes.append((["flatpak-spawn", "--host", "sh", "-lc", "command -v sourcedock"], []))
     if shutil.which("flatpak"):
-        res = subprocess.run(
-            ["flatpak", "info", "dev.aliafacan.sourcedock"],
-            capture_output=True,
-            text=True,
-            timeout=3,
-            check=False,
-        )
-        if res.returncode == 0:
-            return ["flatpak", "run", "dev.aliafacan.sourcedock"]
+        probes.append((["flatpak", "info", "dev.aliafacan.sourcedock"], ["flatpak", "run", "dev.aliafacan.sourcedock"]))
+    for command, launch in probes:
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=3, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if result.returncode == 0:
+            if launch:
+                return launch
+            path = result.stdout.strip()
+            if path.startswith("/") and "\n" not in path:
+                return ["flatpak-spawn", "--host", path]
     return None
 
 
@@ -93,48 +87,21 @@ def desktop_id_for_app(app: UnifiedApplication) -> str:
 
 
 def open_in_sourcedock_details(app: UnifiedApplication) -> bool:
-    """Launch SourceDock --details <DESKTOP_ID> if installed."""
-    cmd = find_sourcedock_command()
-    if not cmd:
-        return False
-    target = desktop_id_for_app(app)
-    if not target:
-        return False
-    subprocess.Popen(
-        [*cmd, "--details", target],
-        start_new_session=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    return True
+    from studio.core.sourcedock_launch import SourceDockLauncher
+
+    return SourceDockLauncher().launch("details", desktop_id_for_app(app)).ok
 
 
 def open_sourcedock_updates() -> bool:
-    """Launch SourceDock --updates if installed."""
-    cmd = find_sourcedock_command()
-    if not cmd:
-        return False
-    subprocess.Popen(
-        [*cmd, "--updates"],
-        start_new_session=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    return True
+    from studio.core.sourcedock_launch import SourceDockLauncher
+
+    return SourceDockLauncher().launch("updates").ok
 
 
 def restore_app_list_in_sourcedock(inventory_json_path: Path) -> bool:
-    """Hand off a schema:1 application inventory file to SourceDock --restore-app-list."""
-    cmd = find_sourcedock_command()
-    if not cmd or not inventory_json_path.is_file():
-        return False
-    subprocess.Popen(
-        [*cmd, "--restore-app-list", str(inventory_json_path)],
-        start_new_session=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    return True
+    from studio.core.sourcedock_launch import SourceDockLauncher
+
+    return SourceDockLauncher().launch("restore", inventory_json_path).ok
 
 
 def export_inventory_json(

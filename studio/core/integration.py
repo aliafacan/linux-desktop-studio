@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from typing import Any
 
 from constants import APP_VERSION
 from studio.core.commands import which_binary
+from studio.core.sourcedock_launch import SourceDockLauncher
 
 CONTRACT_VERSION = 2
 MAX_IMPORTED_JSON_BYTES = 1024 * 1024  # 1 MiB
@@ -95,21 +95,13 @@ def find_sourcedock_binary() -> str | None:
 
 
 def launch_sourcedock_details(desktop_id: str) -> tuple[bool, str]:
-    binary = find_sourcedock_binary()
-    if not binary:
-        return False, "SourceDock is not installed."
-    if not desktop_id.strip():
-        return False, "Desktop ID is required."
-    subprocess.Popen([binary, "--details", desktop_id.strip()])
-    return True, f"Opened {desktop_id.strip()} in SourceDock"
+    result = SourceDockLauncher().launch("details", desktop_id)
+    return result.ok, result.message
 
 
 def launch_sourcedock_updates() -> tuple[bool, str]:
-    binary = find_sourcedock_binary()
-    if not binary:
-        return False, "SourceDock is not installed."
-    subprocess.Popen([binary, "--updates"])
-    return True, "Opened updates in SourceDock"
+    result = SourceDockLauncher().launch("updates")
+    return result.ok, result.message
 
 
 def build_sourcedock_install_plan(app_ids: list[str]) -> dict[str, Any]:

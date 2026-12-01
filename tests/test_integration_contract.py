@@ -47,7 +47,7 @@ def test_parse_sourcedock_json_enforces_size_and_schema() -> None:
 
 
 def test_sourcedock_graceful_when_absent_and_install_plan(monkeypatch) -> None:
-    monkeypatch.setattr("studio.core.integration.which_binary", lambda _name: None)
+    monkeypatch.setattr("studio.core.app_inventory.find_sourcedock_command", lambda: None)
     ok, msg = launch_sourcedock_details("org.gnome.Calculator.desktop")
     assert not ok
     assert "not installed" in msg.lower()
