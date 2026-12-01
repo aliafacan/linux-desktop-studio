@@ -37,3 +37,7 @@
 ### Faz 5 — System & Hardware Information
 - [x] Created `studio/system_info/{__init__.py,models.py,collector.py,exporter.py}` (general, CPU, RAM/swap/zram, GPU with safe `nvidia-smi` fallback, read-only storage mounts, battery/AC/power-profile, anonymized Text/JSON/Markdown export)
 - [x] Verified `tests/test_system_info.py` + full suite (`67/67` pytest passing)
+
+### Faz 6 — Advanced Desktop Settings
+- [x] Created `studio/desktop_settings/{__init__.py,models.py,service.py}` (capability-gated GSettings catalog for windows, appearance, input, workspaces; pre-change schema/key/type/range/writability validation + post-write read-back; shortcut conflict detection)
+- [x] Verified `tests/test_desktop_settings.py` + full suite (`69/69` pytest passing)

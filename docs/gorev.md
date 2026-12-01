@@ -8,7 +8,7 @@
 - [x] **Faz 3** — P0 güvenlik sıkılaştırmaları (Power rollback allowlist, Extension zip sınırları, Profile pre-apply rollback & crash recovery)
 - [x] **Faz 4** — Genel GNOME Eklenti Yöneticisi
 - [x] **Faz 5** — Sistem ve Donanım Bilgisi modülü
-- [ ] **Faz 6** — Gelişmiş Masaüstü Ayarları
+- [x] **Faz 6** — Gelişmiş Masaüstü Ayarları
 - [ ] **Faz 7** — Güç Yönetimi tamamlama (profiller, uyku/ekran zamanlayıcıları)
 - [ ] **Faz 8** — Çalışma Alanı Profilleri iyileştirmeleri
 - [ ] **Faz 9** — SourceDock entegrasyonu
