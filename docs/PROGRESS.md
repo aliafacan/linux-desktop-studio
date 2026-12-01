@@ -28,3 +28,8 @@
 - [x] `studio/power/extension_manager.py`: UUID & shell-version check, zip size/member/extracted/ratio/duplicate limits, streaming download cap
 - [x] `studio/profiles/restore.py` & `rollback.py`: pre-apply persistent snapshot, incremental updates, `.pending_restore.json` crash-recovery marker + `detect_incomplete_restore` / `recover_incomplete_restore`
 - [x] Verified `tests/test_security_hardening.py` + full suite (`60/60` pytest passing)
+
+### Faz 4 — General GNOME Extensions Manager
+- [x] Created `studio/extensions/{__init__.py,models.py,manager.py}` (installed user/system discovery, enable/disable/prefs/uninstall, hardened zip install, `extensions.gnome.org` search, advisory conflict rules)
+- [x] Refactored `studio/power/extension_manager.py` to delegate archive validation & download to `studio.extensions.manager`
+- [x] Verified `tests/test_extensions_manager.py` + full suite (`63/63` pytest passing)

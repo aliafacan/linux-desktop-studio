@@ -162,23 +162,14 @@ def fetch_extension_download_info(shell_version: str) -> tuple[str, str]:
     return f"{EGO_BASE_URL}{dl_path}", str(data.get("version", ""))
 
 
-MAX_EXTENSION_ZIP_BYTES = 10 * 1024 * 1024
-MAX_EXTENSION_EXTRACTED_BYTES = 25 * 1024 * 1024
-MAX_EXTENSION_MEMBERS = 500
-MAX_EXTENSION_COMPRESSION_RATIO = 50
-
-
-def _shell_major_matches(meta_versions: object, expected_shell_version: str) -> bool:
-    if not isinstance(meta_versions, list) or not meta_versions:
-        return True
-    expected_major = expected_shell_version.strip().split(".", 1)[0]
-    if not expected_major:
-        return True
-    for raw in meta_versions:
-        ver_str = str(raw).strip()
-        if ver_str == expected_shell_version or ver_str.split(".", 1)[0] == expected_major:
-            return True
-    return False
+from studio.extensions.manager import (
+    MAX_EXTENSION_COMPRESSION_RATIO,
+    MAX_EXTENSION_EXTRACTED_BYTES,
+    MAX_EXTENSION_MEMBERS,
+    MAX_EXTENSION_ZIP_BYTES,
+    install_extension_archive,
+    install_extension_by_uuid,
+)
 
 
 def install_extension_from_zip(
@@ -187,95 +178,22 @@ def install_extension_from_zip(
     *,
     expected_shell_version: str | None = None,
 ) -> Path:
-    """Safely extract a validated extension archive without path traversal, symlinks, or zip bombs."""
-    if not zip_path.is_file():
-        raise FileNotFoundError(f"Extension archive not found: {zip_path}")
-    if zip_path.stat().st_size > MAX_EXTENSION_ZIP_BYTES:
-        raise ValueError(f"Extension archive exceeds maximum size of {MAX_EXTENSION_ZIP_BYTES} bytes")
-
-    dest = (target_dir or user_extensions_dir()) / HIBERNATE_EXT_UUID
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        infos = zf.infolist()
-        if len(infos) > MAX_EXTENSION_MEMBERS:
-            raise ValueError(f"Extension archive exceeds maximum member count ({MAX_EXTENSION_MEMBERS})")
-
-        seen_names: set[str] = set()
-        total_uncompressed = 0
-        for info in infos:
-            member = info.filename
-            if member in seen_names:
-                raise ValueError(f"Duplicate zip member path: {member}")
-            seen_names.add(member)
-            if member.startswith("/") or ".." in Path(member).parts:
-                raise ValueError(f"Unsafe zip member path: {member}")
-            # Reject symlinks (mode 0120000)
-            if (info.external_attr >> 16) & 0o170000 == 0o120000:
-                raise ValueError(f"Symlink entries are not allowed: {member}")
-            total_uncompressed += max(0, info.file_size)
-            if total_uncompressed > MAX_EXTENSION_EXTRACTED_BYTES:
-                raise ValueError(
-                    f"Extension archive extracted size exceeds {MAX_EXTENSION_EXTRACTED_BYTES} bytes"
-                )
-            if info.compress_size > 0 and (info.file_size / info.compress_size) > MAX_EXTENSION_COMPRESSION_RATIO:
-                raise ValueError(f"Suspicious compression ratio for member: {member}")
-
-        with tempfile.TemporaryDirectory() as stage_tmp:
-            stage = Path(stage_tmp)
-            zf.extractall(stage)
-            meta_path = stage / "metadata.json"
-            if not meta_path.is_file():
-                raise ValueError("Extension archive missing metadata.json")
-            try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                raise ValueError("Extension metadata.json is invalid JSON") from exc
-            if not isinstance(meta, dict) or meta.get("uuid") != HIBERNATE_EXT_UUID:
-                raise ValueError(f"Extension metadata.json UUID mismatch (expected {HIBERNATE_EXT_UUID})")
-            if expected_shell_version and not _shell_major_matches(meta.get("shell-version"), expected_shell_version):
-                raise ValueError(
-                    f"Extension metadata.json shell-version incompatible with GNOME Shell {expected_shell_version}"
-                )
-
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            backup = dest.with_name(f"{HIBERNATE_EXT_UUID}.bak")
-            if backup.exists():
-                shutil.rmtree(backup, ignore_errors=True)
-            if dest.exists():
-                dest.rename(backup)
-            try:
-                shutil.copytree(stage, dest)
-            except Exception:
-                if backup.exists() and not dest.exists():
-                    backup.rename(dest)
-                raise
-            if backup.exists():
-                shutil.rmtree(backup, ignore_errors=True)
-    return dest
+    """Delegate validated extension archive extraction to the shared GNOME extensions service."""
+    return install_extension_archive(
+        zip_path,
+        HIBERNATE_EXT_UUID,
+        target_dir=target_dir,
+        expected_shell_version=expected_shell_version,
+    )
 
 
 def install_extension(shell_version: str | None = None, target_dir: Path | None = None) -> tuple[bool, str]:
-    ver = shell_version or detect_gnome_shell_version()
-    dl_url, ext_ver = fetch_extension_download_info(ver)
-    if not dl_url.startswith("https://"):
-        return False, "Refusing non-HTTPS extension download URL."
-    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
-        tmp_path = Path(tmp.name)
-    try:
-        req = Request(dl_url, headers={"User-Agent": "ZorinDesktopStudio/3.0"})
-        total = 0
-        with urlopen(req, timeout=15) as resp, tmp_path.open("wb") as out:
-            while True:
-                chunk = resp.read(65536)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > MAX_EXTENSION_ZIP_BYTES:
-                    raise ValueError(f"Extension download exceeds maximum size of {MAX_EXTENSION_ZIP_BYTES} bytes")
-                out.write(chunk)
-        dest = install_extension_from_zip(tmp_path, target_dir=target_dir, expected_shell_version=ver)
-        return True, f"Installed v{ext_ver} to {dest}"
-    finally:
-        tmp_path.unlink(missing_ok=True)
+    """Delegate hibernate-status@dromi installation to the shared GNOME extensions service."""
+    return install_extension_by_uuid(
+        HIBERNATE_EXT_UUID,
+        shell_version=shell_version,
+        target_dir=target_dir,
+    )
 
 
 def enable_extension() -> tuple[bool, str]:

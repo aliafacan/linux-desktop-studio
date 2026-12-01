@@ -6,7 +6,7 @@
 - [x] **Faz 1** — Çekirdek mimari (`studio/core/commands.py`, `studio/core/capabilities.py`)
 - [x] **Faz 2** — Deterministik UI Kit paketleme (`vendor/zorin_ui`, `build_deb.sh`, Flatpak)
 - [x] **Faz 3** — P0 güvenlik sıkılaştırmaları (Power rollback allowlist, Extension zip sınırları, Profile pre-apply rollback & crash recovery)
-- [ ] **Faz 4** — Genel GNOME Eklenti Yöneticisi
+- [x] **Faz 4** — Genel GNOME Eklenti Yöneticisi
 - [ ] **Faz 5** — Sistem ve Donanım Bilgisi modülü
 - [ ] **Faz 6** — Gelişmiş Masaüstü Ayarları
 - [ ] **Faz 7** — Güç Yönetimi tamamlama (profiller, uyku/ekran zamanlayıcıları)
