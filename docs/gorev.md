@@ -3,7 +3,7 @@
 ## Faz İlerleme Takibi
 
 - [x] **Faz 0** — Teknik denetim (`docs/TECHNICAL_AUDIT.md`) ve `feat/v3-production-readiness` branch kurulumu
-- [ ] **Faz 1** — Çekirdek mimari (`studio/core/commands.py`, `studio/core/capabilities.py`)
+- [x] **Faz 1** — Çekirdek mimari (`studio/core/commands.py`, `studio/core/capabilities.py`)
 - [ ] **Faz 2** — Deterministik UI Kit paketleme (`vendor/zorin_ui`, `build_deb.sh`, Flatpak)
 - [ ] **Faz 3** — P0 güvenlik sıkılaştırmaları (Power rollback allowlist, Extension zip sınırları, Profile pre-apply rollback & crash recovery)
 - [ ] **Faz 4** — Genel GNOME Eklenti Yöneticisi

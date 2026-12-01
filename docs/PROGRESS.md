@@ -11,3 +11,8 @@
 - [x] Verified baseline (`50/50` pytest passing)
 - [x] Inspected `build_deb.sh`, `.github/workflows/ci.yml`, Flatpak manifest, `studio/profiles/restore.py`, `studio/profiles/archive.py`, `studio/power/advanced_config.py`, `studio/power/extension_manager.py`, `main.py`
 - [x] Documented P0–P3 findings in `docs/TECHNICAL_AUDIT.md`
+
+### Faz 1 — Core Architecture (`commands.py` & `capabilities.py`)
+- [x] Created `studio/core/commands.py` (`CommandResult`, `which_binary`, `run_command` with timeout, `shell=False`, and `redact_sensitive_text`)
+- [x] Created `studio/core/capabilities.py` (`SystemCapabilities`, `detect_capabilities` with 60s TTL cache)
+- [x] Verified `tests/test_core_commands_capabilities.py` (6/6 passed)
