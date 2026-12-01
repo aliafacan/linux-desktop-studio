@@ -11,7 +11,7 @@ from gi.repository import GdkPixbuf, Gio, GLib, Gtk, Pango
 
 from zorin_ui.gtk3 import empty_state, inline_banner, page_header, resolve_symbolic_icon
 
-from studio.core.app_inventory import open_in_sourcedock_details
+from studio.core.app_inventory import desktop_id_for_app
 from studio.core.history import ActionHistoryStore
 from studio.startup.xdg_autostart import (
     XdgAutostartEntry,
@@ -789,4 +789,4 @@ class StartupPageController:
     def _on_open_sourcedock(self, _btn: Gtk.Button) -> None:
         app = self._associated_app(self.selected_entry)
         if app is not None:
-            open_in_sourcedock_details(app)
+            self.window.request_sourcedock("details", desktop_id_for_app(app))

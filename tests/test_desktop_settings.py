@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import os
+from types import SimpleNamespace
 from typing import Any
+
+import pytest
 
 from studio.desktop_settings import DesktopSettingsService, detect_shortcut_conflicts
 
@@ -90,3 +94,34 @@ def test_detect_shortcut_conflicts() -> None:
     assert len(conflicts) == 1
     assert conflicts[0].accel == "<Control><Alt>t"
     assert conflicts[0].ids == ("custom1", "term")
+
+
+def test_titlebar_layout_moves_only_the_requested_button():
+    from studio.ui.pages.desktop_settings_page import _move_layout_button
+
+    original = "appmenu,spacer:minimize,maximize,close"
+    assert _move_layout_button(original, "close", "left") == "appmenu,spacer,close:minimize,maximize"
+    assert _move_layout_button(original, "minimize", "hidden") == "appmenu,spacer:maximize,close"
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="GTK display required")
+def test_page_only_shows_undo_while_a_setting_differs_from_its_original_value(tmp_path):
+    from studio.core.history import ActionHistoryStore
+    from studio.ui.pages.desktop_settings_page import DesktopSettingsPageController, Gtk
+
+    key = "interface_enable_animations"
+    adapter = FakeGSettingsAdapter({"org.gnome.desktop.interface": {"enable-animations": True}})
+    service = DesktopSettingsService(adapter=adapter)
+    window = SimpleNamespace(preferences=SimpleNamespace(language="en"))
+    page = DesktopSettingsPageController(window, Gtk.Box(), ActionHistoryStore(tmp_path / "history"), service)
+    items = service.list_supported_settings()
+    page._on_loaded(items)
+    setting, _ = items[0]
+    undo = page._undo_buttons[key]
+    assert not undo.get_visible()
+    assert page._apply(setting, True)
+    assert not undo.get_visible()
+    assert page._apply(setting, False)
+    assert undo.get_visible()
+    assert page._apply(setting, True)
+    assert not undo.get_visible()

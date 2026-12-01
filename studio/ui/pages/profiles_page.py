@@ -11,7 +11,6 @@ from gi.repository import GLib, Gtk, Pango
 
 from zorin_ui.gtk3 import empty_state, info_row, inline_banner, page_header, status_label
 
-from studio.core.app_inventory import find_sourcedock_command, restore_app_list_in_sourcedock
 from studio.core.atomic_io import atomic_write_json
 from studio.core.history import ActionHistoryStore
 from studio.profiles.collector import collect_profile
@@ -416,21 +415,23 @@ class ProfilesPageController:
             area.pack_start(inline_banner(warn, role="warning", language=self._lang()), False, False, 0)
 
         if "applications/inventory.json" in bundle.components:
-            sd_cmd = find_sourcedock_command()
             sd_btn = Gtk.Button(
                 label=self._tr("Eksik Uygulamalar için SourceDock Önizlemesi", "Preview Missing Apps in SourceDock")
             )
-            sd_btn.set_sensitive(bool(sd_cmd))
-            if not sd_cmd:
-                sd_btn.set_tooltip_text(self._tr("SourceDock kurulu değil.", "SourceDock is not installed."))
+            feedback = Gtk.Label(xalign=0, wrap=True)
 
             def _handoff_to_sourcedock(_b):
                 export_path = self.profile_store.profiles_dir / f".{bundle.manifest.profile_id}-apps.json"
-                atomic_write_json(export_path, bundle.components["applications/inventory.json"], mode=0o600)
-                restore_app_list_in_sourcedock(export_path)
+                try:
+                    atomic_write_json(export_path, bundle.components["applications/inventory.json"], mode=0o600)
+                except OSError:
+                    feedback.set_text(self._tr("Uygulama listesi hazırlanamadı.", "Could not prepare the application list."))
+                    return
+                self.window.request_sourcedock("restore", export_path, feedback=feedback)
 
             sd_btn.connect("clicked", _handoff_to_sourcedock)
             area.pack_start(sd_btn, False, False, 0)
+            area.pack_start(feedback, False, False, 0)
 
         scroller = Gtk.ScrolledWindow()
         scroller.set_vexpand(True)

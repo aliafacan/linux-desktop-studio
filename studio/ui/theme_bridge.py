@@ -147,8 +147,20 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   padding-bottom: {xs}px;
   min-height: 30px;
 }}
+
+.kit-window .studio-detail-panel {{
+  background-color: alpha(@kit_surface, 0.72);
+  border: 1px solid @kit_border;
+  border-radius: 10px;
+  padding: {md}px;
+}}
+
+.kit-window .studio-toolbar button,
+.kit-window button.filter-chip {{
+  min-height: 30px;
+}}
 """
-    return base_css + """
+    return base_css + studio_css + """
 .kit-window .dim-label {
   color: @kit_muted;
   opacity: 1.0;
@@ -471,4 +483,4 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   color: @kit_error;
 }
 
-""" + studio_css
+"""

@@ -63,7 +63,7 @@ def test_overview_page_never_shows_zero_before_load_and_navigates_on_click() -> 
     )
     container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
     ctrl = OverviewPageController(win, container)
-    with patch.object(platform, "freedesktop_os_release", return_value={"PRETTY_NAME": "Test OS"}, create=True), patch("studio.ui.pages.overview_page.find_sourcedock_command", return_value=["/usr/bin/sourcedock"]):
+    with patch.object(platform, "freedesktop_os_release", return_value={"PRETTY_NAME": "Test OS"}):
         ctrl.refresh()
 
     # The overview now presents a compact summary instead of six equal cards.
@@ -79,7 +79,9 @@ def test_overview_page_never_shows_zero_before_load_and_navigates_on_click() -> 
         walk(row)
         summary_texts.append(texts)
     flat = [text for texts in summary_texts for text in texts]
-    assert any("Oturum" in text or "Session" in text for text in flat)
+    assert "oturumu" in ctrl.session.get_text()
+    assert ctrl.distribution.get_text() == "Test OS"
+    assert ctrl._metrics["cpu"][1].get_text() == "—"
     assert any("İşlemci" in text or "CPU" in text for text in flat)
     assert any("Bellek" in text or "Memory" in text for text in flat)
     assert all(text not in {"0", "0%"} for text in flat)
@@ -128,32 +130,27 @@ def test_applications_page_list_detail_and_sourcedock_callbacks() -> None:
     ctrl = ApplicationsPageController(win, container)
     container.show_all()
     ctrl.detail_card.hide()
-    with patch("studio.ui.pages.applications_page.find_sourcedock_command", return_value=["/usr/bin/sourcedock"]):
-        ctrl.render()
-        assert ctrl.stack.get_visible_child_name() == "list"
-        assert not ctrl.detail_card.get_visible()
-        rows = ctrl.listbox.get_children()
-        assert len(rows) == 2
+    requests = []
+    win.request_sourcedock = lambda action, target=None: requests.append((action, target))
+    ctrl.render()
+    assert ctrl.stack.get_visible_child_name() == "list"
+    assert not ctrl.detail_card.get_visible()
+    rows = ctrl.listbox.get_children()
+    assert len(rows) == 2
 
-        # Select first row -> detail card opens
-        ctrl.listbox.select_row(rows[0])
-        assert ctrl.selected_app is app1
-        assert ctrl.detail_card.get_visible()
-        assert "org.gnome.Calculator" in ctrl.detail_meta.get_text()
+    ctrl.listbox.select_row(rows[0])
+    assert ctrl.selected_app is app1
+    assert ctrl.detail_card.get_visible()
+    assert "org.gnome.Calculator" in ctrl.detail_meta.get_text()
 
-        # Verify SourceDock Popen callbacks for details, uninstall, and updates
-        popen_calls: list[list[str]] = []
-        with patch("studio.core.app_inventory.subprocess.Popen", side_effect=lambda cmd, **kw: popen_calls.append(cmd)):
-            with patch("studio.ui.pages.applications_page.subprocess.Popen", side_effect=lambda cmd, **kw: popen_calls.append(cmd)):
-                with patch("studio.core.app_inventory.find_sourcedock_command", return_value=["/usr/bin/sourcedock"]):
-                    with patch("studio.ui.pages.applications_page.find_sourcedock_command", return_value=["/usr/bin/sourcedock"]):
-                        ctrl.sd_details_btn.clicked()
-                        ctrl.sd_remove_btn.clicked()
-                        ctrl.sd_updates_btn.clicked()
-
-        assert any("--details" in cmd and any("org.gnome.Calculator" in part for part in cmd) for cmd in popen_calls)
-        assert any("--uninstall" in cmd and any("org.gnome.Calculator" in part for part in cmd) for cmd in popen_calls)
-        assert any("--updates" in cmd for cmd in popen_calls)
+    ctrl.sd_details_btn.clicked()
+    ctrl.sd_remove_btn.clicked()
+    ctrl.sd_updates_btn.clicked()
+    assert requests == [
+        ("details", "org.gnome.Calculator.desktop"),
+        ("uninstall", "org.gnome.Calculator.desktop"),
+        ("updates", None),
+    ]
 
     # Search filtering to no results -> empty state
     ctrl.search_entry.set_text("nonexistent-xyz-app")

@@ -2,27 +2,38 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 import subprocess
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GdkPixbuf, Gtk, Pango
+from gi.repository import GdkPixbuf, GLib, Gtk, Pango
 
 from zorin_ui.gtk3 import empty_state, inline_banner, page_header, resolve_symbolic_icon
 
 from applications import SOURCE_APPIMAGE, SOURCE_APT, SOURCE_FLATPAK, SOURCE_SNAP, UnifiedApplication
 from studio.core.app_inventory import (
     export_inventory_json,
-    find_sourcedock_command,
     install_scope,
-    open_in_sourcedock_details,
-    open_sourcedock_updates,
+    desktop_id_for_app,
 )
 from studio.core.atomic_io import atomic_write_text
-from studio.ui.components import responsive_flowbox, status_badge
+from studio.ui.components import compact_button, compact_toolbar, responsive_flowbox, status_badge
 
 _SOURCE_LABELS = {SOURCE_APT: "APT", SOURCE_FLATPAK: "Flatpak", SOURCE_SNAP: "Snap", SOURCE_APPIMAGE: "AppImage"}
+
+
+@lru_cache(maxsize=1024)
+def _desktop_name(path: str, language: str, fallback: str) -> str:
+    if not path:
+        return fallback
+    entry = GLib.KeyFile()
+    try:
+        entry.load_from_file(path, GLib.KeyFileFlags.KEEP_TRANSLATIONS)
+        return entry.get_locale_string("Desktop Entry", "Name", language) or fallback
+    except GLib.Error:
+        return fallback
 
 
 class ApplicationsPageController:
@@ -43,18 +54,14 @@ class ApplicationsPageController:
         return tr_text if self._lang() == "tr" else en_text
 
     def _build_ui(self) -> None:
-        actions = responsive_flowbox(spacing=8, max_per_line=4)
-        self.refresh_btn = Gtk.Button(label=self._tr("Yenile", "Refresh"))
-        self.refresh_btn.connect("clicked", lambda _b: self.window.reload_applications_async())
-        actions.add(self.refresh_btn)
-
-        self.export_btn = Gtk.Button(label=self._tr("Dışa Aktar", "Export"))
+        self.refresh_btn = compact_button("", "view-refresh-symbolic")
+        self.refresh_btn.connect("clicked", self._on_refresh)
+        self.export_btn = compact_button(self._tr("Dışa Aktar", "Export"), "document-save-as-symbolic")
         self.export_btn.connect("clicked", self._on_export)
-        actions.add(self.export_btn)
-
-        self.sd_updates_btn = Gtk.Button(label=self._tr("SourceDock Güncellemeleri", "SourceDock Updates"))
-        self.sd_updates_btn.connect("clicked", lambda _b: open_sourcedock_updates())
-        actions.add(self.sd_updates_btn)
+        self.sd_updates_btn = compact_button(self._tr("SourceDock Güncellemeleri", "SourceDock Updates"),
+                                             "software-update-available-symbolic")
+        self.sd_updates_btn.connect("clicked", lambda _b: self.window.request_sourcedock("updates"))
+        actions = compact_toolbar(self.refresh_btn, self.export_btn, self.sd_updates_btn)
 
         self.header = page_header(
             self._tr("Uygulama Envanteri", "Application Inventory"),
@@ -114,16 +121,21 @@ class ApplicationsPageController:
 
         # Detail Panel (shown only when an app is selected)
         self.detail_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.detail_card.get_style_context().add_class("kit-card")
+        self.detail_card.get_style_context().add_class("studio-detail-panel")
 
         self.detail_title = Gtk.Label(xalign=0)
         self.detail_title.get_style_context().add_class("kit-section-title")
         self.detail_card.pack_start(self.detail_title, False, False, 0)
 
+        self.detail_summary = Gtk.Label(xalign=0, wrap=True)
+        self.detail_summary.get_style_context().add_class("dim-label")
+        self.detail_card.pack_start(self.detail_summary, False, False, 0)
         self.detail_meta = Gtk.Label(xalign=0)
         self.detail_meta.set_line_wrap(True)
         self.detail_meta.get_style_context().add_class("dim-label")
-        self.detail_card.pack_start(self.detail_meta, False, False, 0)
+        self.detail_technical = Gtk.Expander()
+        self.detail_technical.add(self.detail_meta)
+        self.detail_card.pack_start(self.detail_technical, False, False, 0)
 
         detail_actions = responsive_flowbox(spacing=8, max_per_line=4)
         self.launch_btn = Gtk.Button(label=self._tr("Başlat", "Launch"))
@@ -140,6 +152,12 @@ class ApplicationsPageController:
         self.permissions_btn.connect("clicked", self._on_view_permissions)
         detail_actions.add(self.permissions_btn)
         self.permissions_btn.get_parent().set_no_show_all(True)
+
+        self.startup_btn = Gtk.Button()
+        self.startup_btn.set_no_show_all(True)
+        self.startup_btn.connect("clicked", lambda _b: self.window.open_startup_for_app(self.selected_app))
+        detail_actions.add(self.startup_btn)
+        self.startup_btn.get_parent().set_no_show_all(True)
 
         self.sd_remove_btn = Gtk.Button(label=self._tr("SourceDock ile Kaldır", "Uninstall in SourceDock"))
         self.sd_remove_btn.get_style_context().add_class("destructive-action")
@@ -160,7 +178,11 @@ class ApplicationsPageController:
                 "Inspect installed apps, sources, and startup links. Package operations are delegated to SourceDock.",
             ),
         )
-        self.refresh_btn.set_label(self._tr("Yenile", "Refresh"))
+        refresh = self._tr("Uygulamaları yenile", "Refresh applications")
+        self.refresh_btn.set_tooltip_text(refresh)
+        self.refresh_btn.get_accessible().set_name(refresh)
+        self.startup_btn.set_label(self._tr("Başlangıç ayarları", "Startup settings"))
+        self.detail_technical.set_label(self._tr("Teknik ayrıntılar", "Technical details"))
         self.export_btn.set_label(self._tr("Dışa Aktar", "Export"))
         self.sd_updates_btn.set_label(self._tr("SourceDock Güncellemeleri", "SourceDock Updates"))
         self.search_entry.set_placeholder_text(self._tr("Uygulama veya paket kimliği ara...", "Search app or package ID..."))
@@ -171,6 +193,13 @@ class ApplicationsPageController:
         self.sd_details_btn.set_label(self._tr("SourceDock'ta Ayrıntılar", "Details in SourceDock"))
         self.sd_remove_btn.set_label(self._tr("SourceDock ile Kaldır", "Uninstall in SourceDock"))
         self.render()
+
+    def _on_refresh(self, _button: Gtk.Button) -> None:
+        _desktop_name.cache_clear()
+        self.window.reload_applications_async()
+
+    def _name(self, app: UnifiedApplication) -> str:
+        return _desktop_name(app.desktop_file, self._lang(), app.name)
 
     def _autostart_names(self) -> set[str]:
         return {e.filename for e in getattr(self.window.startup_page, "entries", []) if e.enabled}
@@ -193,9 +222,6 @@ class ApplicationsPageController:
         self.render()
 
     def render(self) -> None:
-        sd_cmd = find_sourcedock_command()
-        self.sd_updates_btn.set_sensitive(bool(sd_cmd))
-
         for child in self.error_box.get_children():
             self.error_box.remove(child)
         errs = getattr(self.window, "application_provider_errors", [])
@@ -258,7 +284,7 @@ class ApplicationsPageController:
             if self.filter_source not in {"all", "autostart"} and app.source != self.filter_source:
                 continue
             if self.search_text:
-                hay = f"{app.name} {app.package_name} {app.id} {app.source}".casefold()
+                hay = f"{self._name(app)} {app.name} {app.package_name} {app.id} {app.source}".casefold()
                 if self.search_text not in hay:
                     continue
             filtered.append((app, is_auto))
@@ -294,7 +320,7 @@ class ApplicationsPageController:
             hbox.pack_start(icon, False, False, 0)
 
             col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            name_lbl = Gtk.Label(label=app.name, xalign=0)
+            name_lbl = Gtk.Label(label=self._name(app), xalign=0)
             name_lbl.set_ellipsize(Pango.EllipsizeMode.END)
             col.pack_start(name_lbl, False, False, 0)
 
@@ -355,7 +381,6 @@ class ApplicationsPageController:
             self.detail_card.hide()
             return
         app = self.selected_app
-        sd_ok = bool(find_sourcedock_command())
         meta_text = (
             f"{self._tr('Paket', 'Package')}: {app.package_name or app.id}  •  "
             f"{self._tr('Sürüm', 'Version')}: {app.version or '—'}\n"
@@ -363,11 +388,18 @@ class ApplicationsPageController:
             f"{self._tr('Kurulum Yolu', 'Install Path')}: {app.install_path or '—'}"
         )
         source = _SOURCE_LABELS.get(app.source, app.source)
-        self.detail_title.set_text(f"{app.name} · {source}")
+        self.detail_title.set_text(self._name(app))
+        scope = self._tr("Kullanıcı", "User") if install_scope(app) == "user" else self._tr("Sistem", "System")
+        self.detail_summary.set_text(" · ".join(filter(None, (source, scope, app.version))))
         self.detail_meta.set_text(meta_text)
+        find_startup = getattr(self.window, "startup_entry_for_app", None)
+        has_startup = find_startup is not None and find_startup(app) is not None
+        self.startup_btn.set_visible(has_startup)
+        self.startup_btn.get_parent().set_visible(has_startup)
         self.launch_btn.set_sensitive(bool(app.executable))
-        self.sd_details_btn.set_sensitive(sd_ok)
-        self.sd_remove_btn.set_sensitive(sd_ok)
+        # Keep handoff actions available; the shell reports launch failures/status.
+        self.sd_details_btn.set_sensitive(True)
+        self.sd_remove_btn.set_sensitive(True)
         can_view_permissions = app.source == SOURCE_FLATPAK and hasattr(self.window, "permissions_page")
         self.permissions_btn.set_visible(can_view_permissions)
         self.permissions_btn.get_parent().set_visible(can_view_permissions)
@@ -391,21 +423,12 @@ class ApplicationsPageController:
 
     def _on_sourcedock_details(self, _btn: Gtk.Button) -> None:
         if self.selected_app is not None:
-            open_in_sourcedock_details(self.selected_app)
+            self.window.request_sourcedock("details", target=desktop_id_for_app(self.selected_app))
 
     def _on_sourcedock_uninstall(self, _btn: Gtk.Button) -> None:
         if self.selected_app is None:
             return
-        cmd = find_sourcedock_command()
-        if not cmd:
-            return
-        target = Path(self.selected_app.desktop_file).name if self.selected_app.desktop_file else (self.selected_app.package_name or self.selected_app.id)
-        subprocess.Popen(
-            [*cmd, "--uninstall", target],
-            start_new_session=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        self.window.request_sourcedock("uninstall", target=desktop_id_for_app(self.selected_app))
 
     def _on_export(self, _btn: Gtk.Button) -> None:
         dialog = Gtk.FileChooserDialog(

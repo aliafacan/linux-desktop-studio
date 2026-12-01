@@ -67,6 +67,19 @@ def localize_dbus_capability(value: str, lang: str = "tr") -> tuple[str, str]:
     return ("Erişilemiyor" if tr else "Unavailable", "error")
 
 
+def human_duration(seconds: int | None, lang: str = "tr") -> str:
+    """Render idle time in a compact, human-readable localized form."""
+    if seconds is None:
+        return "—"
+    if seconds < 60:
+        return f"{seconds} {'sn' if lang == 'tr' else 's'}"
+    minutes, remainder = divmod(seconds, 60)
+    if minutes < 60:
+        return f"{minutes} {'dk' if lang == 'tr' else 'min'}" + (f" {remainder} {'sn' if lang == 'tr' else 's'}" if remainder else "")
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours} {'sa' if lang == 'tr' else 'h'}" + (f" {minutes} {'dk' if lang == 'tr' else 'min'}" if minutes else "")
+
+
 class PowerPageController:
     """UI controller for the Power Management & Hibernation page."""
 
@@ -482,6 +495,18 @@ class PowerPageController:
                 btn_row.set_halign(Gtk.Align.START)
                 group = None
                 buttons = []
+                active_label = Gtk.Label(
+                    label=self._tr("Etkin profil:", "Active profile:"), xalign=0,
+                )
+                active_label.get_style_context().add_class("dim-label")
+                self.profiles_sleep_body.pack_start(active_label, False, False, 0)
+                active_badge = status_badge(
+                    self._tr(*profiles.get(p.active_profile, (p.active_profile or "—", p.active_profile or "—"))),
+                    role="success",
+                )
+                active_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                active_row.pack_start(active_badge, False, False, 0)
+                self.profiles_sleep_body.pack_start(active_row, False, False, 0)
                 for profile in p.available_profiles:
                     button = Gtk.RadioButton.new_with_label_from_widget(group, self._tr(*profiles.get(profile, (profile, profile))))
                     button.set_mode(False)
@@ -514,10 +539,10 @@ class PowerPageController:
 
             def sleep_status(action: str, timeout: int | None) -> str:
                 label = self._tr(*sleep_actions.get(action, (unsupported, unsupported)))
-                return label if not timeout else f"{label} · {timeout} s"
+                return label if not timeout else f"{label} · {human_duration(timeout, self._lang())}"
 
             rows = (
-                (self._tr("Ekranın kapanma süresi", "Screen idle delay"), f"{st.idle_delay_sec} s" if st.idle_delay_sec is not None else unsupported),
+                (self._tr("Ekranın kapanma süresi", "Screen idle delay"), human_duration(st.idle_delay_sec, self._lang()) if st.idle_delay_sec is not None else unsupported),
                 (self._tr("Prize takılıyken", "On AC power"), sleep_status(st.ac_sleep_type, st.ac_sleep_timeout_sec)),
                 (self._tr("Bataryadayken", "On battery"), sleep_status(st.battery_sleep_type, st.battery_sleep_timeout_sec)),
             )

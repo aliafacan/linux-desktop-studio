@@ -19,7 +19,7 @@ from studio.permissions.flatpak import (
     reset_user_overrides,
 )
 from studio.permissions.models import FlatpakAppEntry, FlatpakPermissionsSnapshot
-from studio.ui.components import information_row, responsive_flowbox, settings_group, status_badge
+from studio.ui.components import detail_panel, information_row, settings_group, status_badge
 
 
 class PermissionsPageController:
@@ -112,7 +112,7 @@ class PermissionsPageController:
         split.pack1(left, False, False)
 
         # Right pane: permissions details
-        self.detail_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.detail_box = detail_panel()
         self.detail_box.set_margin_start(12)
         split.pack2(self.detail_box, True, False)
         self._render_details()
@@ -231,7 +231,13 @@ class PermissionsPageController:
             sub.set_ellipsize(Pango.EllipsizeMode.END)
             box.pack_start(title, False, False, 0)
             box.pack_start(sub, False, False, 0)
-            row.add(box)
+            app_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            app_row.set_margin_start(8)
+            icon_theme = Gtk.IconTheme.get_default()
+            icon_name = app.app_id if icon_theme is not None and icon_theme.has_icon(app.app_id) else "application-x-executable-symbolic"
+            app_row.pack_start(Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.BUTTON), False, False, 0)
+            app_row.pack_start(box, True, True, 0)
+            row.add(app_row)
             self.app_listbox.add(row)
             if self.selected_app == app:
                 self.app_listbox.handler_block_by_func(self._on_app_row_selected)
@@ -283,7 +289,8 @@ class PermissionsPageController:
             return
 
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        title = Gtk.Label(label=f"{app.name} ({snap.app_id})", xalign=0)
+        title = Gtk.Label(label=app.name, xalign=0)
+        title.set_tooltip_text(snap.app_id)
         title.get_style_context().add_class("kit-section-title")
         title.set_line_wrap(True)
         title.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
@@ -314,6 +321,7 @@ class PermissionsPageController:
             )
 
         perm_card = settings_group()
+        perm_card.pack_start(information_row(self._tr("Uygulama kimliği", "Application ID"), snap.app_id), False, False, 0)
         perm_card.pack_start(information_row(self._tr("Dosya Sistemi", "Filesystems"), ", ".join(snap.filesystems) or self._tr("Yok", "None")), False, False, 0)
         perm_card.pack_start(information_row(self._tr("Soketler", "Sockets"), ", ".join(snap.sockets) or self._tr("Yok", "None")), False, False, 0)
         perm_card.pack_start(information_row(self._tr("Cihazlar", "Devices"), ", ".join(snap.devices) or self._tr("Yok", "None")), False, False, 0)
@@ -328,7 +336,7 @@ class PermissionsPageController:
 
         # User override editor
         edit_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        edit_card.get_style_context().add_class("kit-card")
+        edit_card.get_style_context().add_class("studio-detail-panel")
         elbl = Gtk.Label(label=self._tr("Kullanıcı İzinlerini Düzenle", "Edit User Permissions"), xalign=0, wrap=True)
         elbl.get_style_context().add_class("kit-card-title")
         edit_card.pack_start(elbl, False, False, 0)
@@ -353,16 +361,15 @@ class PermissionsPageController:
         val_entry.get_accessible().set_name(self._tr("İzin değeri", "Permission value"))
         fields.pack_start(val_entry, True, True, 0)
         form.pack_start(fields, False, False, 0)
-        actions = responsive_flowbox(max_per_line=2)
-        actions.set_halign(Gtk.Align.START)
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
 
         allow_btn = Gtk.Button(label=self._tr("İzin Ver", "Allow"))
         allow_btn.get_style_context().add_class("suggested-action")
         deny_btn = Gtk.Button(label=self._tr("Kaldır", "Deny"))
         allow_btn.connect("clicked", lambda _b: self._apply_override(snap.app_id, cat_combo.get_active_id() or "filesystem", val_entry.get_text(), True))
         deny_btn.connect("clicked", lambda _b: self._apply_override(snap.app_id, cat_combo.get_active_id() or "filesystem", val_entry.get_text(), False))
-        actions.add(allow_btn)
-        actions.add(deny_btn)
+        actions.pack_start(allow_btn, False, False, 0)
+        actions.pack_start(deny_btn, False, False, 0)
         form.pack_start(actions, False, False, 0)
         edit_card.pack_start(form, False, False, 0)
 

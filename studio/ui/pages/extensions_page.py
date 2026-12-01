@@ -24,7 +24,7 @@ from studio.extensions.manager import (
     uninstall_user_extension,
 )
 from studio.extensions.models import ExtensionCatalogItem, ExtensionInfo
-from studio.ui.components import status_badge
+from studio.ui.components import compact_toolbar, status_badge
 
 
 class ExtensionsPageController:
@@ -56,7 +56,7 @@ class ExtensionsPageController:
         self._destroyed = True
 
     def _build_ui(self) -> None:
-        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        actions = compact_toolbar()
         self.refresh_btn = Gtk.Button(label=self._tr("Yenile", "Refresh"))
         self.refresh_btn.get_style_context().add_class("kit-secondary-action")
         self.refresh_btn.connect("clicked", lambda _b: self.reload_async())
@@ -153,6 +153,7 @@ class ExtensionsPageController:
             return
         self._busy = True
         self.refresh_btn.set_sensitive(False)
+        self._render_installed(self._supported)
 
         def worker() -> None:
             caps = detect_capabilities()
@@ -191,6 +192,16 @@ class ExtensionsPageController:
 
     def _render_installed(self, supported: bool) -> None:
         self._clear_box(self.installed_list)
+        if self._busy and not self._has_loaded:
+            self.installed_list.pack_start(
+                empty_state(
+                    self._tr("Eklentiler yükleniyor…", "Loading extensions…"),
+                    self._tr("GNOME Shell eklentileri taranıyor.", "Scanning installed GNOME Shell extensions."),
+                    icon_name="emblem-synchronizing-symbolic",
+                ), False, False, 0,
+            )
+            self.installed_list.show_all()
+            return
         if not supported and not self.extensions:
             self.installed_list.pack_start(
                 empty_state(
@@ -244,7 +255,7 @@ class ExtensionsPageController:
 
     def _build_extension_row(self, ext: ExtensionInfo) -> Gtk.Widget:
         card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        card.get_style_context().add_class("kit-card")
+        card.get_style_context().add_class("studio-detail-panel")
         card.set_margin_top(2)
         card.set_margin_bottom(2)
 
@@ -468,7 +479,20 @@ class ExtensionsPageController:
 
     def _render_updates(self) -> None:
         self._clear_box(self.updates_list)
-        incompat = [e for e in self.extensions if not e.compatible or e.error]
+        if not self._supported:
+            self.updates_list.pack_start(
+                empty_state(
+                    self._tr("Uyumluluk doğrulanamadı", "Compatibility could not be verified"),
+                    self._tr(
+                        "GNOME Shell sürümü algılanmadığı için eklentiler uyumlu kabul edilmedi.",
+                        "A GNOME Shell version was not detected, so extensions are not assumed compatible.",
+                    ),
+                    icon_name="dialog-information-symbolic",
+                ), False, False, 0,
+            )
+            self.updates_list.show_all()
+            return
+        incompat = [e for e in self.extensions if e.state == "UNKNOWN" or not e.compatible or e.error]
         if not incompat:
             self.updates_list.pack_start(
                 empty_state(

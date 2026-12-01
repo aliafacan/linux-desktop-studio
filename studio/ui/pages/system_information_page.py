@@ -13,6 +13,7 @@ from zorin_ui.gtk3 import page_header
 from studio.system_info.collector import collect_system_snapshot
 from studio.system_info.exporter import export_system_report
 from studio.system_info.models import SystemSnapshot
+from studio.system_info.presentation import desktop_name, device_model, session_name
 from studio.ui.components import information_row, section_title, settings_group
 
 
@@ -126,6 +127,17 @@ class SystemInformationPageController:
         self.content_box.pack_start(section, False, False, 0)
         return section
 
+    def _usage_row(self, title: str, used: int, total: int) -> Gtk.Box:
+        row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        row.pack_start(information_row(title, f"{_fmt_gib(used)} / {_fmt_gib(total)}"), False, False, 0)
+        progress = Gtk.ProgressBar(fraction=min(1.0, max(0.0, used / total)))
+        progress.get_accessible().set_name(title)
+        progress.set_margin_start(12)
+        progress.set_margin_end(12)
+        progress.set_margin_bottom(10)
+        row.pack_start(progress, False, False, 0)
+        return row
+
     def _render(self) -> None:
         self._clear_box(self.content_box)
         snap = self.snapshot
@@ -136,11 +148,20 @@ class SystemInformationPageController:
         unknown = tr("Bilinmiyor", "Unknown")
         unavailable = tr("Kullanılamıyor", "Not available")
         general = snap.general
-        self._group(tr("İşletim sistemi ve oturum", "Operating system and session"), [
-            (tr("Dağıtım", "Distribution"), general.distro or unknown),
-            (tr("Masaüstü", "Desktop"), general.desktop_env or unknown),
-            (tr("Oturum türü", "Session type"), general.session_type or unknown),
-        ])
+        identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        identity.get_style_context().add_class("kit-card")
+        icon = Gtk.Image.new_from_icon_name("computer-symbolic", Gtk.IconSize.DIALOG)
+        icon.set_pixel_size(38)
+        identity.pack_start(icon, False, False, 0)
+        labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        labels.pack_start(section_title(device_model() or general.distro or unknown), False, False, 0)
+        desktop = desktop_name(general.desktop_env) or unknown
+        session = session_name(general.session_type) or unknown
+        label = Gtk.Label(label=" · ".join(filter(None, (general.distro, desktop, session))), xalign=0, wrap=True)
+        label.get_style_context().add_class("dim-label")
+        labels.pack_start(label, False, False, 0)
+        identity.pack_start(labels, True, True, 0)
+        self.content_box.pack_start(identity, False, False, 0)
 
         cpu = snap.cpu
         cpu_rows = [
@@ -154,10 +175,13 @@ class SystemInformationPageController:
         self._group(tr("İşlemci", "Processor"), cpu_rows)
 
         memory = snap.memory
-        self._group(tr("Bellek", "Memory"), [
-            (tr("Kullanılan / toplam", "Used / total"), f"{_fmt_gib(memory.used_bytes)} / {_fmt_gib(memory.total_bytes)}" if memory.total_bytes else unavailable),
+        memory_section = self._group(tr("Bellek", "Memory"), [
             (tr("Kullanılabilir", "Available"), _fmt_gib(memory.available_bytes) if memory.total_bytes else unavailable),
         ])
+        if memory.total_bytes > 0:
+            memory_section.pack_start(self._usage_row(
+                tr("Kullanılan bellek", "Memory used"), memory.used_bytes, memory.total_bytes,
+            ), False, False, 0)
 
         graphics = []
         for idx, gpu in enumerate(snap.gpus, start=1):
@@ -170,11 +194,19 @@ class SystemInformationPageController:
                 graphics.append((tr("Sıcaklık", "Temperature"), f"{gpu.temperature_c:.0f} °C"))
         self._group(tr("Grafik", "Graphics"), graphics or [("GPU", unavailable)])
 
-        storage = [
-            (f"{mount.mount_point} ({mount.fstype})", f"{_fmt_gib(mount.used_bytes)} / {_fmt_gib(mount.total_bytes)}")
-            for mount in snap.storage
-        ]
-        self._group(tr("Depolama", "Storage"), storage or [(tr("Diskler", "Drives"), unavailable)])
+        if snap.storage:
+            storage = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            storage.pack_start(section_title(tr("Depolama", "Storage")), False, False, 0)
+            volumes = settings_group()
+            for mount in snap.storage:
+                label = f"{mount.mount_point} ({mount.fstype})"
+                row = (self._usage_row(label, mount.used_bytes, mount.total_bytes)
+                       if mount.total_bytes > 0 else information_row(label, unavailable))
+                volumes.pack_start(row, False, False, 0)
+            storage.pack_start(volumes, False, False, 0)
+            self.content_box.pack_start(storage, False, False, 0)
+        else:
+            self._group(tr("Depolama", "Storage"), [(tr("Diskler", "Drives"), unavailable)])
 
         battery = snap.battery
         battery_status = {

@@ -7,6 +7,30 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Pango
 
+
+def compact_button(label: str, icon_name: str | None = None, *, tooltip: str = "") -> Gtk.Button:
+    """Natural-width GTK action button, optionally with a symbolic icon."""
+    button = Gtk.Button(label=label)
+    button.set_halign(Gtk.Align.START)
+    if icon_name:
+        button.set_image(Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.BUTTON))
+        button.set_always_show_image(True)
+    if tooltip:
+        button.set_tooltip_text(tooltip)
+    return button
+
+
+def compact_toolbar(*widgets: Gtk.Widget) -> Gtk.Box:
+    """A left-aligned toolbar for compact page actions."""
+    toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+    toolbar.set_halign(Gtk.Align.START)
+    toolbar.get_style_context().add_class("studio-toolbar")
+    for widget in widgets:
+        widget.set_valign(Gtk.Align.CENTER)
+        toolbar.pack_start(widget, False, False, 0)
+    return toolbar
+
+
 def status_badge(text: str, role: str = "info") -> Gtk.Label:
     """Create a compact semantic status badge using Zorin UI Kit tokens."""
     lbl = Gtk.Label(label=text)
@@ -63,6 +87,13 @@ def setting_row(title: str, control: Gtk.Widget, description: str = "") -> Gtk.B
     row.pack_start(labels, True, True, 0)
     row.pack_end(control, False, False, 0)
     return row
+
+
+def detail_panel() -> Gtk.Box:
+    """Quiet surface for the selected item's useful details and actions."""
+    panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    panel.get_style_context().add_class("studio-detail-panel")
+    return panel
 
 
 def information_row(title: str, value: str) -> Gtk.Box:

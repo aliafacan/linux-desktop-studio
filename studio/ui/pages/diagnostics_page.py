@@ -11,7 +11,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango
 
 from zorin_ui.gtk3 import empty_state, page_header
 
-from studio.core.app_inventory import detect_broken_desktop_entries, open_in_sourcedock_details
+from studio.core.app_inventory import detect_broken_desktop_entries, desktop_id_for_app
 from studio.core.atomic_io import atomic_write_text
 from studio.startup.diagnostics import DiagnosticItem, collect_diagnostics
 from studio.startup.journal_reader import export_journal_text, query_user_journal
@@ -475,7 +475,7 @@ class DiagnosticsPageController:
             assoc_app = self._associated_app_for_source(item.source)
             if assoc_app is not None:
                 btn_sd = Gtk.Button(label=self._tr("SourceDock'ta incele", "Inspect in SourceDock"))
-                btn_sd.connect("clicked", lambda _b, a=assoc_app: open_in_sourcedock_details(a))
+                btn_sd.connect("clicked", lambda _b, a=assoc_app: self.window.request_sourcedock("details", desktop_id_for_app(a)))
                 nav_row.add(btn_sd)
             col.pack_start(nav_row, False, False, 0)
 

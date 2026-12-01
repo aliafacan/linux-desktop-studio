@@ -82,3 +82,15 @@ def test_anonymize_text_and_export_formats() -> None:
     assert "# Zorin Desktop Studio" in md
     js = json.loads(export_system_report(snap, fmt="json", anonymize=True))
     assert js["general"]["hostname"] == "[HOST]"
+
+
+def test_cpu_utilization_uses_counter_deltas(tmp_path):
+    from studio.system_info.presentation import cpu_counters, cpu_utilization
+
+    proc_stat = tmp_path / "stat"
+    proc_stat.write_text("cpu  10 0 10 70 10 0 0 0 0 0\n")
+    first = cpu_counters(proc_stat)
+    proc_stat.write_text("cpu  20 0 20 80 20 0 0 0 0 0\n")
+    assert cpu_utilization(first, cpu_counters(proc_stat)) == 0.5
+    assert cpu_utilization(first, first) is None
+    assert cpu_utilization(None, first) is None

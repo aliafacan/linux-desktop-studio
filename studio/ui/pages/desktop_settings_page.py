@@ -26,26 +26,26 @@ _CATEGORY_LABELS: tuple[tuple[str, str, str], ...] = (
 )
 
 _SETTING_LABELS: dict[str, tuple[str, str]] = {
-    "wm_focus_mode": ("Pencere Odaklanma Modu", "Window Focus Mode"),
-    "wm_button_layout": ("Başlık Çubuğu Düğme Düzeni", "Titlebar Button Layout"),
-    "wm_double_click": ("Başlık Çubuğu Çift Tıklama", "Titlebar Double-Click Action"),
-    "mutter_center_new_windows": ("Yeni Pencereleri Ortala", "Center New Windows"),
+    "wm_focus_mode": ("Pencere odaklanma davranışı", "Window focus behavior"),
+    "wm_button_layout": ("Başlık çubuğu düğmeleri", "Title bar buttons"),
+    "wm_double_click": ("Başlık çubuğuna çift tıklama", "Titlebar Double-Click Action"),
+    "mutter_center_new_windows": ("Yeni pencereleri ortala", "Center New Windows"),
     "mutter_attach_modal_dialogs": ("Modal Diyalogları Pencereye Bağla", "Attach Modal Dialogs"),
-    "interface_enable_animations": ("Arayüz Animasyonları", "Interface Animations"),
-    "interface_color_scheme": ("Sistem Renk Tercihi (OS)", "System Color Scheme (OS)"),
-    "interface_text_scaling": ("Metin Ölçeği", "Text Scaling Factor"),
-    "interface_font_name": ("Arayüz Yazı Tipi", "Interface Font"),
-    "interface_cursor_size": ("İmleç Boyutu", "Cursor Size"),
-    "interface_cursor_theme": ("İmleç Teması", "Cursor Theme"),
-    "mouse_speed": ("Fare Hızı", "Mouse Pointer Speed"),
-    "mouse_natural_scroll": ("Fare Doğal Kaydırma", "Mouse Natural Scrolling"),
-    "touchpad_tap_to_click": ("Touchpad Dokunarak Tıklama", "Touchpad Tap-to-Click"),
-    "touchpad_natural_scroll": ("Touchpad Doğal Kaydırma", "Touchpad Natural Scrolling"),
-    "touchpad_speed": ("Touchpad Hızı", "Touchpad Speed"),
-    "keyboard_repeat": ("Tuş Tekrarı", "Key Repeat"),
+    "interface_enable_animations": ("Arayüz animasyonları", "Interface animations"),
+    "interface_color_scheme": ("Sistem renk teması", "System color theme"),
+    "interface_text_scaling": ("Metin ölçeği", "Text Scaling Factor"),
+    "interface_font_name": ("Arayüz yazı tipi", "Interface Font"),
+    "interface_cursor_size": ("İmleç boyutu", "Cursor Size"),
+    "interface_cursor_theme": ("İmleç teması", "Cursor Theme"),
+    "mouse_speed": ("Fare hızı", "Mouse Pointer Speed"),
+    "mouse_natural_scroll": ("Farede doğal kaydırma", "Mouse Natural Scrolling"),
+    "touchpad_tap_to_click": ("Dokunmatik yüzeye dokunarak tıklama", "Touchpad Tap-to-Click"),
+    "touchpad_natural_scroll": ("Dokunmatik yüzeyde doğal kaydırma", "Touchpad Natural Scrolling"),
+    "touchpad_speed": ("Dokunmatik yüzey hızı", "Touchpad Speed"),
+    "keyboard_repeat": ("Tuş tekrarı", "Key Repeat"),
     "keyboard_delay": ("Tuş Tekrar Gecikmesi (ms)", "Key Repeat Delay (ms)"),
-    "mutter_dynamic_workspaces": ("Dinamik Çalışma Alanları", "Dynamic Workspaces"),
-    "wm_num_workspaces": ("Sabit Çalışma Alanı Sayısı", "Number of Workspaces"),
+    "mutter_dynamic_workspaces": ("Dinamik çalışma alanları", "Dynamic Workspaces"),
+    "wm_num_workspaces": ("Sabit çalışma alanı sayısı", "Number of Workspaces"),
     "mutter_workspaces_primary_only": ("Çalışma Alanları Yalnızca Ana Ekranda", "Workspaces on Primary Display Only"),
 }
 
@@ -56,8 +56,8 @@ _SETTING_DESCRIPTIONS = {
         "Use animations for window and desktop transitions.",
     ),
     "wm_button_layout": (
-        "Düğme adlarını virgülle, sol ve sağ tarafı iki noktayla ayırın.",
-        "Separate button names with commas and the left and right sides with a colon.",
+        "Pencere düğmelerinin yerini seçin.",
+        "Choose where the window buttons appear.",
     ),
     "mutter_dynamic_workspaces": (
         "Çalışma alanlarını kullanımınıza göre ekler ve kaldırır.",
@@ -79,6 +79,14 @@ _CHOICE_LABELS = {
 }
 
 
+def _move_layout_button(layout: str, button: str, side: str) -> str:
+    left, _, right = layout.partition(":")
+    sides = [[item for item in value.split(",") if item and item != button] for value in (left, right)]
+    if side in {"left", "right"}:
+        sides[side == "right"].append(button)
+    return ":".join(",".join(values) for values in sides)
+
+
 class DesktopSettingsPageController:
     """GTK3 controller for capability-gated GSettings Desktop Settings."""
 
@@ -97,6 +105,7 @@ class DesktopSettingsPageController:
         self.previous_values: dict[str, Any] = {}
         self._draft_entries: dict[str, Gtk.Entry] = {}
         self._undo_buttons: dict[str, Gtk.Button] = {}
+        self._technical: Gtk.Expander | None = None
         self._has_loaded = False
         self._busy = False
         self._destroyed = False
@@ -164,6 +173,9 @@ class DesktopSettingsPageController:
         self._has_loaded = True
         self.refresh_btn.set_sensitive(True)
         self.supported = items
+        for desc, value in items:
+            if desc.setting_id in self.previous_values and self.previous_values[desc.setting_id] == value:
+                del self.previous_values[desc.setting_id]
         self._render()
         return False
 
@@ -171,6 +183,8 @@ class DesktopSettingsPageController:
         drafts = {key: entry.get_text() for key, entry in self._draft_entries.items()} if preserve_drafts else {}
         self._draft_entries.clear()
         self._undo_buttons.clear()
+        expanded = self._technical is not None and self._technical.get_expanded()
+        self._technical = None
         self._clear_box(self.content_box)
         if not self.supported:
             self.content_box.pack_start(
@@ -206,6 +220,18 @@ class DesktopSettingsPageController:
             section.pack_start(group, False, False, 0)
             self.content_box.pack_start(section, False, False, 0)
 
+        advanced = self._technical = Gtk.Expander(
+            label=self._tr("Teknik değerler ve varsayılanlar", "Technical values and defaults"),
+            expanded=expanded,
+        )
+        technical = settings_group()
+        for desc, _value in self.supported:
+            title = self._tr(*_SETTING_LABELS.get(desc.setting_id, (desc.key, desc.key)))
+            reset = Gtk.Button(label=self._tr("Varsayılanı yükle", "Restore default"))
+            reset.connect("clicked", lambda _button, setting=desc: self._reset(setting))
+            technical.pack_start(setting_row(title, reset, f"{desc.schema} / {desc.key}"), False, False, 0)
+        advanced.add(technical)
+        self.content_box.pack_start(advanced, False, False, 0)
         self.content_box.show_all()
 
     def _build_setting_row(self, desc: DesktopSettingDescriptor, current_val: Any) -> Gtk.Widget:
@@ -213,7 +239,13 @@ class DesktopSettingsPageController:
         description = self._tr(*_SETTING_DESCRIPTIONS.get(desc.setting_id, ("", "")))
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
 
-        if desc.value_type == "bool":
+        if desc.setting_id == "interface_font_name":
+            control = Gtk.FontButton(font=str(current_val))
+            control.connect("font-set", lambda font: self._apply(desc, font.get_font()))
+        elif desc.setting_id == "wm_button_layout":
+            control = Gtk.Button(label=self._tr("Düzenle", "Edit layout"))
+            control.connect("clicked", lambda _button: self._edit_titlebar_layout(desc))
+        elif desc.value_type == "bool":
             control = Gtk.Switch(active=bool(current_val))
             control.connect("state-set", lambda _switch, state: not self._apply(desc, bool(state)))
         elif desc.value_type == "enum":
@@ -241,17 +273,52 @@ class DesktopSettingsPageController:
         control.get_accessible().set_name(title)
         actions.pack_start(control, False, False, 0)
         undo = self._icon_action("edit-undo-symbolic", self._tr("Geri Al", "Undo"), self._revert, desc)
-        undo.set_sensitive(desc.setting_id in self.previous_values)
+        undo.set_no_show_all(True)
+        undo.set_visible(desc.setting_id in self.previous_values)
         self._undo_buttons[desc.setting_id] = undo
         actions.pack_start(undo, False, False, 0)
-        reset = self._icon_action(
-            "view-refresh-symbolic",
-            self._tr("Varsayılanı Geri Yükle", "Restore Default"),
-            self._reset,
-            desc,
-        )
-        actions.pack_start(reset, False, False, 0)
         return setting_row(title, actions, description)
+
+    def _edit_titlebar_layout(self, desc: DesktopSettingDescriptor) -> None:
+        current = next((str(value) for setting, value in self.supported if setting == desc), ":")
+        dialog = Gtk.Dialog(
+            title=self._tr("Başlık çubuğu düğmeleri", "Title bar buttons"),
+            transient_for=self.window, modal=True, destroy_with_parent=True,
+        )
+        dialog.get_style_context().add_class("kit-window")
+        dialog.add_button(self._tr("İptal", "Cancel"), Gtk.ResponseType.CANCEL)
+        apply = dialog.add_button(self._tr("Uygula", "Apply"), Gtk.ResponseType.APPLY)
+        apply.get_style_context().add_class("suggested-action")
+        form = dialog.get_content_area()
+        form.set_spacing(8)
+        form.set_border_width(12)
+        group = settings_group()
+        form.pack_start(group, False, False, 0)
+
+        raw = Gtk.Entry(text=current, width_chars=26)
+        raw.get_accessible().set_name(self._tr("Ham yerleşim değeri", "Raw layout value"))
+        left, _, right = current.partition(":")
+        for token, labels in (
+            ("close", ("Kapat", "Close")), ("minimize", ("Küçült", "Minimize")),
+            ("maximize", ("Büyüt", "Maximize")), ("appmenu", ("Uygulama menüsü", "Application menu")),
+        ):
+            combo = Gtk.ComboBoxText()
+            for key, position in (("left", ("Sol", "Left")), ("right", ("Sağ", "Right")),
+                                  ("hidden", ("Gizli", "Hidden"))):
+                combo.append(key, self._tr(*position))
+            combo.set_active_id("left" if token in left.split(",") else "right" if token in right.split(",") else "hidden")
+            combo.connect("changed", lambda widget, button=token: raw.set_text(
+                _move_layout_button(raw.get_text(), button, widget.get_active_id() or "hidden"),
+            ))
+            group.pack_start(setting_row(self._tr(*labels), combo), False, False, 0)
+
+        technical = Gtk.Expander(label=self._tr("Ham yerleşim değeri", "Raw layout value"))
+        technical.add(raw)
+        form.pack_start(technical, False, False, 0)
+        dialog.show_all()
+        if dialog.run() == Gtk.ResponseType.APPLY and raw.get_text() != current:
+            self._apply(desc, raw.get_text())
+        dialog.destroy()
 
     def _icon_action(self, icon: str, label: str, callback, desc: DesktopSettingDescriptor) -> Gtk.Button:
         button = Gtk.Button.new_from_icon_name(resolve_symbolic_icon(icon), Gtk.IconSize.MENU)
@@ -272,9 +339,14 @@ class DesktopSettingsPageController:
         )
         if result.ok:
             if remember:
-                self.previous_values.setdefault(desc.setting_id, result.previous_value)
-                if desc.setting_id in self._undo_buttons:
-                    self._undo_buttons[desc.setting_id].set_sensitive(True)
+                previous = self.previous_values.get(desc.setting_id, result.previous_value)
+                if previous == result.verified_value:
+                    self.previous_values.pop(desc.setting_id, None)
+                else:
+                    self.previous_values[desc.setting_id] = previous
+                undo = self._undo_buttons.get(desc.setting_id)
+                if undo is not None:
+                    undo.set_visible(desc.setting_id in self.previous_values)
             self.supported = [
                 (setting, result.verified_value if setting.setting_id == desc.setting_id else saved)
                 for setting, saved in self.supported
@@ -293,7 +365,13 @@ class DesktopSettingsPageController:
             self.reload_async()
 
     def _reset(self, desc: DesktopSettingDescriptor) -> None:
+        previous = next((value for setting, value in self.supported if setting == desc), None)
         ok = self.service.adapter.reset_key(desc.schema, desc.key)
+        if ok:
+            self.previous_values.setdefault(desc.setting_id, previous)
+            self._show_banner(self._tr("Varsayılan değer yüklendi.", "Default restored."))
+        else:
+            self._show_banner(self._tr("Varsayılan değer yüklenemedi.", "Could not restore the default."), "error")
         self.history_store.record(
             category="desktop_settings",
             action="reset",

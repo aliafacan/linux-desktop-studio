@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
+import logging
 import os
 import re
 import threading
@@ -26,11 +27,10 @@ from zorin_ui.gtk3 import (
 from studio.core.app_inventory import (
     detect_distro_info,
     export_inventory_json,
-    find_sourcedock_binary,
-    open_in_sourcedock_details,
-    open_sourcedock_updates,
+    desktop_id_for_app,
 )
 from studio.core.history import ActionHistoryStore
+from studio.core.sourcedock_launch import LaunchResult, SourceDockLauncher
 from studio.ui.components import information_row, setting_row, settings_group
 from studio.ui.navigation import (
     DESTINATIONS, FOOTER_ITEMS, NAV_GROUPS, PAGE_ORDER, TAB_LABEL_KEYS, resolve_destination,
@@ -77,6 +77,8 @@ from theme import get_theme_css
 
 _SPACING = load_tokens("desktop-studio").spacing
 _COMPACT_SIDEBAR_THRESHOLD = 920
+_READING_WIDTH = 1010
+_LOG = logging.getLogger(__name__)
 
 
 _AC_ICON = 0
@@ -441,6 +443,10 @@ class IconSettingsWindow(Gtk.Window):
         self.applications_loading = False
         self.applications_busy = False
         self._destroyed = False
+        self._sourcedock_launcher = SourceDockLauncher()
+        self._sourcedock_status = ""
+        self._sourcedock_request_id = 0
+        self._sourcedock_pending = None
         self.application_filter_buttons: dict[str, Gtk.ToggleButton] = {}
         self.filtered_applications: list[UnifiedApplication] = []
         self._compact_sidebar: bool | None = None
@@ -540,7 +546,7 @@ class IconSettingsWindow(Gtk.Window):
         self.header.get_style_context().add_class("kit-headerbar")
         self.header.set_show_close_button(True)
         self.header.set_decoration_layout(":minimize,maximize,close")
-        self.header.set_title("Desktop Studio")
+        self.header.set_title("")
         self.set_titlebar(self.header)
 
         root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -603,9 +609,18 @@ class IconSettingsWindow(Gtk.Window):
             self.sidebar_footer.pack_start(btn, False, False, 0)
             self._nav_labels[item.key] = lbl
 
+        main_area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        root.pack_start(main_area, True, True, 0)
+        self.sourcedock_feedback = Gtk.InfoBar(show_close_button=True)
+        self.sourcedock_feedback.set_no_show_all(True)
+        self.sourcedock_feedback.connect("response", lambda bar, _response: bar.hide())
+        self.sourcedock_feedback_label = Gtk.Label(wrap=True, xalign=0)
+        self.sourcedock_feedback.get_content_area().add(self.sourcedock_feedback_label)
+        self.sourcedock_feedback_label.show()
+        main_area.pack_start(self.sourcedock_feedback, False, False, 0)
         self.pages = Gtk.Stack()
         self.pages.set_homogeneous(False)
-        root.pack_start(self.pages, True, True, 0)
+        main_area.pack_start(self.pages, True, True, 0)
 
         self._page_builders: dict[str, Gtk.Box] = {}
         self._page_scrollers: dict[str, Gtk.ScrolledWindow] = {}
@@ -626,6 +641,9 @@ class IconSettingsWindow(Gtk.Window):
                 page_box.set_margin_start(_SPACING["xl"])
                 page_box.set_margin_end(_SPACING["xl"])
                 scroller.add(page_box)
+                if page_key in {"overview", "system_information", "desktop_settings", "power", "help"}:
+                    page_box.set_halign(Gtk.Align.CENTER)
+                    scroller.connect("size-allocate", self._fit_reading_page, page_box)
                 self._page_builders[page_key] = page_box
                 if item.pages:
                     label = Gtk.Label()
@@ -663,6 +681,12 @@ class IconSettingsWindow(Gtk.Window):
         self._set_sidebar_compact(False)
         self.connect("map", self._on_shell_mapped)
 
+    @staticmethod
+    def _fit_reading_page(_scroller: Gtk.ScrolledWindow, allocation: Gdk.Rectangle, page: Gtk.Box) -> None:
+        width = min(_READING_WIDTH, max(1, allocation.width - 2 * _SPACING["xl"] - 12))
+        if page.get_size_request()[0] != width:
+            page.set_size_request(width, -1)
+
     def _on_shell_mapped(self, _window: Gtk.Window) -> None:
         self._navigate_to(self._current_page_key)
 
@@ -699,6 +723,7 @@ class IconSettingsWindow(Gtk.Window):
 
     def _activate_page(self, page_key: str, destination_key: str) -> None:
         self._current_page_key = page_key
+        self.header.set_title(self._nav_labels[destination_key].get_text())
         for key, btn in self._nav_buttons.items():
             btn.handler_block_by_func(self._on_nav_clicked)
             btn.set_active(key == destination_key)
@@ -816,8 +841,30 @@ class IconSettingsWindow(Gtk.Window):
     def _build_help_page(self, container: Gtk.Box) -> None:
         self.help_header = page_header()
         container.pack_start(self.help_header, False, False, 0)
-        self.help_cards_box = settings_group()
-        container.pack_start(self.help_cards_box, False, False, 0)
+        identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        identity.get_style_context().add_class("kit-card")
+        image = Gtk.Image.new_from_icon_name(APP_ICON_NAME, Gtk.IconSize.DIALOG)
+        image.set_pixel_size(48)
+        identity.pack_start(image, False, False, 0)
+        product = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        title = Gtk.Label(label="Zorin Desktop Studio", xalign=0)
+        title.get_style_context().add_class("kit-section-title")
+        product.pack_start(title, False, False, 0)
+        product.pack_start(Gtk.Label(label=f"{APP_VERSION} · MIT", xalign=0), False, False, 0)
+        identity.pack_start(product, True, True, 0)
+        container.pack_start(identity, False, False, 0)
+
+        self.help_links = []
+        repo = "https://github.com/aliafacan/zorin-desktop-studio"
+        for uri, label_key in (
+            (repo, "help_repo"),
+            (f"{repo}#readme", "help_documentation"),
+            (f"{repo}/issues", "help_issue_tracker"),
+        ):
+            link = Gtk.LinkButton(uri=uri)
+            link.set_halign(Gtk.Align.START)
+            container.pack_start(link, False, False, 0)
+            self.help_links.append((link, label_key))
 
     def _build_settings_page(self, container: Gtk.Box) -> None:
         self.icon_settings_page = IconSettingsPageController(self, container)
@@ -1094,7 +1141,8 @@ class IconSettingsWindow(Gtk.Window):
 
     def _refresh_texts(self) -> None:
         language = self.preferences.language
-        self.header.set_title("Desktop Studio")
+        if self._sourcedock_status:
+            self.sourcedock_feedback_label.set_text(t(language, self._sourcedock_status))
         self.sidebar_toggle.set_tooltip_text(t(language, "sidebar_toggle_tooltip"))
         self.sidebar_toggle.get_accessible().set_name(t(language, "sidebar_toggle_tooltip"))
 
@@ -1157,16 +1205,10 @@ class IconSettingsWindow(Gtk.Window):
             holder.show_all()
 
         self.help_header.set_texts(t(language, "help_title"), t(language, "help_subtitle"))
-        for child in self.help_cards_box.get_children():
-            self.help_cards_box.remove(child)
-        for title_key, value in (
-            ("help_version", APP_VERSION),
-            ("help_license", "MIT"),
-            ("help_repo", "https://github.com/aliafacan/zorin-desktop-studio"),
-            ("help_cli", "--restore-startup-layout, --watch-desktop"),
-        ):
-            self.help_cards_box.pack_start(information_row(t(language, title_key), value), False, False, 0)
-        self.help_cards_box.show_all()
+        for link, label_key in self.help_links:
+            link.set_label(t(language, label_key))
+        destination = resolve_destination(self._current_page_key)
+        self.header.set_title(self._nav_labels[destination.key].get_text())
 
         self.set_title("Desktop Studio")
         if hasattr(self, "icon_page_header"):
@@ -2150,10 +2192,70 @@ class IconSettingsWindow(Gtk.Window):
                 )
         dialog.destroy()
 
+    def startup_entry_for_app(self, app: UnifiedApplication):
+        desktop_id = desktop_id_for_app(app)
+        return next((entry for entry in self.startup_page.entries if entry.filename == desktop_id), None)
+
+    def open_startup_for_app(self, app: UnifiedApplication) -> None:
+        entry = self.startup_entry_for_app(app)
+        if entry is None:
+            return
+        controller = self.startup_page
+        controller.filter_buttons["all"].set_active(True)
+        controller.search_entry.set_text(entry.filename)
+        controller.search_entry.emit("search-changed")
+        self._navigate_to("startup")
+
+    def request_sourcedock(self, action: str, target=None, *, feedback: Gtk.Label | None = None) -> None:
+        """Start a SourceDock request and present its latest outcome in the active language."""
+        request = action, str(target or "")
+        if request == self._sourcedock_pending:
+            key = "sourcedock_already_in_flight"
+            self._update_sourcedock_feedback(key, Gtk.MessageType.INFO)
+            if feedback is not None:
+                feedback.set_text(t(self.preferences.language, key))
+            return
+        self._sourcedock_pending = request
+        self._sourcedock_request_id += 1
+        request_id = self._sourcedock_request_id
+        key = f"sourcedock_pending_{action}"
+        self._update_sourcedock_feedback(key, Gtk.MessageType.INFO)
+        if feedback is not None:
+            feedback.set_text(t(self.preferences.language, key))
+        _LOG.info("SourceDock request queued action=%s", action)
+        self._sourcedock_launcher.launch_async(
+            action, target,
+            callback=lambda result: GLib.idle_add(
+                self._finish_sourcedock_request, request_id, action, result, feedback,
+            ),
+        )
+
+    def _update_sourcedock_feedback(self, key: str, level: Gtk.MessageType) -> None:
+        self._sourcedock_status = key
+        self.sourcedock_feedback_label.set_text(t(self.preferences.language, key))
+        self.sourcedock_feedback.set_message_type(level)
+        self.sourcedock_feedback.show()
+
+    def _finish_sourcedock_request(
+        self, request_id: int, action: str, result: LaunchResult, feedback: Gtk.Label | None,
+    ) -> bool:
+        if self._destroyed:
+            return GLib.SOURCE_REMOVE
+        status = result.status.value
+        key = f"sourcedock_{status}"
+        _LOG.info("SourceDock request result action=%s status=%s elapsed_ms=%d", action, status, result.elapsed_ms)
+        if request_id == self._sourcedock_request_id:
+            self._sourcedock_pending = None
+            level = Gtk.MessageType.INFO if result.ok else Gtk.MessageType.WARNING
+            self._update_sourcedock_feedback(key, level)
+        if feedback is not None and feedback.get_parent() is not None:
+            feedback.set_text(t(self.preferences.language, key))
+        return GLib.SOURCE_REMOVE
+
     def on_open_selected_in_sourcedock(self, _btn: Gtk.Button) -> None:
         app = self._get_selected_application()
         if app is not None:
-            open_in_sourcedock_details(app)
+            self.request_sourcedock("details", desktop_id_for_app(app))
 
     def _on_destroy(self, _window: Gtk.Window) -> None:
         self._destroyed = True
