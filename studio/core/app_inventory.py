@@ -47,9 +47,10 @@ def install_scope(app: UnifiedApplication) -> str:
 
 def find_sourcedock_command() -> list[str] | None:
     """Detect SourceDock across native/DEB, Flatpak, or Flatpak host bridge."""
-    found = shutil.which("sourcedock")
-    if found:
-        return [found]
+    for name in ("sourcedock", "zorin-sourcedock"):
+        found = shutil.which(name)
+        if found:
+            return [found]
     fallback = Path("/usr/bin/sourcedock")
     if fallback.is_file() and os.access(fallback, os.X_OK):
         return [str(fallback)]
