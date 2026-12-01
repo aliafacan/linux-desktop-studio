@@ -13,11 +13,11 @@ This table records the honest status of every v3.0.0 feature across Backend, GTK
 | User Services (`services_page.py`) | Done | Done | Done | Yes | Yes | Yes |
 | Diagnostics (`diagnostics_page.py`) | Done | Done | Done | Yes | Yes | Yes |
 | Action History (`history_page.py`) | Done | Done | Done | Yes | Yes | Yes |
-| **GNOME Extensions** (`studio/extensions/`) | Done | **Missing** | **Not wired** | Backend only | Pending | Pending |
-| **System Information** (`studio/system_info/`) | Done | **Missing** | **Not wired** | Backend only | Pending | Pending |
-| **Desktop Settings** (`studio/desktop_settings/`) | Done | **Missing** | **Not wired** | Backend only | Pending | Pending |
-| **Power Management** (`studio/power/`) | Done | Partial (`power_page.py`) | Partial (`profiles_sleep.py` not wired) | Backend only for profiles/sleep | Pending | Pending |
-| **Flatpak Permissions** (`studio/permissions/`) | Done | **Missing** | **Not wired** | Backend only | Pending | Pending |
-| **System Maintenance** (`studio/maintenance/`) | Done | **Missing** | **Not wired** | Backend only | Pending | Pending |
-| **Workspace Profiles** (`studio/profiles/`) | Done | Partial (`profiles_page.py`) | Partial (`extensions` + `.pending_restore.json` recovery not wired) | Backend + basic UI | Pending | Pending |
-| **SourceDock Integration** (`studio/core/integration.py`) | Done (`v2`) | Partial | Partial (`--app-id` deep-link + UI triggers) | CLI contract tested | Pending | Pending |
+| **GNOME Extensions** (`studio/extensions/`) | Done | Done (`extensions_page.py`) | Done | Yes (`test_extensions_manager.py`, `test_ui_pages_functional.py`) | Pending manual GNOME Shell QA | Yes (`.deb`) |
+| **System Information** (`studio/system_info/`) | Done | Done (`system_information_page.py`) | Done | Yes (`test_system_info.py`, `test_ui_pages_functional.py`) | Pending manual hardware QA | Yes (`.deb`) |
+| **Desktop Settings** (`studio/desktop_settings/`) | Done | Done (`desktop_settings_page.py`) | Done | Yes (`test_desktop_settings.py`, `test_ui_pages_functional.py`) | Pending manual GSettings QA | Yes (`.deb`) |
+| **Power Management** (`studio/power/`) | Done | Done (`power_page.py`) | Done (`profiles_sleep.py` wired) | Yes (`test_power_management.py`, `test_power_profiles_sleep.py`) | Pending manual hibernate/Polkit QA | Yes (`.deb`) |
+| **Flatpak Permissions** (`studio/permissions/`) | Done | Done (`permissions_page.py`) | Done | Yes (`test_flatpak_permissions.py`, `test_ui_pages_functional.py`) | Pending manual Flatpak QA | Yes (`.deb`) |
+| **System Maintenance** (`studio/maintenance/`) | Done | Done (`maintenance_page.py`) | Done | Yes (`test_maintenance.py`, `test_ui_pages_functional.py`) | Pending manual QA | Yes (`.deb`) |
+| **Workspace Profiles** (`studio/profiles/`) | Done | Done (`profiles_page.py`) | Done (`extensions` + `.pending_restore.json` recovery wired) | Yes (`test_faz4_profiles.py`, `test_faz8_profile_migration.py`) | Pending manual QA | Yes (`.deb`) |
+| **SourceDock Integration** (`studio/core/integration.py`) | Done (`v2`) | Done (`--app-id`, buttons) | Done | Yes (`test_integration_contract.py`) | Pending paired QA with SourceDock | Yes (`.deb`) |

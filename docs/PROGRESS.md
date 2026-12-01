@@ -72,3 +72,11 @@
 - [x] Updated `.github/workflows/ci.yml` (`main` + `feat/**`, `compileall`, `pytest`, `.deb` `zorin_ui` verification)
 - [x] Created `README.md`, `README.tr.md`, `CONTRIBUTING.md`, and `THIRD_PARTY_NOTICES.md`
 - [x] Verified `compileall`, `82/82` pytest passing, and `bash build_deb.sh` (`dist/zorin-icon-settings_3.0.0_all.deb`)
+
+### UI Integration, Visual QA & Clean-Env Verification
+- [x] Built & wired 5 new GTK3 pages (`extensions_page.py`, `system_information_page.py`, `desktop_settings_page.py`, `permissions_page.py`, `maintenance_page.py`) + collapsible sidebar navigation + `--app-id` CLI deep-link
+- [x] Completed `power_page.py` (`profiles_sleep.py`), `profiles_page.py` (`.pending_restore.json` recovery banner), and `overview_page.py` quick links
+- [x] Added `tests/test_ui_pages_functional.py` (`86/86` pytest passing)
+- [x] Verified completely isolated `git archive HEAD` build (`compileall`, `--integration-capabilities`, `bash build_deb.sh`, `CLEAN_UI_OK 17`)
+- [x] Captured & inspected 14 light/dark screenshots in `artifacts/screenshots/v3-ui/`
+- [x] Added `AGENTS.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/` issue & PR templates

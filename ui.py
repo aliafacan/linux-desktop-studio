@@ -432,7 +432,7 @@ class IconSettingsWindow(Gtk.Window):
         self._nav_buttons: dict[str, Gtk.ToggleButton] = {}
         self._nav_labels: dict[str, Gtk.Label] = {}
         self._nav_group_labels: dict[str, Gtk.Label] = {}
-        self._nav_group_buttons: dict[str, Gtk.Button] = {}
+        self._nav_group_buttons: dict[str, Gtk.Widget] = {}
         self._nav_group_boxes: dict[str, Gtk.Box] = {}
         self._initial_app_id = initial_app_id
         self._current_page_key = initial_page if initial_page in PAGE_ORDER else "overview"
@@ -560,9 +560,8 @@ class IconSettingsWindow(Gtk.Window):
         self.sidebar_scroller.add(self.sidebar)
 
         for group_key, items in NAV_GROUPS:
-            group_btn = Gtk.Button()
-            group_btn.set_relief(Gtk.ReliefStyle.NONE)
-            group_btn.get_style_context().add_class("flat")
+            group_btn = Gtk.EventBox()
+            group_btn.set_visible_window(False)
             group_lbl = Gtk.Label(xalign=0)
             group_lbl.get_style_context().add_class("kit-caption")
             group_lbl.get_style_context().add_class("kit-sidebar-group")
@@ -574,7 +573,7 @@ class IconSettingsWindow(Gtk.Window):
             group_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             self.sidebar.pack_start(group_box, False, False, 0)
             self._nav_group_boxes[group_key] = group_box
-            group_btn.connect("clicked", self._on_toggle_nav_group, group_key)
+            group_btn.connect("button-press-event", self._on_toggle_nav_group, group_key)
 
             for item in items:
                 btn, lbl = self._make_nav_button(item.icon_name, is_toggle=True)
@@ -645,6 +644,7 @@ class IconSettingsWindow(Gtk.Window):
 
         self.connect("size-allocate", self._on_shell_size_allocate)
         self._navigate_to(self._current_page_key)
+        GLib.idle_add(lambda: self._navigate_to(self._current_page_key) or False)
 
     def _make_nav_button(self, icon_name: str, *, is_toggle: bool) -> tuple[Gtk.Button, Gtk.Label]:
         btn = Gtk.ToggleButton() if is_toggle else Gtk.Button()
@@ -758,10 +758,11 @@ class IconSettingsWindow(Gtk.Window):
                 gbox.set_visible(True)
         GLib.idle_add(self._queue_sidebar_reflow)
 
-    def _on_toggle_nav_group(self, _button: Gtk.Button, group_key: str) -> None:
+    def _on_toggle_nav_group(self, _widget: Gtk.Widget, _event, group_key: str) -> bool:
         gbox = self._nav_group_boxes.get(group_key)
         if gbox is not None:
             gbox.set_visible(not gbox.get_visible())
+        return True
 
     def _queue_sidebar_reflow(self) -> bool:
         if hasattr(self, "sidebar") and self.sidebar.get_visible():

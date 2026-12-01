@@ -131,6 +131,15 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   padding-left: 10px;
 }
 
+.kit-sidebar button.kit-sidebar-group-btn {
+  background: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+}
+
 .kit-sidebar button.kit-nav-btn:checked {
   background-color: alpha(@kit_accent, 0.16);
   border-color: alpha(@kit_accent, 0.45);
