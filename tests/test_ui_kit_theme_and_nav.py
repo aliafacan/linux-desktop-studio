@@ -16,6 +16,7 @@ def test_navigation_structure_complete():
         "applications",
         "startup",
         "services",
+        "power",
         "diagnostics",
         "profiles",
         "history",

@@ -39,6 +39,7 @@ from studio.ui.pages.applications_page import ApplicationsPageController
 from studio.ui.pages.icon_settings_page import IconSettingsPageController
 from studio.ui.pages.layouts_page import LayoutsPageController
 from studio.ui.pages.overview_page import OverviewPageController
+from studio.ui.pages.power_page import PowerPageController
 from studio.ui.pages.services_page import ServicesPageController
 from studio.ui.pages.shortcuts_page import ShortcutsPageController
 from studio.ui.pages.startup_page import StartupPageController
@@ -604,6 +605,7 @@ class IconSettingsWindow(Gtk.Window):
         self._build_applications_page(self._page_builders["applications"])
         self.startup_page = StartupPageController(self, self._page_builders["startup"], self.history_store)
         self.services_page = ServicesPageController(self, self._page_builders["services"], self.history_store)
+        self.power_page = PowerPageController(self, self._page_builders["power"], self.history_store)
         self.diagnostics_page = DiagnosticsPageController(self, self._page_builders["diagnostics"])
         self.profiles_page = ProfilesPageController(self, self._page_builders["profiles"], self.history_store)
         self.history_page = HistoryPageController(self, self._page_builders["history"], self.history_store)
@@ -637,6 +639,8 @@ class IconSettingsWindow(Gtk.Window):
             btn.handler_unblock_by_func(self._on_nav_clicked)
         if page_key == "services" and hasattr(self, "services_page") and not self.services_page.user_units:
             self.services_page.reload_async()
+        elif page_key == "power" and hasattr(self, "power_page") and not self.power_page._has_loaded:
+            self.power_page.reload_async()
         elif page_key == "diagnostics" and hasattr(self, "diagnostics_page"):
             self.diagnostics_page.reload_async()
         elif page_key == "profiles" and hasattr(self, "profiles_page"):
@@ -1141,6 +1145,8 @@ class IconSettingsWindow(Gtk.Window):
             self.startup_page.refresh_texts()
         if hasattr(self, "services_page"):
             self.services_page.refresh_texts()
+        if hasattr(self, "power_page"):
+            self.power_page.refresh_texts()
         if hasattr(self, "diagnostics_page"):
             self.diagnostics_page.refresh_texts()
         if hasattr(self, "profiles_page"):
