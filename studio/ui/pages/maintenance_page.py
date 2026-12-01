@@ -68,6 +68,11 @@ class MaintenancePageController:
         )
         self.container.pack_start(self.header, False, False, 0)
 
+        self.status = Gtk.Label(xalign=0, wrap=True)
+        self.status.get_style_context().add_class("dim-label")
+        self.container.pack_start(self.status, False, False, 0)
+        self._update_status()
+
         self.disk_health_link = Gtk.Button(halign=Gtk.Align.START)
         self.disk_health_link.set_no_show_all(True)
         self.disk_health_link.connect("clicked", lambda _button: self.window._navigate_to("disk_health"))
@@ -95,6 +100,7 @@ class MaintenancePageController:
             return
         self._busy = True
         self.refresh_btn.set_sensitive(False)
+        self._update_status()
 
         def worker() -> None:
             checks = collect_health_checks()
@@ -112,8 +118,25 @@ class MaintenancePageController:
         self.refresh_btn.set_sensitive(True)
         self.checks = checks
         self.candidates = candidates
+        self._update_status()
         self._render()
         return False
+
+    def _update_status(self) -> None:
+        if self._busy:
+            text = self._tr("Sistem denetleniyor…", "Checking system health…")
+        elif not self._has_loaded:
+            text = self._tr(
+                "Henüz tarama yapılmadı. Gerçek durumları görmek için taramayı başlatın.",
+                "No scan has run yet. Start a scan to see factual system status.",
+            )
+        else:
+            text = self._tr(
+                f"{len(self.checks)} sağlık denetimi · {len(self.candidates)} güvenli temizlik önerisi",
+                f"{len(self.checks)} health checks · {len(self.candidates)} safe cleanup suggestions",
+            )
+        self.status.set_text(text)
+        self.status.set_visible(bool(text))
 
     def _render(self) -> None:
         self._clear_box(self.content_box)
@@ -248,5 +271,6 @@ class MaintenancePageController:
                 "Inspect factual system health checks and perform user-confirmed safe cleanup.",
             ),
         )
+        self._update_status()
         if self._has_loaded:
             self._render()

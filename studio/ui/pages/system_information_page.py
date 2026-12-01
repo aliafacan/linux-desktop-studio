@@ -71,6 +71,32 @@ class SystemInformationPageController:
         self.container.pack_start(self.status, False, False, 0)
         self._show_status()
 
+        # Keep the most useful facts visible above the long technical report.
+        # These cards are deliberately populated only after the read-only
+        # collector returns; a placeholder never implies a zero value.
+        self.summary_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.summary_row.set_homogeneous(True)
+        self.summary_cards: dict[str, tuple[Gtk.Label, Gtk.Label]] = {}
+        for key, label in (
+            ("os", self._tr("İşletim sistemi", "Operating system")),
+            ("cpu", "CPU"),
+            ("memory", self._tr("Bellek", "Memory")),
+            ("battery", self._tr("Batarya", "Battery")),
+        ):
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            card.get_style_context().add_class("kit-card")
+            card.set_margin_bottom(4)
+            caption = Gtk.Label(label=label, xalign=0)
+            caption.get_style_context().add_class("dim-label")
+            value = Gtk.Label(label="—", xalign=0)
+            value.get_style_context().add_class("kit-card-title")
+            value.set_ellipsize(3)  # Pango.EllipsizeMode.END without another import
+            card.pack_start(caption, False, False, 0)
+            card.pack_start(value, False, False, 0)
+            self.summary_row.pack_start(card, True, True, 0)
+            self.summary_cards[key] = caption, value
+        self.container.pack_start(self.summary_row, False, False, 0)
+
         self.content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.container.pack_start(self.content_box, True, True, 0)
 
@@ -148,6 +174,21 @@ class SystemInformationPageController:
         unknown = tr("Bilinmiyor", "Unknown")
         unavailable = tr("Kullanılamıyor", "Not available")
         general = snap.general
+        cpu = snap.cpu
+        memory = snap.memory
+        self.summary_cards["os"][1].set_text(general.distro or unknown)
+        self.summary_cards["cpu"][1].set_text(
+            f"{cpu.physical_cores}C / {cpu.logical_cores}T" if cpu.logical_cores else unknown
+        )
+        self.summary_cards["memory"][1].set_text(
+            f"{_fmt_gib(memory.used_bytes)} / {_fmt_gib(memory.total_bytes)}"
+            if memory.total_bytes else unavailable
+        )
+        battery = snap.battery
+        self.summary_cards["battery"][1].set_text(
+            f"{battery.percentage:.0f}%" if battery.present and battery.percentage is not None
+            else (self._tr("Algılanmadı", "Not detected") if not battery.present else unavailable)
+        )
         identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
         identity.get_style_context().add_class("kit-card")
         icon = Gtk.Image.new_from_icon_name("computer-symbolic", Gtk.IconSize.DIALOG)
@@ -163,7 +204,6 @@ class SystemInformationPageController:
         identity.pack_start(labels, True, True, 0)
         self.content_box.pack_start(identity, False, False, 0)
 
-        cpu = snap.cpu
         cpu_rows = [
             (tr("Model", "Model"), cpu.model or unknown),
             (tr("Fiziksel / mantıksal çekirdek", "Physical / logical cores"), f"{cpu.physical_cores} / {cpu.logical_cores}"),
@@ -174,7 +214,6 @@ class SystemInformationPageController:
             cpu_rows.append((tr("Sıcaklık", "Temperature"), f"{cpu.temperature_c:.1f} °C"))
         self._group(tr("İşlemci", "Processor"), cpu_rows)
 
-        memory = snap.memory
         memory_section = self._group(tr("Bellek", "Memory"), [
             (tr("Kullanılabilir", "Available"), _fmt_gib(memory.available_bytes) if memory.total_bytes else unavailable),
         ])
@@ -212,7 +251,6 @@ class SystemInformationPageController:
         health_link.connect("clicked", lambda _button: self.window._navigate_to("disk_health"))
         self.content_box.pack_start(health_link, False, False, 0)
 
-        battery = snap.battery
         battery_status = {
             "charging": tr("Şarj oluyor", "Charging"),
             "discharging": tr("Pille çalışıyor", "Discharging"),
@@ -332,6 +370,13 @@ class SystemInformationPageController:
         dlg.destroy()
 
     def refresh_texts(self) -> None:
+        for key, label in (
+            ("os", self._tr("İşletim sistemi", "Operating system")),
+            ("cpu", "CPU"),
+            ("memory", self._tr("Bellek", "Memory")),
+            ("battery", self._tr("Batarya", "Battery")),
+        ):
+            self.summary_cards[key][0].set_text(label)
         self.refresh_btn.set_label(self._tr("Yenile", "Refresh"))
         self.report_btn.set_label(self._tr("Sistem Raporu", "System Report"))
         self.header.set_texts(

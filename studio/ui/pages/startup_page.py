@@ -115,6 +115,7 @@ class StartupPageController:
         self.container.pack_start(self.banner_box, False, False, 0)
 
         toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        toolbar.get_style_context().add_class("studio-search-surface")
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Başlangıç girdisi ara...", "Search startup entries..."))
         self.search_entry.set_hexpand(True)

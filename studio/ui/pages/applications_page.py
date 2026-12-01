@@ -78,6 +78,7 @@ class ApplicationsPageController:
 
         toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         toolbar.get_style_context().add_class("studio-search-surface")
+        toolbar.set_margin_top(2)
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Uygulama veya paket kimliği ara...", "Search app or package ID..."))
         self.search_entry.set_hexpand(True)

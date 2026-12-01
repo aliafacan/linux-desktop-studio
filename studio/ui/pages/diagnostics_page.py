@@ -80,6 +80,10 @@ class DiagnosticsPageController:
         )
         self.container.pack_start(self.header, False, False, 0)
 
+        self.status = Gtk.Label(xalign=0, wrap=True)
+        self.status.get_style_context().add_class("dim-label")
+        self.container.pack_start(self.status, False, False, 0)
+
         self.disk_health_link = Gtk.Button(halign=Gtk.Align.START)
         self.disk_health_link.set_no_show_all(True)
         self.disk_health_link.connect("clicked", lambda _button: self.window._navigate_to("disk_health"))
@@ -196,6 +200,22 @@ class DiagnosticsPageController:
         self.logs_tab = Gtk.Label()
         self.sub_notebook.append_page(log_box, self.logs_tab)
         self.refresh_texts()
+        self._update_status()
+
+    def _update_status(self) -> None:
+        if self._loading:
+            text = self._tr("Tanılama taraması sürüyor…", "Diagnostics scan in progress…")
+        elif not self._has_loaded:
+            text = self._tr(
+                "Başlangıç, servis ve masaüstü sorunlarını görmek için taramayı başlatın.",
+                "Run a scan to inspect startup, service, and desktop issues.",
+            )
+        else:
+            text = self._tr(
+                f"{len(self.diagnostics)} sorun bulundu · günlükler ayrı bir sekmede incelenebilir",
+                f"{len(self.diagnostics)} issues found · logs are available in the separate tab",
+            )
+        self.status.set_text(text)
 
     def refresh_disk_health(self) -> None:
         controller = getattr(self.window, "disk_health_page", None)
@@ -251,6 +271,7 @@ class DiagnosticsPageController:
         self.log_export_btn.set_label(self._tr("Dışa Aktar", "Export"))
         self._render_summary()
         self._render_diagnostics()
+        self._update_status()
 
     def _on_sev_toggled(self, button: Gtk.ToggleButton, key: str) -> None:
         if not button.get_active():
@@ -295,6 +316,7 @@ class DiagnosticsPageController:
             return
         self._loading = True
         self.scan_btn.set_sensitive(False)
+        self._update_status()
         autostart_entries = list(getattr(self.window.startup_page, "entries", []))
         systemd_units = list(getattr(self.window.services_page, "user_units", []))
 
@@ -319,6 +341,7 @@ class DiagnosticsPageController:
         self.scan_btn.set_sensitive(True)
         self.diagnostics = items
         self._has_loaded = True
+        self._update_status()
         self._render_summary()
         self._render_diagnostics()
         if hasattr(self.window, "refresh_overview_metrics"):

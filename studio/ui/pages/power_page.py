@@ -121,6 +121,11 @@ class PowerPageController:
         )
         self.container.pack_start(self.header, False, False, 0)
 
+        self.status = Gtk.Label(xalign=0, wrap=True)
+        self.status.get_style_context().add_class("dim-label")
+        self.container.pack_start(self.status, False, False, 0)
+        self._update_status()
+
         self.banner_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.container.pack_start(self.banner_box, False, False, 0)
 
@@ -273,6 +278,22 @@ class PowerPageController:
         self.adv_plan_btn.set_label(self._tr("Swap / GRUB / initramfs Yapılandır", "Configure Swap / GRUB / initramfs"))
         self.adv_rollback_btn.set_label(self._tr("Son Yedeği Geri Al", "Rollback Latest Backup"))
         self._render_all()
+        self._update_status()
+
+    def _update_status(self) -> None:
+        if self._loading:
+            text = self._tr("Güç yetenekleri denetleniyor…", "Checking power capabilities…")
+        elif not self._has_loaded:
+            text = self._tr(
+                "Hazırda bekletme ve güç profili durumunu görmek için yenileyin.",
+                "Refresh to inspect hibernation readiness and power profiles.",
+            )
+        else:
+            text = self._tr(
+                "Salt okunur hazırlık denetimleri ve açıkça onaylanan güç eylemleri.",
+                "Read-only readiness checks and explicitly confirmed power actions.",
+            )
+        self.status.set_text(text)
 
     def cleanup(self) -> None:
         self._destroyed = True
@@ -282,6 +303,7 @@ class PowerPageController:
             return
         self._loading = True
         self.refresh_btn.set_sensitive(False)
+        self._update_status()
 
         def worker() -> None:
             report = collect_power_readiness()
@@ -312,6 +334,7 @@ class PowerPageController:
         self.polkit_status = polkit
         self.power_profile_status = power_profile_status
         self.sleep_settings = sleep_settings
+        self._update_status()
         self._render_all()
         return False
 

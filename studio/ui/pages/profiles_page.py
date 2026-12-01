@@ -115,6 +115,7 @@ class ProfilesPageController:
         self.stack.add_named(self.empty_holder, "empty")
 
         self.action_bar = responsive_flowbox(max_per_line=5)
+        self.action_bar.get_style_context().add_class("studio-toolbar")
         self.action_bar.set_no_show_all(True)
         self.compare_btn = Gtk.Button(label=self._tr("Karşılaştır / Uygula", "Compare / Apply"))
         self.compare_btn.get_style_context().add_class("suggested-action")
@@ -137,6 +138,7 @@ class ProfilesPageController:
             child.show_all()
 
         self.detail_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.detail_box.get_style_context().add_class("studio-detail-panel")
         self.container.pack_start(self.detail_box, False, False, 0)
 
     def refresh_texts(self) -> None:

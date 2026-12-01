@@ -107,6 +107,7 @@ class LayoutsPageController:
         # Startup & Auto-Protection summary card (read-only reflection of real backend state)
         self.startup_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.startup_card.get_style_context().add_class("kit-card")
+        self.startup_card.set_margin_top(4)
         self.startup_card_title = section_title(
             self._tr("Başlangıç ve Otomatik Koruma", "Startup & Auto-Protection")
         )

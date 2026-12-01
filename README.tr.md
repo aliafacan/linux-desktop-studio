@@ -78,3 +78,11 @@ bash build_deb.sh
 - `v3.0.0` henüz Release Candidate (`v3.0.0-rc`) aşamasındadır; son kararlı sürüm `v2.1.0`'dır.
 - Flatpak manifesti hazırlanmıştır ancak `flatpak-builder` derlemesi henüz CI'da doğrulanmamıştır.
 - GRUB/initramfs yazma işlemleri kök sahipli yedekleme altyapısı eklenene kadar RC'de salt okunur moda alınmıştır.
+
+## Disk Sağlığı Merkezi
+
+Desktop Studio fiziksel diskleri listeleyebilir, gerçek SMART/NVMe sağlık verilerini
+sunabilir, ölçüm geçmişini yerel olarak tutabilir ve kimlikleri varsayılan olarak
+maskelenmiş raporlar dışa aktarabilir. İzleme ve bildirimler isteğe bağlıdır ve
+varsayılan olarak kapalıdır. Veri kaynakları ve erişim davranışı için
+[Disk Sağlığı kılavuzuna](docs/USER_GUIDE.md#disk-health) bakın.

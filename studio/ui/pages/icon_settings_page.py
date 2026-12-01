@@ -43,6 +43,7 @@ class IconSettingsPageController:
         self.window.settings_hint_label = Gtk.Label()
 
         self.controls_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        self.controls_box.set_margin_top(4)
         self.window.icon_controls_box = self.controls_box
 
         # Passive Visual Preview Card

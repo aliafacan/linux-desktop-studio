@@ -176,6 +176,24 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   margin-bottom: {sm}px;
 }}
 
+.kit-window .studio-drive-choice {{
+  background-color: @kit_surface;
+  border: 1px solid @kit_border;
+  border-radius: 10px;
+  padding: 0;
+  min-height: 78px;
+  transition: background-color 120ms ease;
+}}
+
+.kit-window .studio-drive-choice:hover {{
+  background-color: alpha(@kit_accent, 0.09);
+}}
+
+.kit-window .studio-drive-choice.selected {{
+  border: 2px solid @kit_accent;
+  background-color: alpha(@kit_accent, 0.12);
+}}
+
 .kit-window .studio-toolbar button,
 .kit-window button.filter-chip {{
   min-height: 30px;
@@ -205,9 +223,15 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   padding-left: 10px;
 }
 
+.kit-sidebar {
+  border-right: 1px solid @kit_border;
+  background-color: alpha(@kit_surface, 0.64);
+}
+
 .kit-sidebar button.kit-nav-btn:checked {
-  background-color: alpha(@kit_accent, 0.16);
-  border-color: transparent;
+  background-color: alpha(@kit_accent, 0.20);
+  border-left: 3px solid @kit_accent;
+  border-radius: 7px;
   color: @kit_text;
 }
 

@@ -143,6 +143,7 @@ class ServicesPageController:
 
         # Toolbar: scope switcher, status filter, search (wraps cleanly on narrow widths)
         toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        toolbar.get_style_context().add_class("studio-search-surface")
         top_controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         scope_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         scope_box.get_style_context().add_class("linked")

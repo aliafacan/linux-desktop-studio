@@ -237,9 +237,13 @@ class OverviewPageController:
 
     def refresh(self) -> None:
         language = self.window.preferences.language
-        self.header.set_texts(t(language, "nav_overview"))
-        self.header.subtitle_label.set_no_show_all(True)
-        self.header.subtitle_label.hide()
+        self.header.set_texts(
+            t(language, "nav_overview"),
+            self._tr(
+                "Masaüstü ortamınız, uygulamalarınız, servisleriniz ve profilleriniz için hızlı genel bakış.",
+                "Quick overview of your desktop environment, apps, services, and profiles.",
+            ),
+        )
         self.summary_title.set_text(self._tr("Kaynak kullanımı", "Resource usage"))
         self.quick_title.set_text(self._tr("Hızlı erişim", "Quick access"))
         self.recent_title.set_text(self._tr("Son işlemler", "Recent actions"))

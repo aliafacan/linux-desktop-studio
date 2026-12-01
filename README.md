@@ -106,3 +106,9 @@ xvfb-run -a env PYTHONPATH=. pytest -v tests/
 - Complete real-hardware Wayland/X11 + paired SourceDock manual QA for `v3.0.0` GA.
 - Verify `flatpak-builder` pipeline and Flathub metadata.
 - Root-owned helper for privileged GRUB/initramfs writes.
+
+## Disk Health Center
+
+Desktop Studio can inventory physical drives, display real SMART/NVMe health data,
+track local measurement history, and export redacted reports. Monitoring and
+notifications are optional and disabled by default. See the [Disk Health guide](docs/USER_GUIDE.md#disk-health) for supported data sources and access behavior.

@@ -105,6 +105,7 @@ class HistoryPageController:
         self.container.pack_start(self.header, False, False, 0)
 
         toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        toolbar.get_style_context().add_class("studio-search-surface")
         top_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Hedef veya işlem ara...", "Search target or action..."))

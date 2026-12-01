@@ -23,7 +23,7 @@ from studio.storage_health.history import HealthHistory
 from studio.storage_health.models import HealthSnapshot, PhysicalDevice
 from studio.storage_health.service import StorageHealthService
 from studio.storage_health.smartctl import ATA_METRICS
-from studio.ui.components import compact_button, compact_toolbar, information_row, section_title, setting_row, settings_group, status_badge
+from studio.ui.components import compact_button, compact_toolbar, detail_panel, information_row, section_title, setting_row, settings_group, status_badge
 from zorin_ui.gtk3 import inline_banner, page_header
 
 _LOG = logging.getLogger(__name__)
@@ -150,6 +150,12 @@ class StorageHealthPageController:
         self.settings_button.connect("clicked", lambda _button: self._monitor_dialog())
         self.header = page_header(actions=compact_toolbar(self.refresh_button, self.export_button, self.settings_button))
         self.container.pack_start(self.header, False, False, 0)
+
+        self.drive_choices = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
+                                         column_spacing=8, row_spacing=8, max_children_per_line=4)
+        self.drive_choices.set_no_show_all(True)
+        self.container.pack_start(self.drive_choices, False, False, 0)
+        self.container.connect("size-allocate", self._on_resize)
 
         self.selector = Gtk.ComboBoxText()
         self.selector.set_hexpand(True)
@@ -407,6 +413,63 @@ class StorageHealthPageController:
         if selected not in self.snapshots:
             self._scan(measure=True)
 
+    def _choose_drive(self, _button, identity):
+        if identity == self.selected_id:
+            return
+        self.selected_id = identity
+        self._test_feedback = ""
+        self._sync_test_timer()
+        self._render_drive_choices()
+        self._render_details()
+        self._sync_state()
+        if identity not in self.snapshots:
+            self._scan(measure=True)
+
+    def _on_resize(self, _widget, allocation):
+        if self.devices:
+            width = self.window.get_size().width if hasattr(self.window, "get_size") else 1024
+            compact = width < 700 or len(self.devices) > 4
+            self.drive_choices.set_visible(not compact)
+            self.selector.set_visible(compact)
+            if not compact and not self.drive_choices.get_children():
+                self._render_drive_choices()
+
+    def _render_drive_choices(self):
+        for child in self.drive_choices.get_children():
+            self.drive_choices.remove(child)
+        for device in self.devices:
+            snapshot = self.snapshots.get(device.identity)
+            card = Gtk.Button(relief=Gtk.ReliefStyle.NONE, can_focus=True)
+            card.get_style_context().add_class("studio-drive-choice")
+            if device.identity == self.selected_id:
+                card.get_style_context().add_class("selected")
+            content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, margin=8)
+            content.pack_start(Gtk.Image.new_from_icon_name("drive-harddisk-symbolic", Gtk.IconSize.DIALOG), False, False, 0)
+            labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            labels.pack_start(Gtk.Label(label=device.model or device.name, xalign=0, ellipsize=3), False, False, 0)
+            detail = f"{self._format(device.size_bytes, 'bytes')} · {self._drive_kind(device)}"
+            if device.system_disk:
+                detail += " · " + self._tr("Sistem", "System")
+            labels.pack_start(Gtk.Label(label=detail, xalign=0), False, False, 0)
+            status, role = self._state(snapshot)
+            status_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            icon = "emblem-ok-symbolic" if role == "success" else "dialog-warning-symbolic" if role in {"warning", "error"} else "dialog-question-symbolic"
+            status_row.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU), False, False, 0)
+            status_row.pack_start(Gtk.Label(label=status), False, False, 0)
+            if snapshot and snapshot.temperature_c is not None:
+                status_row.pack_start(Gtk.Label(label=f"{snapshot.temperature_c:.0f} °C"), False, False, 0)
+            labels.pack_start(status_row, False, False, 0)
+            content.pack_start(labels, True, True, 0)
+            card.add(content)
+            card.set_tooltip_text(device.model or device.name)
+            card.connect("clicked", self._choose_drive, device.identity)
+            self.drive_choices.add(card)
+        self.drive_choices.show_all()
+        width = self.window.get_size().width if hasattr(self.window, "get_size") else 1024
+        compact = width < 700 or len(self.devices) > 4
+        self.drive_choices.set_visible(bool(self.devices) and not compact)
+        self.selector.set_visible(bool(self.devices) and compact)
+
     def _populate_selector(self) -> None:
         self.selector.handler_block_by_func(self._select_drive)
         self.selector.remove_all()
@@ -419,6 +482,7 @@ class StorageHealthPageController:
             self.selector.append(device.identity, f"{model} · {self._format(device.size_bytes, 'bytes')} · {kind} · {state}{temperature}")
         self.selector.set_active_id(self.selected_id or "")
         self.selector.handler_unblock_by_func(self._select_drive)
+        self._render_drive_choices()
 
     def _drive_kind(self, device: PhysicalDevice) -> str:
         names = {"nvme": "NVMe", "ssd": "SSD", "hdd": "HDD", "emmc": "eMMC", "scsi": "SCSI", "sas": "SAS"}
@@ -509,6 +573,23 @@ class StorageHealthPageController:
         if drive is None:
             return
         snapshot = self.snapshots.get(drive.identity)
+        identity = detail_panel()
+        identity.set_orientation(Gtk.Orientation.HORIZONTAL)
+        icon = Gtk.Image.new_from_icon_name("drive-harddisk-symbolic", Gtk.IconSize.DIALOG)
+        identity.pack_start(icon, False, False, 0)
+        identity_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        identity_text.pack_start(section_title(drive.model or drive.name), False, False, 0)
+        connection = f"{self._format(drive.size_bytes, 'bytes')} · {self._drive_kind(drive)}"
+        if drive.transport:
+            connection += " · " + drive.transport.upper()
+        identity_text.pack_start(Gtk.Label(label=connection, xalign=0), False, False, 0)
+        if snapshot is not None:
+            state, role = self._state(snapshot)
+            badge = status_badge(state, role)
+            badge.set_halign(Gtk.Align.START)
+            identity_text.pack_start(badge, False, False, 0)
+        identity.pack_start(identity_text, True, True, 0)
+        self.body.pack_start(identity, False, False, 0)
         notebook = Gtk.Notebook(scrollable=True)
         notebook.set_show_border(False)
         self.body.pack_start(notebook, True, True, 0)
@@ -749,7 +830,7 @@ class StorageHealthPageController:
         metric.get_accessible().set_name(self._tr("Ölçüm türü", "Metric"))
         period.get_accessible().set_name(self._tr("Zaman aralığı", "Time range"))
         page.pack_start(compact_toolbar(metric, period), False, False, 0)
-        chart = Gtk.DrawingArea(height_request=175)
+        chart = Gtk.DrawingArea(height_request=190)
         label = Gtk.Label(xalign=0, wrap=True)
         chart.get_accessible().set_name(self._tr("Ölçüm grafiği", "Measurement chart"))
         page.pack_start(chart, False, False, 0)
@@ -779,7 +860,11 @@ class StorageHealthPageController:
                 values = [value for _, value in points]
                 first = datetime.fromtimestamp(points[0][0]).strftime("%Y-%m-%d %H:%M")
                 last = datetime.fromtimestamp(points[-1][0]).strftime("%Y-%m-%d %H:%M")
-                label.set_text(f"{caption} · {self._format(min(values), unit)} – {self._format(max(values), unit)}\n{first} → {last}")
+                average = sum(values) / len(values)
+                label.set_text(self._tr(
+                    f"En düşük {self._format(min(values), unit)} · Ortalama {self._format(average, unit)} · En yüksek {self._format(max(values), unit)} · Son {self._format(values[-1], unit)}",
+                    f"Low {self._format(min(values), unit)} · Average {self._format(average, unit)} · High {self._format(max(values), unit)} · Latest {self._format(values[-1], unit)}",
+                ))
                 chart.queue_draw()
 
         def draw(widget, cr):
@@ -787,21 +872,40 @@ class StorageHealthPageController:
                 return False
             width, height = widget.get_allocated_width(), widget.get_allocated_height()
             color = widget.get_style_context().get_color(Gtk.StateFlags.NORMAL)
-            cr.set_source_rgba(color.red, color.green, color.blue, 0.25)
-            cr.move_to(14, 10)
-            cr.line_to(14, height - 14)
-            cr.line_to(width - 14, height - 14)
-            cr.stroke()
             values = [value for _, value in points]
             minimum, maximum = min(values), max(values)
             start, end = points[0][0], points[-1][0]
+            left, right, top, bottom = 72, width - 14, 12, height - 38
+            spread = maximum - minimum
+            padding = spread * 0.12 if spread else max(abs(maximum) * 0.06, 1)
+            low, high = minimum - padding, maximum + padding
+            cr.set_font_size(10)
+            cr.set_source_rgba(color.red, color.green, color.blue, 0.48)
+            for index in range(5):
+                ratio = index / 4
+                y = top + (bottom - top) * ratio
+                value = high - (high - low) * ratio
+                cr.move_to(left, y)
+                cr.line_to(right, y)
+                cr.stroke()
+                cr.move_to(2, y + 3)
+                cr.show_text(self._format(value, self._label(key)[1]))
+            cr.move_to(left, bottom + 18)
+            cr.show_text(datetime.fromtimestamp(start).strftime("%m-%d %H:%M"))
+            cr.move_to(max(left + 4, right - 90), bottom + 18)
+            cr.show_text(datetime.fromtimestamp(end).strftime("%m-%d %H:%M"))
             cr.set_source_rgba(color.red, color.green, color.blue, 0.9)
             cr.set_line_width(2)
             for index, (timestamp, value) in enumerate(points):
-                x = 14 + (width - 28) * (timestamp - start) / max(1e-6, end - start)
-                y = height / 2 if maximum == minimum else height - 14 - (height - 24) * (value - minimum) / (maximum - minimum)
+                x = left + (right - left) * (timestamp - start) / max(1e-6, end - start)
+                y = bottom - (bottom - top) * (value - low) / (high - low)
                 (cr.move_to if index == 0 else cr.line_to)(x, y)
             cr.stroke()
+            for timestamp, value in points:
+                x = left + (right - left) * (timestamp - start) / max(1e-6, end - start)
+                y = bottom - (bottom - top) * (value - low) / (high - low)
+                cr.arc(x, y, 3, 0, 6.2832)
+                cr.fill()
             return False
 
         metric.connect("changed", update)

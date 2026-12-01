@@ -86,6 +86,8 @@ class PermissionsPageController:
         # Left pane: apps list
         left = self.app_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         left.set_size_request(260, -1)
+        left.get_style_context().add_class("studio-search-surface")
+        left.set_margin_end(4)
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Flatpak uygulaması ara...", "Search Flatpak app..."))
         self.search_entry.connect("search-changed", self._on_search_changed)
@@ -114,6 +116,7 @@ class PermissionsPageController:
         # Right pane: permissions details
         self.detail_box = detail_panel()
         self.detail_box.set_margin_start(12)
+        self.detail_box.set_margin_top(2)
         split.pack2(self.detail_box, True, False)
         self._render_details()
 

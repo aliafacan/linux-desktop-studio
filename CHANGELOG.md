@@ -2,6 +2,8 @@
 
 ## 3.0.0-rc (2026-12-01)
 
+- **Disk Health Center**: Physical drive SMART/NVMe monitoring, local measurement history, confirmed UDisks self-tests, and privacy-masked reports.
+
 - **Zorin UI Kit Shell & Vendoring**: Vendored MIT `zorin_ui` (`core`, `gtk3`, `_tokens`) into `vendor/zorin_ui/` for deterministic `.deb` and CI builds; collapsible sidebar navigation and `90%`–`125%` scaling.
 - **New Core & System Modules (with GTK3 UI)**:
   - **GNOME Extensions (`studio/extensions/`, `extensions_page.py`)**: Installed user/system management, compatibility & conflict warnings, atomic staging install with per-UUID lock and HTTPS redirect validation.
