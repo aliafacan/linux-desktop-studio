@@ -2,9 +2,9 @@ name: Zorin Desktop Studio CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, "feat/**" ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, "feat/**" ]
   workflow_dispatch:
 
 permissions:
@@ -44,4 +44,5 @@ jobs:
         run: |
           bash build_deb.sh
           dpkg-deb -I dist/zorin-icon-settings_*.deb
+          dpkg-deb -c dist/zorin-icon-settings_*.deb | grep -q "zorin_ui/__init__.py"
           dpkg-deb -c dist/zorin-icon-settings_*.deb | head -n 40

@@ -1,21 +1,29 @@
-# Zorin Desktop Studio (v3.0.0)
+# Zorin Desktop Studio
 
-Zorin OS ve Ubuntu/GNOME için Zorin UI Kit (`MIT`) tabanlı GTK3 masaüstü yönetim aracı.
+Zorin OS ve GNOME tabanlı Linux dağıtımları için Python ve GTK3 tabanlı masaüstü ve sistem yönetim merkezi.
 
-- İngilizce belge: [README.md](README.md)
+[English Documentation](README.md)
 
-## Özellikler
+## Özellikler (v3.0.0)
 
-- **Genel Bakış**: Uygulamalar, başlangıç girdileri, kullanıcı servisleri, tanılama, yerleşimler ve SourceDock durumu özeti.
-- **Masaüstü**: İkon boyutu/aralığı ayarları (Zorin Desktop Icons uzantısı varsa), `.desktop` kısayol düzenleyici ve `DesktopWatcher` destekli masaüstü yerleşimleri.
-- **Sistem**: Salt okunur uygulama envanteri (`schema: 1` dışa aktarma + SourceDock yönlendirmesi), XDG başlangıç yöneticisi, kullanıcı systemd servisleri/timer'ları, `/proc` kaynak takibi, `journalctl` günlükleri ve tanılama.
-- **Çalışma Ortamı**: Seçmeli `.zdsprofile` yedekleme, pasif içe aktarma, uyumluluk/fark önizlemesi ve geri dönüş noktaları.
+- **Masaüstü Simgeleri, Kısayollar ve Yerleşimler:** Masaüstü simge ayarları, `.desktop` kısayol düzenleyici ve yerleşim yedekleme/geri yükleme.
+- **GNOME Eklenti Yöneticisi (`studio/extensions`):** Kullanıcı/sistem eklentilerini listeleme, GNOME Shell sürüm uyumluluğu, çakışma uyarıları ve güvenli arşiv kurulumu.
+- **Sistem ve Donanım Bilgileri (`studio/system_info`):** Dağıtım, çekirdek, işlemci, RAM/swap/zram, GPU (`nvidia-smi` güvenli fallback), depolama, batarya ve anonimleştirilmiş Metin/JSON/Markdown rapor dışa aktarımı.
+- **Gelişmiş Masaüstü Ayarları (`studio/desktop_settings`):** Şema, anahtar, tür, aralık ve yazılabilirlik doğrulamalı GSettings kontrolleri.
+- **Güç Yönetimi (`studio/power`):** Hazırda bekletme hazırlık denetimi, Polkit izinleri, geri alınabilir GRUB/initramfs yedekleri, güç profilleri ve uyku zamanlayıcıları.
+- **Çalışma Alanı Profilleri (`studio/profiles`):** `.zdsprofile` içe/dışa aktarma, uyumluluk raporu, diff önizleme, eklenti durumu geri yükleme ve çökme kurtarma.
+- **Flatpak İzinleri (`studio/permissions`):** Manifest ve `--user` override ayrımı, riskli izin uyarıları ve güvenli sıfırlama.
+- **Sistem Bakımı (`studio/maintenance`):** Gerçek sağlık kontrolleri ve kullanıcı onaylı güvenli önbellek temizliği.
+- **SourceDock Entegrasyonu (`studio/core/integration.py`):** Sürümlendirilmiş CLI/JSON sözleşmesi (`contract_version: 2`, `docs/INTEGRATION.md`).
 
-## Çalıştırma ve Paketleme
+## Test ve Paketleme
 
 ```bash
-python3 main.py
-./build_deb.sh
+python3 -m compileall -q main.py ui.py studio tests
+xvfb-run -a env PYTHONPATH=. pytest -v tests/
+bash build_deb.sh
 ```
 
-Ayrıntılar için [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/SECURITY.md](docs/SECURITY.md) ve [docs/INTEGRATION.md](docs/INTEGRATION.md) belgelerine bakın.
+## Lisans
+
+MIT Lisansı — ayrıntılar için [LICENSE](LICENSE) ve [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) dosyalarına bakın.

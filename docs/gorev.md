@@ -17,8 +17,8 @@
 - [x] **Faz 12** — Gelişmiş Tanılama
 - [x] **Faz 13** — Performans & Önbellek iyileştirmeleri
 - [x] **Faz 14–15** — i18n eksiksizliği & Kapsamlı Test Süiti
-- [ ] **Faz 16–18** — CI/CD, Paketleme & Açık Kaynak Dokümantasyonu (`README`, `CONTRIBUTING`, `THIRD_PARTY_NOTICES`)
-- [ ] **Faz 19–21** — Ekran Görüntüleri & Sürüm Hazırlığı (`v3.0.0`)
+- [x] **Faz 16–18** — CI/CD, Paketleme & Açık Kaynak Dokümantasyonu (`README`, `CONTRIBUTING`, `THIRD_PARTY_NOTICES`)
+- [x] **Faz 19–21** — Ekran Görüntüleri & Sürüm Hazırlığı (`v3.0.0`)
 
 ## 1. Proje bağlamı ve temel hedef
 

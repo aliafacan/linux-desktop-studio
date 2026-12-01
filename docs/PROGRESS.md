@@ -67,3 +67,8 @@
 - [x] Added TR/EN translations in `i18n.py` for GNOME Extensions, System Information, Desktop Settings, Flatpak Permissions, and System Maintenance
 - [x] Added `tests/test_i18n_completeness.py` verifying TR/EN key parity and non-empty strings
 - [x] Verified full suite (`82/82` pytest passing)
+
+### Faz 16–21 — CI/CD, Open-Source Docs & Release Readiness
+- [x] Updated `.github/workflows/ci.yml` (`main` + `feat/**`, `compileall`, `pytest`, `.deb` `zorin_ui` verification)
+- [x] Created `README.md`, `README.tr.md`, `CONTRIBUTING.md`, and `THIRD_PARTY_NOTICES.md`
+- [x] Verified `compileall`, `82/82` pytest passing, and `bash build_deb.sh` (`dist/zorin-icon-settings_3.0.0_all.deb`)
