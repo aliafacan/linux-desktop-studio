@@ -9,15 +9,17 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # type: ignore
 
-from zorin_ui.gtk3 import empty_state, inline_banner, page_header
+from zorin_ui.gtk3 import empty_state, inline_banner, page_header, resolve_symbolic_icon
 
+from i18n import translate_desktop_settings_error
 from studio.core.history import ActionHistoryStore
 from studio.desktop_settings.models import DesktopSettingDescriptor
 from studio.desktop_settings.service import DesktopSettingsService
+from studio.ui.components import section_title, setting_row, settings_group
 
 
 _CATEGORY_LABELS: tuple[tuple[str, str, str], ...] = (
-    ("appearance", "Görünüm ve Animasyonlar", "Appearance & Animations"),
+    ("appearance", "Görünüm", "Appearance"),
     ("windows", "Pencereler", "Windows"),
     ("input", "Klavye ve Fare", "Keyboard & Mouse"),
     ("workspaces", "Çalışma Alanları", "Workspaces"),
@@ -29,7 +31,7 @@ _SETTING_LABELS: dict[str, tuple[str, str]] = {
     "wm_double_click": ("Başlık Çubuğu Çift Tıklama", "Titlebar Double-Click Action"),
     "mutter_center_new_windows": ("Yeni Pencereleri Ortala", "Center New Windows"),
     "mutter_attach_modal_dialogs": ("Modal Diyalogları Pencereye Bağla", "Attach Modal Dialogs"),
-    "interface_enable_animations": ("Sistem Animasyonları", "Enable System Animations"),
+    "interface_enable_animations": ("Arayüz Animasyonları", "Interface Animations"),
     "interface_color_scheme": ("Sistem Renk Tercihi (OS)", "System Color Scheme (OS)"),
     "interface_text_scaling": ("Metin Ölçeği", "Text Scaling Factor"),
     "interface_font_name": ("Arayüz Yazı Tipi", "Interface Font"),
@@ -45,6 +47,35 @@ _SETTING_LABELS: dict[str, tuple[str, str]] = {
     "mutter_dynamic_workspaces": ("Dinamik Çalışma Alanları", "Dynamic Workspaces"),
     "wm_num_workspaces": ("Sabit Çalışma Alanı Sayısı", "Number of Workspaces"),
     "mutter_workspaces_primary_only": ("Çalışma Alanları Yalnızca Ana Ekranda", "Workspaces on Primary Display Only"),
+}
+
+
+_SETTING_DESCRIPTIONS = {
+    "interface_enable_animations": (
+        "Pencere ve masaüstü geçişlerinde animasyon kullanır.",
+        "Use animations for window and desktop transitions.",
+    ),
+    "wm_button_layout": (
+        "Düğme adlarını virgülle, sol ve sağ tarafı iki noktayla ayırın.",
+        "Separate button names with commas and the left and right sides with a colon.",
+    ),
+    "mutter_dynamic_workspaces": (
+        "Çalışma alanlarını kullanımınıza göre ekler ve kaldırır.",
+        "Add and remove workspaces as needed.",
+    ),
+}
+
+_CHOICE_LABELS = {
+    "click": ("Tıklayınca", "On click"),
+    "sloppy": ("Fare pencereye girince", "On pointer entry"),
+    "mouse": ("Fareyi izle", "Follow pointer"),
+    "toggle-maximize": ("Ekranı kapla / geri yükle", "Maximize / restore"),
+    "toggle-shade": ("Başlık çubuğuna küçült", "Roll up / unroll"),
+    "minimize": ("Simge durumuna küçült", "Minimize"),
+    "none": ("İşlem yapma", "Do nothing"),
+    "default": ("Varsayılan", "Default"),
+    "prefer-dark": ("Koyu", "Dark"),
+    "prefer-light": ("Açık", "Light"),
 }
 
 
@@ -64,6 +95,8 @@ class DesktopSettingsPageController:
         self.service = service or DesktopSettingsService()
         self.supported: list[tuple[DesktopSettingDescriptor, Any]] = []
         self.previous_values: dict[str, Any] = {}
+        self._draft_entries: dict[str, Gtk.Entry] = {}
+        self._undo_buttons: dict[str, Gtk.Button] = {}
         self._has_loaded = False
         self._busy = False
         self._destroyed = False
@@ -86,10 +119,10 @@ class DesktopSettingsPageController:
         actions.pack_start(self.refresh_btn, False, False, 0)
 
         self.header = page_header(
-            self._tr("Gelişmiş Masaüstü Ayarları", "Advanced Desktop Settings"),
+            self._tr("Masaüstü Ayarları", "Desktop Settings"),
             self._tr(
-                "Yalnızca sisteminizde desteklenen GSettings masaüstü ayarlarını güvenle düzenleyin.",
-                "Safely edit only the GSettings desktop options supported by your system.",
+                "Görünümü, pencere davranışını ve giriş aygıtlarını yapılandırın.",
+                "Configure appearance, window behavior, and input devices.",
             ),
             actions=actions,
         )
@@ -108,7 +141,7 @@ class DesktopSettingsPageController:
     def _show_banner(self, text: str, level: str = "info") -> None:
         self._clear_box(self.banner_slot)
         if text:
-            self.banner_slot.pack_start(inline_banner(text, role=level), False, False, 0)
+            self.banner_slot.pack_start(inline_banner(text, role=level, language=self._lang()), False, False, 0)
             self.banner_slot.show_all()
 
     def reload_async(self) -> None:
@@ -125,6 +158,8 @@ class DesktopSettingsPageController:
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_loaded(self, items: list[tuple[DesktopSettingDescriptor, Any]]) -> bool:
+        if self._destroyed:
+            return False
         self._busy = False
         self._has_loaded = True
         self.refresh_btn.set_sensitive(True)
@@ -132,15 +167,18 @@ class DesktopSettingsPageController:
         self._render()
         return False
 
-    def _render(self) -> None:
+    def _render(self, *, preserve_drafts: bool = False) -> None:
+        drafts = {key: entry.get_text() for key, entry in self._draft_entries.items()} if preserve_drafts else {}
+        self._draft_entries.clear()
+        self._undo_buttons.clear()
         self._clear_box(self.content_box)
         if not self.supported:
             self.content_box.pack_start(
                 empty_state(
-                    self._tr("Desteklenen GSettings Şeması Bulunamadı", "No Supported GSettings Schemas"),
+                    self._tr("Masaüstü ayarları kullanılamıyor", "Desktop settings are unavailable"),
                     self._tr(
-                        "Bu ortamda yapılandırılabilir GNOME masaüstü şemaları algılanmadı.",
-                        "No configurable GNOME desktop schemas were detected in this environment.",
+                        "Bu oturumda düzenlenebilecek GNOME masaüstü ayarı bulunamadı.",
+                        "This session provides no editable GNOME desktop settings.",
                     ),
                     icon_name="preferences-desktop-symbolic",
                 ),
@@ -159,99 +197,100 @@ class DesktopSettingsPageController:
             rows = by_cat.get(cat_key, [])
             if not rows:
                 continue
-            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-            card.get_style_context().add_class("kit-card")
-            title_lbl = Gtk.Label(label=self._tr(tr_title, en_title), xalign=0)
-            title_lbl.get_style_context().add_class("kit-card-title")
-            card.pack_start(title_lbl, False, False, 0)
-
+            section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            section.pack_start(section_title(self._tr(tr_title, en_title)), False, False, 0)
+            group = settings_group()
             for desc, current_val in rows:
-                card.pack_start(self._build_setting_row(desc, current_val), False, False, 0)
-            self.content_box.pack_start(card, False, False, 0)
+                value = drafts.get(desc.setting_id, current_val)
+                group.pack_start(self._build_setting_row(desc, value), False, False, 0)
+            section.pack_start(group, False, False, 0)
+            self.content_box.pack_start(section, False, False, 0)
 
         self.content_box.show_all()
 
     def _build_setting_row(self, desc: DesktopSettingDescriptor, current_val: Any) -> Gtk.Widget:
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        lbl_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        tr_lbl, en_lbl = _SETTING_LABELS.get(desc.setting_id, (desc.key, desc.key))
-        lbl = Gtk.Label(label=self._tr(tr_lbl, en_lbl), xalign=0)
-        lbl_box.pack_start(lbl, False, False, 0)
-        sub = Gtk.Label(label=f"{desc.schema} • {desc.key}", xalign=0)
-        sub.get_style_context().add_class("kit-caption")
-        lbl_box.pack_start(sub, False, False, 0)
-        row.pack_start(lbl_box, True, True, 0)
-
-        ctrl_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        ctrl_box.set_valign(Gtk.Align.CENTER)
+        title = self._tr(*_SETTING_LABELS.get(desc.setting_id, (desc.key, desc.key)))
+        description = self._tr(*_SETTING_DESCRIPTIONS.get(desc.setting_id, ("", "")))
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
 
         if desc.value_type == "bool":
-            sw = Gtk.Switch()
-            sw.set_active(bool(current_val))
-            sw.connect("state-set", lambda _s, state, d=desc: self._apply(d, bool(state)))
-            ctrl_box.pack_start(sw, False, False, 0)
+            control = Gtk.Switch(active=bool(current_val))
+            control.connect("state-set", lambda _switch, state: not self._apply(desc, bool(state)))
         elif desc.value_type == "enum":
-            combo = Gtk.ComboBoxText()
+            control = Gtk.ComboBoxText()
             for choice in desc.choices:
-                combo.append(choice, choice)
-            combo.set_active_id(str(current_val))
-            combo.connect("changed", lambda c, d=desc: self._apply(d, c.get_active_id() or ""))
-            ctrl_box.pack_start(combo, False, False, 0)
+                control.append(choice, self._tr(*_CHOICE_LABELS.get(choice, (choice, choice))))
+            control.set_active_id(str(current_val))
+            control.connect("changed", lambda combo: self._apply(desc, combo.get_active_id() or ""))
         elif desc.value_type in ("int", "float"):
-            step = 1.0 if desc.value_type == "int" else 0.05
-            lo = float(desc.min_value if desc.min_value is not None else 0)
-            hi = float(desc.max_value if desc.max_value is not None else 1000)
-            adj = Gtk.Adjustment(value=float(current_val), lower=lo, upper=hi, step_increment=step, page_increment=step * 5)
-            spin = Gtk.SpinButton(adjustment=adj, climb_rate=step, digits=0 if desc.value_type == "int" else 2)
-            spin.connect(
+            whole_number = desc.value_type == "int"
+            step = 1.0 if whole_number else 0.05
+            low = float(desc.min_value if desc.min_value is not None else 0)
+            high = float(desc.max_value if desc.max_value is not None else 1000)
+            adjustment = Gtk.Adjustment(value=float(current_val), lower=low, upper=high, step_increment=step)
+            control = Gtk.SpinButton(adjustment=adjustment, climb_rate=step, digits=0 if whole_number else 2)
+            control.connect(
                 "value-changed",
-                lambda s, d=desc: self._apply(d, int(s.get_value()) if d.value_type == "int" else round(s.get_value(), 2)),
+                lambda spin: self._apply(desc, int(spin.get_value()) if whole_number else round(spin.get_value(), 2)),
             )
-            ctrl_box.pack_start(spin, False, False, 0)
         else:
-            entry = Gtk.Entry()
-            entry.set_text(str(current_val or ""))
-            entry.set_width_chars(20)
-            entry.connect("activate", lambda e, d=desc: self._apply(d, e.get_text()))
-            ctrl_box.pack_start(entry, False, False, 0)
+            control = Gtk.Entry(text=str(current_val or ""), width_chars=15)
+            control.connect("activate", lambda entry: self._apply(desc, entry.get_text()))
+            self._draft_entries[desc.setting_id] = control
 
-        if desc.setting_id in self.previous_values:
-            undo_btn = Gtk.Button(label=self._tr("Geri Al", "Revert"))
-            undo_btn.connect("clicked", lambda _b, d=desc: self._revert(d))
-            ctrl_box.pack_start(undo_btn, False, False, 0)
+        control.get_accessible().set_name(title)
+        actions.pack_start(control, False, False, 0)
+        undo = self._icon_action("edit-undo-symbolic", self._tr("Geri Al", "Undo"), self._revert, desc)
+        undo.set_sensitive(desc.setting_id in self.previous_values)
+        self._undo_buttons[desc.setting_id] = undo
+        actions.pack_start(undo, False, False, 0)
+        reset = self._icon_action(
+            "view-refresh-symbolic",
+            self._tr("Varsayılanı Geri Yükle", "Restore Default"),
+            self._reset,
+            desc,
+        )
+        actions.pack_start(reset, False, False, 0)
+        return setting_row(title, actions, description)
 
-        reset_btn = Gtk.Button(label=self._tr("Varsayılan", "Default"))
-        reset_btn.connect("clicked", lambda _b, d=desc: self._reset(d))
-        ctrl_box.pack_start(reset_btn, False, False, 0)
+    def _icon_action(self, icon: str, label: str, callback, desc: DesktopSettingDescriptor) -> Gtk.Button:
+        button = Gtk.Button.new_from_icon_name(resolve_symbolic_icon(icon), Gtk.IconSize.MENU)
+        button.get_style_context().add_class("icon-button")
+        button.set_tooltip_text(label)
+        button.get_accessible().set_name(label)
+        button.connect("clicked", lambda _button: callback(desc))
+        return button
 
-        row.pack_end(ctrl_box, False, False, 0)
-        return row
-
-    def _apply(self, desc: DesktopSettingDescriptor, value: Any) -> bool:
-        res = self.service.apply_setting(desc.setting_id, value)
+    def _apply(self, desc: DesktopSettingDescriptor, value: Any, *, remember: bool = True) -> bool:
+        result = self.service.apply_setting(desc.setting_id, value)
         self.history_store.record(
             category="desktop_settings",
             action="set",
             target=f"{desc.schema}.{desc.key}",
-            status="success" if res.ok else "failed",
-            detail=f"{res.previous_value} -> {res.verified_value}" if res.ok else res.error,
+            status="success" if result.ok else "failed",
+            detail=f"{result.previous_value} -> {result.verified_value}" if result.ok else result.error,
         )
-        if res.ok:
-            self.previous_values.setdefault(desc.setting_id, res.previous_value)
-            self._show_banner(
-                self._tr(f"Güncellendi: {desc.key} = {res.verified_value}", f"Updated: {desc.key} = {res.verified_value}"),
-                "info",
-            )
+        if result.ok:
+            if remember:
+                self.previous_values.setdefault(desc.setting_id, result.previous_value)
+                if desc.setting_id in self._undo_buttons:
+                    self._undo_buttons[desc.setting_id].set_sensitive(True)
+            self.supported = [
+                (setting, result.verified_value if setting.setting_id == desc.setting_id else saved)
+                for setting, saved in self.supported
+            ]
+            title = self._tr(*_SETTING_LABELS.get(desc.setting_id, (desc.key, desc.key)))
+            self._show_banner(self._tr(f"{title} güncellendi.", f"{title} updated."))
         else:
-            self._show_banner(res.error, "error")
-        return False
+            self._show_banner(translate_desktop_settings_error(self._lang(), result.error), "error")
+        return result.ok
 
     def _revert(self, desc: DesktopSettingDescriptor) -> None:
-        if desc.setting_id not in self.previous_values:
-            return
-        prev = self.previous_values.pop(desc.setting_id)
-        self._apply(desc, prev)
-        self.reload_async()
+        if desc.setting_id in self.previous_values and self._apply(
+            desc, self.previous_values[desc.setting_id], remember=False,
+        ):
+            del self.previous_values[desc.setting_id]
+            self.reload_async()
 
     def _reset(self, desc: DesktopSettingDescriptor) -> None:
         ok = self.service.adapter.reset_key(desc.schema, desc.key)
@@ -266,11 +305,11 @@ class DesktopSettingsPageController:
     def refresh_texts(self) -> None:
         self.refresh_btn.set_label(self._tr("Yenile", "Refresh"))
         self.header.set_texts(
-            self._tr("Gelişmiş Masaüstü Ayarları", "Advanced Desktop Settings"),
+            self._tr("Masaüstü Ayarları", "Desktop Settings"),
             self._tr(
-                "Yalnızca sisteminizde desteklenen GSettings masaüstü ayarlarını güvenle düzenleyin.",
-                "Safely edit only the GSettings desktop options supported by your system.",
+                "Görünümü, pencere davranışını ve giriş aygıtlarını yapılandırın.",
+                "Configure appearance, window behavior, and input devices.",
             ),
         )
         if self._has_loaded:
-            self._render()
+            self._render(preserve_drafts=True)

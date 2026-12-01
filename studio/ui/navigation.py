@@ -1,4 +1,4 @@
-"""Navigation structure for Zorin Desktop Studio."""
+"""Sidebar destinations and their stable CLI page keys."""
 
 from __future__ import annotations
 
@@ -10,69 +10,63 @@ class NavItem:
     key: str
     label_key: str
     icon_name: str
-    group_key: str
+    pages: tuple[str, ...] = ()
 
 
-NAV_GROUPS: tuple[tuple[str, tuple[NavItem, ...]], ...] = (
-    (
-        "nav_group_general",
-        (
-            NavItem("overview", "nav_overview", "view-grid-symbolic", "nav_group_general"),
-            NavItem("system_information", "nav_system_info", "computer-symbolic", "nav_group_general"),
-        ),
-    ),
-    (
-        "nav_group_desktop",
-        (
-            NavItem("desktop_settings", "nav_desktop_settings", "preferences-desktop-symbolic", "nav_group_desktop"),
-            NavItem("icon_settings", "nav_icon_settings", "preferences-desktop-display-symbolic", "nav_group_desktop"),
-            NavItem("launchers", "nav_launchers", "application-x-executable-symbolic", "nav_group_desktop"),
-            NavItem("layouts", "nav_layouts", "view-paged-symbolic", "nav_group_desktop"),
-            NavItem("extensions", "nav_extensions", "application-x-addon-symbolic", "nav_group_desktop"),
-        ),
-    ),
-    (
-        "nav_group_system",
-        (
-            NavItem("applications", "nav_applications", "view-app-grid-symbolic", "nav_group_system"),
-            NavItem("startup", "nav_startup", "system-run-symbolic", "nav_group_system"),
-            NavItem("services", "nav_services", "preferences-system-symbolic", "nav_group_system"),
-            NavItem("permissions", "nav_permissions", "security-high-symbolic", "nav_group_system"),
-            NavItem("power", "nav_power", "system-shutdown-symbolic", "nav_group_system"),
-            NavItem("maintenance", "nav_maintenance", "user-trash-symbolic", "nav_group_system"),
-            NavItem("diagnostics", "nav_diagnostics", "dialog-information-symbolic", "nav_group_system"),
-        ),
-    ),
-    (
-        "nav_group_workspace",
-        (
-            NavItem("profiles", "nav_profiles", "user-bookmarks-symbolic", "nav_group_workspace"),
-            NavItem("history", "nav_history", "document-open-recent-symbolic", "nav_group_workspace"),
-        ),
-    ),
+NAV_GROUPS = (
+    ("nav_group_general", (
+        NavItem("overview", "nav_overview", "view-grid-symbolic"),
+        NavItem("system_information", "nav_system_info", "computer-symbolic"),
+    )),
+    ("nav_group_desktop", (
+        NavItem("desktop_settings", "nav_desktop_settings", "preferences-system-symbolic"),
+        NavItem("desktop_layout", "nav_desktop_layout", "view-paged-symbolic",
+                ("icon_settings", "launchers", "layouts")),
+        NavItem("extensions", "nav_extensions", "application-x-addon-symbolic"),
+    )),
+    ("nav_group_system", (
+        NavItem("applications", "nav_applications", "view-app-grid-symbolic",
+                ("applications", "permissions")),
+        NavItem("startup_services", "nav_startup_services", "system-run-symbolic",
+                ("startup", "services")),
+        NavItem("power", "nav_power", "system-shutdown-symbolic"),
+        NavItem("maintenance_diagnostics", "nav_maintenance_diagnostics", "utilities-system-monitor-symbolic",
+                ("maintenance", "diagnostics")),
+    )),
+    ("nav_group_workspace", (
+        NavItem("profiles", "nav_profiles", "user-bookmarks-symbolic"),
+        NavItem("history", "nav_history", "document-open-recent-symbolic"),
+    )),
 )
 
-FOOTER_ITEMS: tuple[NavItem, ...] = (
-    NavItem("settings", "settings", "emblem-system-symbolic", "footer"),
-    NavItem("help", "nav_help", "help-about-symbolic", "footer"),
+FOOTER_ITEMS = (
+    NavItem("settings", "settings", "emblem-system-symbolic"),
+    NavItem("help", "nav_help", "help-about-symbolic"),
 )
 
-PAGE_ORDER: tuple[str, ...] = (
-    "overview",
-    "system_information",
-    "desktop_settings",
-    "icon_settings",
-    "launchers",
-    "layouts",
-    "extensions",
-    "applications",
-    "startup",
-    "services",
-    "permissions",
-    "power",
-    "maintenance",
-    "diagnostics",
-    "profiles",
-    "history",
-    "help",
+DESTINATIONS = tuple(item for _, items in NAV_GROUPS for item in items) + (FOOTER_ITEMS[1],)
+TAB_LABEL_KEYS = {
+    "icon_settings": "tab_icons",
+    "launchers": "tab_shortcuts",
+    "layouts": "tab_layouts",
+    "applications": "tab_installed",
+    "permissions": "tab_permissions",
+    "startup": "tab_startup",
+    "services": "tab_services",
+    "maintenance": "tab_health",
+    "diagnostics": "tab_diagnostics",
+}
+_PAGE_DESTINATIONS = {
+    page: item for item in DESTINATIONS for page in (item.pages or (item.key,))
+}
+
+# Keep the historical order for callers that pass a page index.
+PAGE_ORDER = (
+    "overview", "system_information", "desktop_settings", "icon_settings", "launchers",
+    "layouts", "extensions", "applications", "startup", "services", "permissions",
+    "power", "maintenance", "diagnostics", "profiles", "history", "help",
 )
+
+
+def resolve_destination(page_key: str) -> NavItem | None:
+    return _PAGE_DESTINATIONS.get(page_key)

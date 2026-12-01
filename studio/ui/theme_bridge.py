@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from zorin_ui.core.tokens import load_tokens
 from zorin_ui.gtk3.theme import build_css
 
 BRAND_ID = "desktop-studio"
@@ -107,6 +108,46 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
     mode = resolve_theme_mode(theme_pref)
     scale = scale_factor(scale_pref)
     base_css = build_css(brand=BRAND_ID, mode=mode, scale=scale)
+    spacing = load_tokens(BRAND_ID).spacing
+    xl, md, sm, xs = (spacing[key] for key in ("xl", "md", "sm", "xs"))
+    studio_css = f"""
+.kit-window notebook.studio-destination > header {{
+  padding: {md}px {xl}px 0;
+}}
+
+.kit-window notebook.studio-destination > header tabs {{
+  background-color: transparent;
+  border-color: transparent;
+  padding: 0;
+}}
+
+.kit-window .studio-settings-group {{
+  background-color: @kit_surface;
+  border: 1px solid @kit_border;
+  border-radius: {sm}px;
+}}
+
+.kit-window .studio-setting-row,
+.kit-window .studio-information-row {{
+  border-bottom: 1px solid @kit_border;
+  padding: {sm}px {md}px;
+}}
+
+.kit-window .studio-setting-row {{
+  min-height: 34px;
+}}
+
+.kit-window .studio-setting-row:last-child,
+.kit-window .studio-information-row:last-child {{
+  border-bottom: none;
+}}
+
+.kit-window .studio-information-row {{
+  padding-top: {xs}px;
+  padding-bottom: {xs}px;
+  min-height: 30px;
+}}
+"""
     return base_css + """
 .kit-window .dim-label {
   color: @kit_muted;
@@ -114,7 +155,7 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
 }
 
 .kit-sidebar.kit-sidebar-compact {
-  padding: 10px 6px;
+  padding: 8px 6px;
 }
 
 .kit-sidebar.kit-sidebar-compact button.kit-logo-button,
@@ -126,24 +167,30 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
 .kit-sidebar-group {
   color: @kit_muted;
   font-weight: 600;
-  margin-top: 10px;
-  margin-bottom: 2px;
+  margin-top: 8px;
+  margin-bottom: 0;
   padding-left: 10px;
-}
-
-.kit-sidebar button.kit-sidebar-group-btn {
-  background: transparent;
-  background-image: none;
-  border: none;
-  box-shadow: none;
-  padding: 0;
-  margin: 0;
 }
 
 .kit-sidebar button.kit-nav-btn:checked {
   background-color: alpha(@kit_accent, 0.16);
-  border-color: alpha(@kit_accent, 0.45);
+  border-color: transparent;
   color: @kit_text;
+}
+
+.kit-sidebar button.kit-logo-button {
+  margin-bottom: 2px;
+}
+
+.kit-sidebar button.kit-nav-btn {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.kit-sidebar button.kit-nav-btn:focus,
+.kit-sidebar button.kit-logo-button:focus {
+  outline: 2px solid @kit_focus;
+  outline-offset: -2px;
 }
 
 .kit-sidebar button.kit-nav-btn:checked image {
@@ -424,22 +471,4 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   color: @kit_error;
 }
 
-.kit-window label.kit-metric-value {
-  font-size: 22pt;
-  font-weight: 700;
-  color: @kit_text;
-}
-
-.kit-window button.kit-metric-card {
-  background-color: @kit_surface;
-  border: 1px solid @kit_border;
-  border-radius: 10px;
-  padding: 16px 18px;
-  min-width: 190px;
-}
-
-.kit-window button.kit-metric-card:hover {
-  background-color: @kit_hover;
-  border-color: @kit_focus;
-}
-"""
+""" + studio_css

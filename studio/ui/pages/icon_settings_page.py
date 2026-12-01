@@ -11,6 +11,7 @@ from gi.repository import Gdk, Gtk
 from zorin_ui.gtk3 import page_header
 
 from i18n import t
+from studio.ui.components import section_title, settings_group
 
 
 class IconSettingsPageController:
@@ -47,11 +48,9 @@ class IconSettingsPageController:
         # Passive Visual Preview Card
         self.preview_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.preview_card.get_style_context().add_class("kit-card")
-        self.preview_title = Gtk.Label(
-            label=self._tr("Masaüstü Düzen Önizlemesi (Pasif)", "Desktop Grid Preview (Passive)"),
-            xalign=0,
+        self.preview_title = section_title(
+            self._tr("Masaüstü Düzen Önizlemesi (Pasif)", "Desktop Grid Preview (Passive)")
         )
-        self.preview_title.get_style_context().add_class("kit-section-title")
         self.preview_card.pack_start(self.preview_title, False, False, 0)
 
         self.preview_area = Gtk.DrawingArea()
@@ -61,13 +60,12 @@ class IconSettingsPageController:
         self.controls_box.pack_start(self.preview_card, False, False, 0)
 
         # Grouped Settings Card
-        self.settings_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        self.settings_card = settings_group()
+        self.settings_card.set_spacing(14)
         self.settings_card.get_style_context().add_class("kit-card")
-        self.settings_group_title = Gtk.Label(
-            label=self._tr("Boyut ve Aralık Ayarları", "Size & Spacing"),
-            xalign=0,
+        self.settings_group_title = section_title(
+            self._tr("Boyut ve Aralık Ayarları", "Size & Spacing")
         )
-        self.settings_group_title.get_style_context().add_class("kit-section-title")
         self.settings_card.pack_start(self.settings_group_title, False, False, 0)
 
         (

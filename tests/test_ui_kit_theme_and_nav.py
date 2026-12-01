@@ -2,32 +2,34 @@ from __future__ import annotations
 
 import preferences
 from preferences import AppPreferences, PreferencesStore
-from studio.ui.navigation import FOOTER_ITEMS, NAV_GROUPS, PAGE_ORDER
+from studio.ui.navigation import DESTINATIONS, FOOTER_ITEMS, NAV_GROUPS, PAGE_ORDER, resolve_destination
 from studio.ui.theme_bridge import build_studio_css, resolve_theme_mode, scale_factor
 
 
 def test_navigation_structure_complete():
-    nav_keys = [item.key for _grp, items in NAV_GROUPS for item in items]
-    assert nav_keys == [
+    destination_keys = [item.key for item in DESTINATIONS]
+    assert destination_keys == [
         "overview",
         "system_information",
         "desktop_settings",
-        "icon_settings",
-        "launchers",
-        "layouts",
+        "desktop_layout",
         "extensions",
         "applications",
-        "startup",
-        "services",
-        "permissions",
+        "startup_services",
         "power",
-        "maintenance",
-        "diagnostics",
+        "maintenance_diagnostics",
         "profiles",
         "history",
+        "help",
     ]
     assert [item.key for item in FOOTER_ITEMS] == ["settings", "help"]
-    assert list(PAGE_ORDER) == [*nav_keys, "help"]
+    assert list(PAGE_ORDER) == [
+        "overview", "system_information", "desktop_settings", "icon_settings", "launchers",
+        "layouts", "extensions", "applications", "startup", "services", "permissions", "power",
+        "maintenance", "diagnostics", "profiles", "history", "help",
+    ]
+    assert all(resolve_destination(key) is not None for key in PAGE_ORDER if key != "help")
+    assert resolve_destination("help").key == "help"
 
 
 def test_theme_bridge_builds_desktop_studio_css():

@@ -15,26 +15,47 @@ from studio.core.atomic_io import atomic_write_text
 from studio.core.history import ActionHistoryStore, HistoryEntry
 from studio.core.redaction import redact_sensitive_text
 from studio.ui.components import responsive_flowbox, status_badge
+from i18n import t, translate_status
+
+
+
+_CATEGORY_LABEL_KEYS = {
+    "all": "history_category_all", "autostart": "history_category_autostart",
+    "services": "history_category_services", "profiles": "history_category_profiles",
+    "desktop": "history_category_desktop", "desktop_settings": "nav_desktop_settings",
+    "permissions": "tab_permissions", "extensions": "nav_extensions",
+    "power": "nav_power", "maintenance": "tab_health", "inventory": "tab_installed",
+}
+
+_ACTION_LABELS = {
+    "apply": ("Profil Uygula", "Apply Profile"), "enable": ("Etkinleştir", "Enable"),
+    "disable": ("Devre Dışı Bırak", "Disable"), "create": ("Oluştur", "Create"),
+    "update": ("Güncelle", "Update"), "remove": ("Kaldır", "Remove"),
+    "export": ("Dışa Aktar", "Export"), "start": ("Başlat", "Start"),
+    "stop": ("Durdur", "Stop"), "restart": ("Yeniden Başlat", "Restart"),
+    "test_launch": ("Test Çalıştır", "Test Launch"), "set": ("Ayarı Değiştir", "Change Setting"),
+    "reset": ("Varsayılanları Geri Yükle", "Restore Defaults"), "cleanup": ("Temizle", "Clean"),
+    "override": ("İzni Değiştir", "Change Permission"), "install": ("Kur", "Install"),
+    "uninstall": ("Kaldır", "Uninstall"), "set_profile": ("Güç Profilini Değiştir", "Change Power Profile"),
+    "hibernate": ("Hazırda Beklet", "Hibernate"), "hybrid-sleep": ("Hibrit Uyku", "Hybrid Sleep"),
+    "suspend-then-hibernate": ("Uykudan Hazırda Beklet", "Suspend Then Hibernate"),
+}
+
+
+def history_action_label(language: str, action: str) -> str:
+    turkish, english = _ACTION_LABELS.get(action, ("İşlem", "Action"))
+    return turkish if language == "tr" else english
 
 
 def format_history_detail(detail: str, lang: str = "tr") -> str:
     """Translate technical ok=/failed=/rolled_back=/skipped= tokens into readable text."""
     if not detail:
         return ""
-    if lang == "tr":
-        return (
-            detail.replace("ok=", "Başarılı: ")
-            .replace("failed=", "Başarısız: ")
-            .replace("rolled_back=", "Geri Alınan: ")
-            .replace("skipped=", "Atlanan: ")
-            .replace("Permission denied", "Erişim reddedildi")
-        )
-    return (
-        detail.replace("ok=", "Succeeded: ")
-        .replace("failed=", "Failed: ")
-        .replace("rolled_back=", "Rolled Back: ")
-        .replace("skipped=", "Skipped: ")
-    )
+    return (detail.replace("ok=", t(lang, "history_detail_success"))
+            .replace("failed=", t(lang, "history_detail_failed"))
+            .replace("rolled_back=", t(lang, "history_detail_rolled_back"))
+            .replace("skipped=", t(lang, "history_detail_skipped"))
+            .replace("Permission denied", t(lang, "history_permission_denied")))
 
 
 class HistoryPageController:
@@ -90,11 +111,7 @@ class HistoryPageController:
         top_bar.pack_start(self.search_entry, True, True, 0)
 
         self.cat_combo = Gtk.ComboBoxText()
-        self.cat_combo.append("all", self._tr("Tüm Türler", "All Types"))
-        self.cat_combo.append("autostart", self._tr("Başlangıç", "Startup"))
-        self.cat_combo.append("services", self._tr("Servisler", "Services"))
-        self.cat_combo.append("profiles", self._tr("Profiller", "Profiles"))
-        self.cat_combo.append("desktop", self._tr("Masaüstü", "Desktop"))
+        self._populate_categories()
         self.cat_combo.set_active_id("all")
         self.cat_combo.connect("changed", self._on_cat_changed)
         top_bar.pack_end(self.cat_combo, False, False, 0)
@@ -147,6 +164,11 @@ class HistoryPageController:
         )
         self.refresh_btn.set_label(self._tr("Yenile", "Refresh"))
         self.search_entry.set_placeholder_text(self._tr("Hedef veya işlem ara...", "Search target or action..."))
+        self.cat_combo.handler_block_by_func(self._on_cat_changed)
+        self._populate_categories()
+        self.cat_combo.handler_unblock_by_func(self._on_cat_changed)
+        self.more_btn.set_tooltip_text(self._tr("Geçmiş işlemleri", "History actions"))
+        self.more_btn.get_accessible().set_name(self.more_btn.get_tooltip_text())
         labels = {
             "all": ("Tümü", "All"),
             "success": ("Başarılı", "Success"),
@@ -159,6 +181,14 @@ class HistoryPageController:
             tr_l, en_l = labels[k]
             btn.set_label(self._tr(tr_l, en_l))
         self.reload()
+
+    def _populate_categories(self) -> None:
+        """Refresh category labels in place while preserving the selected key."""
+        active = self.category_filter
+        self.cat_combo.remove_all()
+        for key, label in _CATEGORY_LABEL_KEYS.items():
+            self.cat_combo.append(key, t(self._lang(), label))
+        self.cat_combo.set_active_id(active)
 
     def _on_search_changed(self, entry: Gtk.SearchEntry) -> None:
         self.search_text = entry.get_text().strip().casefold()
@@ -245,26 +275,12 @@ class HistoryPageController:
             return
 
         status_meta = {
-            "success": (self._tr("Başarılı", "Success"), "success"),
-            "error": (self._tr("Başarısız", "Failed"), "danger"),
-            "partial": (self._tr("Kısmi Başarılı", "Partial"), "warning"),
-            "rolled_back": (self._tr("Geri Alındı", "Rolled Back"), "info"),
-            "skipped": (self._tr("Atlandı", "Skipped"), "neutral"),
+            "success": (t(self._lang(), "status_success"), "success"),
+            "error": (t(self._lang(), "status_failed"), "danger"),
+            "partial": (t(self._lang(), "status_partial"), "warning"),
+            "rolled_back": (t(self._lang(), "status_rolled_back"), "info"),
+            "skipped": (t(self._lang(), "status_skipped"), "neutral"),
         }
-        action_tr = {
-            "apply": self._tr("Profil Uygula", "Apply Profile"),
-            "enable": self._tr("Etkinleştir", "Enable"),
-            "disable": self._tr("Devre Dışı Bırak", "Disable"),
-            "create": self._tr("Oluştur", "Create"),
-            "update": self._tr("Güncelle", "Update"),
-            "remove": self._tr("Kaldır", "Remove"),
-            "export": self._tr("Dışa Aktar", "Export"),
-            "start": self._tr("Başlat", "Start"),
-            "stop": self._tr("Durdur", "Stop"),
-            "restart": self._tr("Yeniden Başlat", "Restart"),
-            "test_launch": self._tr("Test Çalıştır", "Test Launch"),
-        }
-
         last_date = ""
         for entry in filtered:
             date_part = entry.timestamp.split(" ")[0] if entry.timestamp else ""
@@ -297,22 +313,20 @@ class HistoryPageController:
             )
 
             col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            act_label = action_tr.get(entry.action, entry.action)
+            act_label = history_action_label(self._lang(), entry.action)
             title_lbl = Gtk.Label(label=f"{act_label} — {entry.target}", xalign=0)
             title_lbl.set_ellipsize(Pango.EllipsizeMode.END)
             col.pack_start(title_lbl, False, False, 0)
 
-            sub_parts = [entry.timestamp]
-            if entry.detail:
-                sub_parts.append(format_history_detail(entry.detail, self._lang()))
-            sub_lbl = Gtk.Label(label=" • ".join(p for p in sub_parts if p), xalign=0)
+            category = t(self._lang(), _CATEGORY_LABEL_KEYS.get(entry.category, "status_unknown"))
+            sub_lbl = Gtk.Label(label=f"{entry.timestamp} · {category}", xalign=0)
             sub_lbl.set_ellipsize(Pango.EllipsizeMode.END)
             sub_lbl.get_style_context().add_class("dim-label")
             col.pack_start(sub_lbl, False, False, 0)
             hbox.pack_start(col, True, True, 0)
 
             norm_st = self._normalized_status(entry.status)
-            st_label, st_role = status_meta.get(norm_st, (entry.status, "neutral"))
+            st_label, st_role = status_meta.get(norm_st, (t(self._lang(), "status_unknown"), "neutral"))
             hbox.pack_end(status_badge(st_label, role=st_role), False, False, 0)
 
             det_btn = Gtk.Button(label=self._tr("Ayrıntılar", "Details"))
@@ -340,14 +354,18 @@ class HistoryPageController:
         box.set_margin_bottom(14)
         box.set_margin_start(16)
         box.set_margin_end(16)
-        det = format_history_detail(entry.detail, self._lang()) or "—"
+        language = self._lang()
+        category = t(language, _CATEGORY_LABEL_KEYS.get(entry.category, "status_unknown"))
+        action = history_action_label(language, entry.action)
+        status = translate_status(language, entry.status)
+        det = format_history_detail(entry.detail, language) or "—"
         lbl = Gtk.Label(
             label=(
                 f"{self._tr('Tarih / Saat', 'Timestamp')}: {entry.timestamp}\n"
-                f"{self._tr('Kategori', 'Category')}: {entry.category}\n"
-                f"{self._tr('İşlem', 'Action')}: {entry.action}\n"
+                f"{self._tr('Kategori', 'Category')}: {category}\n"
+                f"{self._tr('İşlem', 'Action')}: {action}\n"
                 f"{self._tr('Hedef', 'Target')}: {entry.target}\n"
-                f"{self._tr('Durum', 'Status')}: {entry.status}\n"
+                f"{self._tr('Durum', 'Status')}: {status}\n"
                 f"{self._tr('Ayrıntı', 'Detail')}: {det}"
             ),
             xalign=0,

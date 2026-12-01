@@ -130,6 +130,8 @@ def collect_health_checks(*, root_mount: Path = Path("/")) -> list[HealthCheckIt
                 status=status,
                 summary=f"Root filesystem usage: {used_pct:.1f}%",
                 detail=f"{usage.free / (1024 ** 3):.1f} GiB free",
+                usage_percent=used_pct,
+                free_bytes=usage.free,
             )
         )
     except OSError as exc:

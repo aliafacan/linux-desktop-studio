@@ -27,6 +27,7 @@ class ShortcutsPageController:
         self._dirty = False
         self._loading_form = False
         self._narrow_showing_detail = False
+        self._has_loaded = False
         self._build_ui()
 
     def _lang(self) -> str:
@@ -91,16 +92,9 @@ class ShortcutsPageController:
         self.master_detail_box.pack_start(self.right_stack, True, True, 0)
 
         self.no_sel_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.no_sel_holder.pack_start(
-            empty_state(
-                self._tr("Kısayol Seçin", "Select a Shortcut"),
-                self._tr("Düzenlemek için soldaki listeden bir masaüstü kısayolu seçin.", "Choose a shortcut from the list to edit."),
-                icon_name="application-x-desktop-symbolic",
-            ),
-            True,
-            True,
-            0,
-        )
+        self.selection_prompt = Gtk.Label(xalign=0, wrap=True)
+        self.selection_prompt.get_style_context().add_class("dim-label")
+        self.no_sel_holder.pack_start(self.selection_prompt, False, False, 0)
         self.right_stack.add_named(self.no_sel_holder, "empty")
 
         detail_scroll = Gtk.ScrolledWindow()
@@ -137,7 +131,7 @@ class ShortcutsPageController:
         self.detail_card.pack_start(top_bar, False, False, 0)
 
         # Group 1: Identity
-        grp1_lbl = Gtk.Label(label=self._tr("Temel Bilgiler", "General"), xalign=0)
+        grp1_lbl = self.identity_title = Gtk.Label(xalign=0)
         grp1_lbl.get_style_context().add_class("kit-caption")
         grp1_lbl.get_style_context().add_class("dim-label")
         self.detail_card.pack_start(grp1_lbl, False, False, 0)
@@ -149,21 +143,21 @@ class ShortcutsPageController:
         self.file_name_entry.set_hexpand(True)
         self.comment_entry = Gtk.Entry()
         self.comment_entry.set_hexpand(True)
-        for idx, (lbl_txt, w) in enumerate(
-            (
-                (t(self._lang(), "desktop_display_name"), self.display_name_entry),
-                (t(self._lang(), "desktop_file_name"), self.file_name_entry),
-                (t(self._lang(), "desktop_comment"), self.comment_entry),
-            )
-        ):
-            lbl = Gtk.Label(label=lbl_txt, xalign=0)
+        self.field_labels: dict[str, tuple[Gtk.Label, Gtk.Entry]] = {}
+        for idx, (key, w) in enumerate((
+            ("desktop_display_name", self.display_name_entry),
+            ("desktop_file_name", self.file_name_entry),
+            ("desktop_comment", self.comment_entry),
+        )):
+            lbl = Gtk.Label(xalign=0, wrap=True)
+            self.field_labels[key] = (lbl, w)
             form1.attach(lbl, 0, idx, 1, 1)
             form1.attach(w, 1, idx, 1, 1)
             w.connect("changed", self._on_form_changed)
         self.detail_card.pack_start(form1, False, False, 0)
 
         # Group 2: Execution & Icon
-        grp2_lbl = Gtk.Label(label=self._tr("Çalıştırma ve İkon", "Command & Icon"), xalign=0)
+        grp2_lbl = self.command_title = Gtk.Label(xalign=0)
         grp2_lbl.get_style_context().add_class("kit-caption")
         grp2_lbl.get_style_context().add_class("dim-label")
         self.detail_card.pack_start(grp2_lbl, False, False, 0)
@@ -187,9 +181,13 @@ class ShortcutsPageController:
         self.exec_entry.set_hexpand(True)
         self.exec_entry.connect("changed", self._on_form_changed)
 
-        form2.attach(Gtk.Label(label=t(self._lang(), "desktop_icon"), xalign=0), 0, 0, 1, 1)
+        icon_label = Gtk.Label(xalign=0, wrap=True)
+        command_label = Gtk.Label(xalign=0, wrap=True)
+        self.field_labels["desktop_icon"] = (icon_label, self.icon_entry)
+        self.field_labels["desktop_exec"] = (command_label, self.exec_entry)
+        form2.attach(icon_label, 0, 0, 1, 1)
         form2.attach(icon_row, 1, 0, 1, 1)
-        form2.attach(Gtk.Label(label=t(self._lang(), "desktop_exec"), xalign=0), 0, 1, 1, 1)
+        form2.attach(command_label, 0, 1, 1, 1)
         form2.attach(self.exec_entry, 1, 1, 1, 1)
         self.detail_card.pack_start(form2, False, False, 0)
 
@@ -226,10 +224,11 @@ class ShortcutsPageController:
         self.back_btn.set_visible(narrow)
         if not narrow:
             self._narrow_showing_detail = False
-            self.left_pane.set_hexpand(False)
-            self.left_pane.set_size_request(280, -1)
+            has_results = self.list_stack.get_visible_child_name() == "list"
+            self.left_pane.set_hexpand(not has_results)
+            self.left_pane.set_size_request(260 if has_results else -1, -1)
             self.left_pane.set_visible(True)
-            self.right_stack.set_visible(True)
+            self.right_stack.set_visible(has_results)
         else:
             self.left_pane.set_size_request(-1, -1)
             self.left_pane.set_hexpand(True)
@@ -276,12 +275,24 @@ class ShortcutsPageController:
         self.discard_btn.set_label(self._tr("Geri Al", "Discard"))
         self.browse_icon_btn.set_label(t(self._lang(), "desktop_browse_icon"))
         self.clear_icon_btn.set_label(t(self._lang(), "desktop_icon_clear"))
-        self.back_btn.set_label(self._tr("← Listeye Dön", "← Back to List"))
-        self.reload(preserve_selection=True)
+        self.back_btn.set_label(self._tr("Listeye Dön", "Back to List"))
+        self.identity_title.set_text(self._tr("Temel Bilgiler", "General"))
+        self.command_title.set_text(self._tr("Komut ve Simge", "Command and Icon"))
+        self.dirty_badge.set_text(self._tr("Kaydedilmemiş Değişiklikler", "Unsaved Changes"))
+        self.selection_prompt.set_text(self._tr("Düzenlemek için bir kısayol seçin.", "Select a shortcut to edit."))
+        for key, (label, entry) in self.field_labels.items():
+            text = t(self._lang(), key)
+            label.set_text(text)
+            entry.get_accessible().set_name(text)
+        if not self._has_loaded:
+            self.reload(preserve_selection=True)
+        elif self.list_stack.get_visible_child_name() == "empty":
+            self._render_list(self.window.selected_desktop_path)
 
     def reload(self, preserve_selection: bool = False) -> None:
         selected_path = self.window.selected_desktop_path if preserve_selection else None
         self.entries = self.window.desktop_store.list_entries()
+        self._has_loaded = True
         self.window.desktop_item_count = len(self.entries)
         self._render_list(selected_path)
 
@@ -318,6 +329,7 @@ class ShortcutsPageController:
             self.selected_entry = None
             self.window.selected_desktop_path = None
             self.right_stack.set_visible_child_name("empty")
+            self.sync_responsive_mode()
             return
 
         target_row: Gtk.ListBoxRow | None = None
@@ -325,10 +337,6 @@ class ShortcutsPageController:
             row = Gtk.ListBoxRow()
             row._desktop_entry = entry  # type: ignore[attr-defined]
             hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-            hbox.set_margin_top(6)
-            hbox.set_margin_bottom(6)
-            hbox.set_margin_start(8)
-            hbox.set_margin_end(8)
             hbox.pack_start(self._build_icon_image(entry.icon, 32), False, False, 0)
 
             col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)

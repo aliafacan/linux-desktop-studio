@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import platform
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -21,6 +22,7 @@ from studio.ui.pages.services_page import (
     localize_enablement_state,
     localize_runtime_state,
 )
+import studio.ui.pages.overview_page as overview_page
 
 
 def _dummy_window(*, lang: str = "tr"):
@@ -61,14 +63,12 @@ def test_overview_page_never_shows_zero_before_load_and_navigates_on_click() -> 
     )
     container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
     ctrl = OverviewPageController(win, container)
-    with patch("studio.ui.pages.overview_page.find_sourcedock_command", return_value=["/usr/bin/sourcedock"]):
+    with patch.object(platform, "freedesktop_os_release", return_value={"PRETTY_NAME": "Test OS"}, create=True), patch("studio.ui.pages.overview_page.find_sourcedock_command", return_value=["/usr/bin/sourcedock"]):
         ctrl.refresh()
 
-    # Check metric buttons: apps should be "…", services should be "—", never "0" for unloaded apps/services
-    cards = [child.get_child() for child in ctrl.metrics_flow.get_children()]
-    assert len(cards) >= 6
-    labels_by_card = []
-    for btn in cards:
+    # The overview now presents a compact summary instead of six equal cards.
+    summary_texts = []
+    for row in ctrl.summary_group.get_children():
         texts = []
         def walk(w):
             if isinstance(w, Gtk.Label):
@@ -76,22 +76,25 @@ def test_overview_page_never_shows_zero_before_load_and_navigates_on_click() -> 
             if hasattr(w, "get_children"):
                 for c in w.get_children():
                     walk(c)
-        walk(btn)
-        labels_by_card.append(texts)
+        walk(row)
+        summary_texts.append(texts)
+    flat = [text for texts in summary_texts for text in texts]
+    assert any("Oturum" in text or "Session" in text for text in flat)
+    assert any("İşlemci" in text or "CPU" in text for text in flat)
+    assert any("Bellek" in text or "Memory" in text for text in flat)
+    assert all(text not in {"0", "0%"} for text in flat)
 
-    apps_texts = next(t for t in labels_by_card if "Kurulu Uygulamalar" in t)
-    svc_run_texts = next(t for t in labels_by_card if "Çalışan Servisler" in t)
-    svc_fail_texts = next(t for t in labels_by_card if "Başarısız Servisler" in t)
-    assert "…" in apps_texts
-    assert "0" not in apps_texts
-    assert "—" in svc_run_texts
-    assert "0" not in svc_run_texts
-    assert "—" in svc_fail_texts
-    assert "0" not in svc_fail_texts
+    ctrl.quick_actions["startup"].clicked()
+    assert win._navigated == ["startup"]
 
-    # Clicking the first metric card navigates to "applications"
-    cards[0].clicked()
-    assert win._navigated == ["applications"]
+    # A real failed service is shown; an empty service inventory produces no
+    # failure banner (unknown data must not be reported as failed).
+    win.services_page.user_units = [SimpleNamespace(active_state="failed", sub_state="failed")]
+    ctrl.refresh()
+    assert ctrl.attention_box.get_visible()
+    win.services_page.user_units = []
+    ctrl.refresh()
+    assert not ctrl.attention_box.get_visible()
 
 
 def test_applications_page_list_detail_and_sourcedock_callbacks() -> None:

@@ -27,77 +27,67 @@ from studio.startup.systemd_user import (
     list_systemd_units,
     run_user_unit_action,
 )
-from studio.ui.components import metric_card, status_badge
+from studio.ui.components import status_badge
 
 
-_ENABLEMENT_MAP: dict[str, tuple[str, str]] = {
-    "enabled": ("Etkin", "success"),
-    "enabled-runtime": ("Geçici Etkin", "info"),
-    "disabled": ("Devre Dışı", "neutral"),
-    "static": ("Statik", "info"),
-    "masked": ("Maskeli", "warning"),
-    "masked-runtime": ("Geçici Maskeli", "warning"),
-    "generated": ("Üretilmiş", "info"),
-    "transient": ("Geçici", "info"),
-    "indirect": ("Dolaylı", "neutral"),
-    "alias": ("Takma Ad", "neutral"),
-    "linked": ("Bağlı", "info"),
+_ENABLEMENT_MAP = {
+    "enabled": ("Etkin", "Enabled", "success"),
+    "enabled-runtime": ("Geçici Etkin", "Temporarily enabled", "info"),
+    "disabled": ("Devre Dışı", "Disabled", "neutral"),
+    "static": ("Statik", "Static", "info"),
+    "masked": ("Maskeli", "Masked", "warning"),
+    "masked-runtime": ("Geçici Maskeli", "Temporarily masked", "warning"),
+    "generated": ("Üretilmiş", "Generated", "info"),
+    "transient": ("Geçici", "Transient", "info"),
+    "indirect": ("Dolaylı", "Indirect", "neutral"),
+    "alias": ("Takma Ad", "Alias", "neutral"),
+    "linked": ("Bağlı", "Linked", "info"),
 }
 
-_RESULT_MAP: dict[str, str] = {
-    "success": "Başarılı",
-    "resources": "Kaynak Hatası",
-    "timeout": "Zaman Aşımı",
-    "exit-code": "Çıkış Kodu Hatası",
-    "signal": "Sinyal ile Sonlandı",
-    "core-dump": "Çökme (Core Dump)",
-    "watchdog": "Watchdog Zaman Aşımı",
-    "start-limit-hit": "Başlatma Limiti Aşıldı",
+_RESULT_MAP = {
+    "success": ("Başarılı", "Succeeded"),
+    "resources": ("Kaynak Hatası", "Resource error"),
+    "timeout": ("Zaman Aşımı", "Timed out"),
+    "exit-code": ("Çıkış Kodu Hatası", "Exit code error"),
+    "signal": ("Sinyal ile Sonlandı", "Terminated by signal"),
+    "core-dump": ("Çökme", "Crash"),
+    "watchdog": ("Watchdog Zaman Aşımı", "Watchdog timeout"),
+    "start-limit-hit": ("Başlatma Sınırı Aşıldı", "Start limit reached"),
 }
 
 
-def localize_enablement_state(state: str) -> tuple[str, str]:
-    """Return localized (label, role) for a systemd unit file state."""
+def localize_enablement_state(state: str, language: str = "tr") -> tuple[str, str]:
     key = (state or "").strip().lower()
-    if key in _ENABLEMENT_MAP:
-        return _ENABLEMENT_MAP[key]
-    return (state.strip() if state else "Bilinmiyor", "neutral")
+    turkish, english, role = _ENABLEMENT_MAP.get(key, ("Bilinmiyor", "Unknown", "neutral"))
+    return (turkish if language == "tr" else english), role
 
 
-def localize_runtime_state(active_state: str, sub_state: str) -> tuple[str, str]:
-    """Return localized (label, role) for a systemd active/sub state pair."""
+def localize_runtime_state(active_state: str, sub_state: str, language: str = "tr") -> tuple[str, str]:
     active = (active_state or "").strip().lower()
     sub = (sub_state or "").strip().lower()
-
     if active == "failed" or sub == "failed":
-        return ("Başarısız", "danger")
-    if active == "active":
-        if sub == "running":
-            return ("Çalışıyor", "success")
-        if sub == "exited":
-            return ("Tamamlandı", "info")
-        if sub == "waiting":
-            return ("Beklemede", "info")
-        if sub == "listening":
-            return ("Dinliyor", "info")
-        return ("Etkin", "success")
-    if active == "activating":
-        return ("Başlatılıyor", "warning")
-    if active == "deactivating":
-        return ("Durduruluyor", "warning")
-    if active == "reloading":
-        return ("Yeniden Yükleniyor", "info")
-    if active == "inactive":
-        return ("Etkin Değil", "neutral")
-    return (active_state.strip() if active_state else "Bilinmiyor", "neutral")
+        labels = ("Başarısız", "Failed", "danger")
+    elif active == "active":
+        labels = {
+            "running": ("Çalışıyor", "Running", "success"),
+            "exited": ("Tamamlandı", "Finished", "info"),
+            "waiting": ("Beklemede", "Waiting", "info"),
+            "listening": ("Dinliyor", "Listening", "info"),
+        }.get(sub, ("Etkin", "Active", "success"))
+    else:
+        labels = {
+            "activating": ("Başlatılıyor", "Starting", "warning"),
+            "deactivating": ("Durduruluyor", "Stopping", "warning"),
+            "reloading": ("Yeniden Yükleniyor", "Reloading", "info"),
+            "inactive": ("Etkin Değil", "Stopped", "neutral"),
+        }.get(active, ("Bilinmiyor", "Unknown", "neutral"))
+    turkish, english, role = labels
+    return (turkish if language == "tr" else english), role
 
 
-def localize_result_state(result: str) -> str:
-    """Return localized label for a systemd Result property."""
-    key = (result or "").strip().lower()
-    if not key:
-        return "Bilinmiyor"
-    return _RESULT_MAP.get(key, result)
+def localize_result_state(result: str, language: str = "tr") -> str:
+    turkish, english = _RESULT_MAP.get((result or "").strip().lower(), ("Bilinmiyor", "Unknown"))
+    return turkish if language == "tr" else english
 
 
 class ServicesPageController:
@@ -121,24 +111,33 @@ class ServicesPageController:
 
         self._build_ui()
 
+    def _lang(self) -> str:
+        return getattr(getattr(self.window, "preferences", None), "language", "en")
+
+    def _tr(self, tr_text: str, en_text: str) -> str:
+        return tr_text if self._lang() == "tr" else en_text
+
     def _build_ui(self) -> None:
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         actions.set_halign(Gtk.Align.START)
-        self.refresh_btn = Gtk.Button(label="Yenile")
+        # Keep the toolbar translatable from the moment the page is created.  The
+        # shell may construct pages before the language preference is applied.
+        self.refresh_btn = Gtk.Button(label=self._tr("Yenile", "Refresh"))
         self.refresh_btn.get_style_context().add_class("kit-secondary-action")
         self.refresh_btn.connect("clicked", lambda *_: self.reload_async())
         actions.pack_start(self.refresh_btn, False, False, 0)
 
         self.header = page_header(
-            "Arka Plan Servisleri",
-            "Kullanıcı ve sistem systemd arka plan servislerini güvenli şekilde izleyin ve yönetin.",
+            self._tr("Arka Plan Servisleri", "Background Services"),
+            self._tr(
+                "Kullanıcı ve sistem systemd arka plan servislerini güvenli şekilde izleyin ve yönetin.",
+                "Safely inspect and manage user and system systemd background services.",
+            ),
             actions=actions,
         )
         self.container.pack_start(self.header, False, False, 0)
 
-        # Summary cards row (populated in _render_summary)
-        self.summary_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        self.summary_row.set_homogeneous(True)
+        self.summary_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.container.pack_start(self.summary_row, False, False, 0)
         self._render_summary()
 
@@ -147,13 +146,13 @@ class ServicesPageController:
         top_controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         scope_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         scope_box.get_style_context().add_class("linked")
-        self.user_scope_btn = Gtk.RadioButton.new_with_label_from_widget(None, "Kullanıcı")
+        self.user_scope_btn = Gtk.RadioButton.new_with_label_from_widget(None, self._tr("Kullanıcı", "User"))
         self.user_scope_btn.set_mode(False)
         self.user_scope_btn.set_active(True)
         self.user_scope_btn.connect("toggled", self._on_scope_toggled, "user")
 
         self.system_scope_btn = Gtk.RadioButton.new_with_label_from_widget(
-            self.user_scope_btn, "Sistem (Salt Okunur)"
+            self.user_scope_btn, self._tr("Sistem (Salt Okunur)", "System (Read-only)")
         )
         self.system_scope_btn.set_mode(False)
         self.system_scope_btn.connect("toggled", self._on_scope_toggled, "system")
@@ -163,17 +162,17 @@ class ServicesPageController:
         top_controls.pack_start(scope_box, False, False, 0)
 
         self.status_combo = Gtk.ComboBoxText()
-        self.status_combo.append("all", "Tüm Durumlar")
-        self.status_combo.append("running", "Çalışanlar")
-        self.status_combo.append("failed", "Başarısızlar")
-        self.status_combo.append("enabled", "Etkinleştirilmiş")
-        self.status_combo.append("disabled", "Devre Dışı")
+        self.status_combo.append("all", self._tr("Tüm Durumlar", "All statuses"))
+        self.status_combo.append("running", self._tr("Çalışanlar", "Running"))
+        self.status_combo.append("failed", self._tr("Başarısızlar", "Failed"))
+        self.status_combo.append("enabled", self._tr("Etkinleştirilmiş", "Enabled"))
+        self.status_combo.append("disabled", self._tr("Devre Dışı", "Disabled"))
         self.status_combo.set_active_id("all")
         self.status_combo.connect("changed", self._on_status_combo_changed)
         top_controls.pack_start(self.status_combo, False, False, 0)
 
         self.search_entry = Gtk.SearchEntry()
-        self.search_entry.set_placeholder_text("Servis adı veya açıklama ara...")
+        self.search_entry.set_placeholder_text(self._tr("Servis adı veya açıklama ara...", "Search service name or description..."))
         self.search_entry.connect("search-changed", self._on_search_changed)
         toolbar.pack_start(top_controls, False, False, 0)
         toolbar.pack_start(self.search_entry, False, False, 0)
@@ -190,7 +189,8 @@ class ServicesPageController:
         loading_box.set_margin_bottom(36)
         self.loading_spinner = Gtk.Spinner()
         self.loading_spinner.set_size_request(28, 28)
-        loading_label = Gtk.Label(label="Servis listesi yükleniyor...")
+        loading_label = Gtk.Label(label=self._tr("Servis listesi yükleniyor...", "Loading service list..."))
+        self.loading_label = loading_label
         loading_label.get_style_context().add_class("dim-label")
         loading_box.pack_start(self.loading_spinner, False, False, 0)
         loading_box.pack_start(loading_label, False, False, 0)
@@ -216,12 +216,12 @@ class ServicesPageController:
         empty_icon = Gtk.Image.new_from_icon_name("system-run-symbolic", Gtk.IconSize.DIALOG)
         empty_icon.set_pixel_size(40)
         empty_icon.get_style_context().add_class("dim-label")
-        self.empty_title_label = Gtk.Label(label="Görüntülenecek servis yok")
+        self.empty_title_label = Gtk.Label(label=self._tr("Görüntülenecek servis yok", "No services to display"))
         self.empty_title_label.get_style_context().add_class("kit-section-title")
-        self.empty_desc_label = Gtk.Label(label="Bu kapsamda henüz servis bulunamadı.")
+        self.empty_desc_label = Gtk.Label(label=self._tr("Bu kapsamda henüz servis bulunamadı.", "No services were found in this scope yet."))
         self.empty_desc_label.get_style_context().add_class("dim-label")
         self.empty_desc_label.set_line_wrap(True)
-        self.clear_filters_btn = Gtk.Button(label="Filtreleri Temizle")
+        self.clear_filters_btn = Gtk.Button(label=self._tr("Filtreleri Temizle", "Clear filters"))
         self.clear_filters_btn.get_style_context().add_class("kit-secondary-action")
         self.clear_filters_btn.set_halign(Gtk.Align.CENTER)
         self.clear_filters_btn.connect("clicked", lambda *_: self._clear_filters())
@@ -240,15 +240,16 @@ class ServicesPageController:
         unavail_card.get_style_context().add_class("kit-card")
         unavail_icon = Gtk.Image.new_from_icon_name("dialog-warning-symbolic", Gtk.IconSize.DIALOG)
         unavail_icon.set_pixel_size(40)
-        self.unavail_title_label = Gtk.Label(label="Systemd servis yöneticisine erişilemiyor")
+        self.unavail_title_label = Gtk.Label(label=self._tr("Systemd servis yöneticisine erişilemiyor", "The systemd service manager is unavailable"))
         self.unavail_title_label.get_style_context().add_class("kit-section-title")
         self.unavail_desc_label = Gtk.Label(
-            label="Bu oturumda systemctl veya kullanıcı D-Bus oturumu kullanılamıyor."
+            label=self._tr("Bu oturumda systemctl veya kullanıcı D-Bus oturumu kullanılamıyor.", "systemctl or the user D-Bus session is unavailable in this session.")
         )
         self.unavail_desc_label.get_style_context().add_class("dim-label")
         self.unavail_desc_label.set_line_wrap(True)
         self.unavail_desc_label.set_max_width_chars(60)
-        retry_btn = Gtk.Button(label="Tekrar Dene")
+        retry_btn = Gtk.Button(label=self._tr("Tekrar Dene", "Try again"))
+        self.retry_btn = retry_btn
         retry_btn.get_style_context().add_class("kit-secondary-action")
         retry_btn.set_halign(Gtk.Align.CENTER)
         retry_btn.connect("clicked", lambda *_: self.reload_async())
@@ -311,32 +312,32 @@ class ServicesPageController:
 
         # Action row inside detail card
         self.detail_actions_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.readonly_notice_label = Gtk.Label(label="Sistem veya korumalı birimler salt okunurdur.")
+        self.readonly_notice_label = Gtk.Label(label=self._tr("Sistem veya korumalı birimler salt okunurdur.", "System or protected units are read-only."))
         self.readonly_notice_label.get_style_context().add_class("dim-label")
         self.readonly_notice_label.set_xalign(0)
         self.detail_actions_row.pack_start(self.readonly_notice_label, False, False, 0)
 
-        self.logs_btn = Gtk.Button(label="Günlükler")
+        self.logs_btn = Gtk.Button(label=self._tr("Günlükler", "Logs"))
         self.logs_btn.get_style_context().add_class("kit-secondary-action")
         self.logs_btn.connect("clicked", self._on_logs_clicked)
         self.detail_actions_row.pack_end(self.logs_btn, False, False, 0)
 
-        self.toggle_enable_btn = Gtk.Button(label="Etkinleştir")
+        self.toggle_enable_btn = Gtk.Button(label=self._tr("Etkinleştir", "Enable"))
         self.toggle_enable_btn.get_style_context().add_class("kit-secondary-action")
         self.toggle_enable_btn.connect("clicked", self._on_toggle_enable_clicked)
         self.detail_actions_row.pack_end(self.toggle_enable_btn, False, False, 0)
 
-        self.restart_btn = Gtk.Button(label="Yeniden Başlat")
+        self.restart_btn = Gtk.Button(label=self._tr("Yeniden Başlat", "Restart"))
         self.restart_btn.get_style_context().add_class("kit-secondary-action")
         self.restart_btn.connect("clicked", lambda *_: self._run_action("restart"))
         self.detail_actions_row.pack_end(self.restart_btn, False, False, 0)
 
-        self.stop_btn = Gtk.Button(label="Durdur")
+        self.stop_btn = Gtk.Button(label=self._tr("Durdur", "Stop"))
         self.stop_btn.get_style_context().add_class("destructive-action")
         self.stop_btn.connect("clicked", lambda *_: self._run_action("stop"))
         self.detail_actions_row.pack_end(self.stop_btn, False, False, 0)
 
-        self.start_btn = Gtk.Button(label="Başlat")
+        self.start_btn = Gtk.Button(label=self._tr("Başlat", "Start"))
         self.start_btn.get_style_context().add_class("suggested-action")
         self.start_btn.connect("clicked", lambda *_: self._run_action("start"))
         self.detail_actions_row.pack_end(self.start_btn, False, False, 0)
@@ -345,6 +346,41 @@ class ServicesPageController:
         self.container.pack_start(self.detail_card, False, False, 0)
 
     def refresh_texts(self) -> None:
+        self.refresh_btn.set_label(self._tr("Yenile", "Refresh"))
+        self.header.set_texts(
+            self._tr("Arka Plan Servisleri", "Background Services"),
+            self._tr(
+                "Kullanıcı ve sistem systemd arka plan servislerini güvenli şekilde izleyin ve yönetin.",
+                "Safely inspect and manage user and system systemd background services.",
+            ),
+        )
+        self.user_scope_btn.set_label(self._tr("Kullanıcı", "User"))
+        self.system_scope_btn.set_label(self._tr("Sistem (Salt Okunur)", "System (Read-only)"))
+        self.loading_label.set_text(self._tr("Servis listesi yükleniyor...", "Loading service list..."))
+        self.empty_title_label.set_text(self._tr("Görüntülenecek servis yok", "No services to display"))
+        self.empty_desc_label.set_text(self._tr("Bu kapsamda henüz servis bulunamadı.", "No services were found in this scope yet."))
+        self.clear_filters_btn.set_label(self._tr("Filtreleri Temizle", "Clear filters"))
+        self.unavail_title_label.set_text(self._tr("Systemd servis yöneticisine erişilemiyor", "The systemd service manager is unavailable"))
+        self.unavail_desc_label.set_text(self._tr("Bu oturumda systemctl veya kullanıcı D-Bus oturumu kullanılamıyor.", "systemctl or the user D-Bus session is unavailable in this session."))
+        self.retry_btn.set_label(self._tr("Tekrar Dene", "Try again"))
+        self.readonly_notice_label.set_text(self._tr("Sistem veya korumalı birimler salt okunurdur.", "System or protected units are read-only."))
+        self.logs_btn.set_label(self._tr("Günlükler", "Logs"))
+        self.toggle_enable_btn.set_label(self._tr("Etkinleştir", "Enable"))
+        self.restart_btn.set_label(self._tr("Yeniden Başlat", "Restart"))
+        self.stop_btn.set_label(self._tr("Durdur", "Stop"))
+        self.start_btn.set_label(self._tr("Başlat", "Start"))
+        active_status = self.status_filter
+        self.status_combo.remove_all()
+        for key, label in (
+            ("all", self._tr("Tüm Durumlar", "All statuses")),
+            ("running", self._tr("Çalışanlar", "Running")),
+            ("failed", self._tr("Başarısızlar", "Failed")),
+            ("enabled", self._tr("Etkinleştirilmiş", "Enabled")),
+            ("disabled", self._tr("Devre Dışı", "Disabled")),
+        ):
+            self.status_combo.append(key, label)
+        self.status_combo.set_active_id(active_status)
+        self.search_entry.set_placeholder_text(self._tr("Servis adı veya açıklama ara...", "Search service name or description..."))
         self._render_summary()
         self._render_list()
         self._render_detail_panel()
@@ -494,27 +530,18 @@ class ServicesPageController:
             )
             en_val = str(sum(1 for u in units if u.unit_file_state.startswith("enabled")))
 
-        self.running_card = metric_card(
-            "Çalışan Servisler",
-            run_val,
-            icon_name="media-playback-start-symbolic",
-            on_click=lambda *_: self._set_status_filter("running"),
-        )
-        self.failed_card = metric_card(
-            "Başarısız Servisler",
-            fail_val,
-            icon_name="dialog-error-symbolic",
-            on_click=lambda *_: self._set_status_filter("failed"),
-        )
-        self.enabled_card = metric_card(
-            "Etkin Birimler",
-            en_val,
-            icon_name="emblem-ok-symbolic",
-            on_click=lambda *_: self._set_status_filter("enabled"),
-        )
-        self.summary_row.pack_start(self.running_card, True, True, 0)
-        self.summary_row.pack_start(self.failed_card, True, True, 0)
-        self.summary_row.pack_start(self.enabled_card, True, True, 0)
+        for title, value, status in (
+            (self._tr("Çalışan", "Running"), run_val, "running"),
+            (self._tr("Başarısız", "Failed"), fail_val, "failed"),
+            (self._tr("Etkin", "Enabled"), en_val, "enabled"),
+        ):
+            button = Gtk.Button()
+            button.connect("clicked", lambda _button, key=status: self._set_status_filter(key))
+            content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            content.pack_start(Gtk.Label(label=title), False, False, 0)
+            content.pack_start(status_badge(value, "neutral"), False, False, 0)
+            button.add(content)
+            self.summary_row.pack_start(button, False, False, 0)
         self.summary_row.show_all()
 
     def _unit_icon_name(self, unit: SystemdUnitInfo) -> str:
@@ -531,7 +558,10 @@ class ServicesPageController:
             self.listbox.remove(child)
 
         if self._unavailable_reason:
-            self.unavail_desc_label.set_text(self._unavailable_reason)
+            self.unavail_desc_label.set_text(self._tr(
+                "Bu oturumda systemd servisleri okunamadı.", "Could not read systemd services in this session.",
+            ))
+            self.unavail_desc_label.set_tooltip_text(self._unavailable_reason)
             self.list_stack.set_visible_child_name("unavailable")
             return
 
@@ -540,15 +570,15 @@ class ServicesPageController:
 
         if not units:
             if all_units and (self.search_query or self.status_filter != "all"):
-                self.empty_title_label.set_text("Eşleşen servis bulunamadı")
+                self.empty_title_label.set_text(self._tr("Eşleşen servis bulunamadı", "No matching services found"))
                 self.empty_desc_label.set_text(
-                    "Arama terimini veya durum filtresini temizleyip yeniden deneyin."
+                    self._tr("Arama terimini veya durum filtresini temizleyin.", "Clear the search or status filter.")
                 )
                 self.clear_filters_btn.set_visible(True)
             else:
-                self.empty_title_label.set_text("Görüntülenecek servis yok")
+                self.empty_title_label.set_text(self._tr("Görüntülenecek servis yok", "No services to display"))
                 self.empty_desc_label.set_text(
-                    "Bu kapsamda kayıtlı systemd servis birimi bulunamadı."
+                    self._tr("Bu kapsamda systemd servisi bulunamadı.", "No systemd services were found in this scope.")
                 )
                 self.clear_filters_btn.set_visible(False)
             self.list_stack.set_visible_child_name("empty")
@@ -574,9 +604,10 @@ class ServicesPageController:
             name_lbl = Gtk.Label(label=unit.name)
             name_lbl.set_xalign(0)
             name_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            name_lbl.set_ellipsize(Pango.EllipsizeMode.END)
             name_lbl.get_style_context().add_class("kit-card-title")
 
-            desc_text = unit.description or "Açıklama sağlanmadı"
+            desc_text = unit.description or self._tr("Açıklama yok", "No description")
             desc_lbl = Gtk.Label(label=desc_text)
             desc_lbl.set_xalign(0)
             desc_lbl.set_ellipsize(Pango.EllipsizeMode.END)
@@ -587,14 +618,14 @@ class ServicesPageController:
 
             badges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             badges.set_valign(Gtk.Align.CENTER)
-            en_text, en_role = localize_enablement_state(unit.unit_file_state)
-            rt_text, rt_role = localize_runtime_state(unit.active_state, unit.sub_state)
+            en_text, en_role = localize_enablement_state(unit.unit_file_state, self._lang())
+            rt_text, rt_role = localize_runtime_state(unit.active_state, unit.sub_state, self._lang())
             badges.pack_start(status_badge(en_text, en_role), False, False, 0)
             badges.pack_start(status_badge(rt_text, rt_role), False, False, 0)
             if unit.scope == "system":
-                badges.pack_start(status_badge("Salt Okunur", "warning"), False, False, 0)
+                badges.pack_start(status_badge(self._tr("Salt Okunur", "Read-only"), "warning"), False, False, 0)
             elif not can_mutate_unit(unit)[0]:
-                badges.pack_start(status_badge("Korumalı", "warning"), False, False, 0)
+                badges.pack_start(status_badge(self._tr("Korumalı", "Protected"), "warning"), False, False, 0)
             box.pack_end(badges, False, False, 0)
 
             row.add(box)
@@ -646,8 +677,8 @@ class ServicesPageController:
         box.pack_start(desc, False, False, 0)
 
         badges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        en_text, en_role = localize_enablement_state(unit.unit_file_state)
-        rt_text, rt_role = localize_runtime_state(unit.active_state, unit.sub_state)
+        en_text, en_role = localize_enablement_state(unit.unit_file_state, self._lang())
+        rt_text, rt_role = localize_runtime_state(unit.active_state, unit.sub_state, self._lang())
         badges.pack_start(status_badge(en_text, en_role), False, False, 0)
         badges.pack_start(status_badge(rt_text, rt_role), False, False, 0)
         box.pack_start(badges, False, False, 0)
@@ -657,7 +688,7 @@ class ServicesPageController:
             label=(
                 f"Ana PID: {pid_text}\n"
                 f"Son Başlatma: {unit.active_enter or 'Bilinmiyor'}\n"
-                f"Sonuç: {localize_result_state(unit.result)}\n"
+                f"Sonuç: {localize_result_state(unit.result, self._lang())}\n"
                 f"Birim Dosyası: {unit.fragment_path or 'Bilinmiyor'}"
             ),
             xalign=0,
@@ -670,19 +701,19 @@ class ServicesPageController:
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         if mutable:
             if unit.active_state == "active":
-                b_stop = Gtk.Button(label="Durdur")
+                b_stop = Gtk.Button(label=self._tr("Durdur", "Stop"))
                 b_stop.get_style_context().add_class("destructive-action")
                 b_stop.connect("clicked", lambda *_: (dialog.response(Gtk.ResponseType.CLOSE), self._run_action("stop")))
                 actions.pack_start(b_stop, False, False, 0)
             else:
-                b_start = Gtk.Button(label="Başlat")
+                b_start = Gtk.Button(label=self._tr("Başlat", "Start"))
                 b_start.get_style_context().add_class("suggested-action")
                 b_start.connect("clicked", lambda *_: (dialog.response(Gtk.ResponseType.CLOSE), self._run_action("start")))
                 actions.pack_start(b_start, False, False, 0)
-            b_restart = Gtk.Button(label="Yeniden Başlat")
+            b_restart = Gtk.Button(label=self._tr("Yeniden Başlat", "Restart"))
             b_restart.connect("clicked", lambda *_: (dialog.response(Gtk.ResponseType.CLOSE), self._run_action("restart")))
             actions.pack_start(b_restart, False, False, 0)
-        b_logs = Gtk.Button(label="Günlükler")
+        b_logs = Gtk.Button(label=self._tr("Günlükler", "Logs"))
         b_logs.connect("clicked", lambda *_: self._on_logs_clicked(b_logs))
         actions.pack_end(b_logs, False, False, 0)
         box.pack_start(actions, False, False, 0)
@@ -703,17 +734,17 @@ class ServicesPageController:
 
         for child in list(self.detail_badges_box.get_children()):
             self.detail_badges_box.remove(child)
-        en_text, en_role = localize_enablement_state(unit.unit_file_state)
-        rt_text, rt_role = localize_runtime_state(unit.active_state, unit.sub_state)
+        en_text, en_role = localize_enablement_state(unit.unit_file_state, self._lang())
+        rt_text, rt_role = localize_runtime_state(unit.active_state, unit.sub_state, self._lang())
         self.detail_badges_box.pack_start(status_badge(en_text, en_role), False, False, 0)
         self.detail_badges_box.pack_start(status_badge(rt_text, rt_role), False, False, 0)
         if unit.scope == "system":
             self.detail_badges_box.pack_start(
-                status_badge("Salt Okunur", "warning"), False, False, 0
+                status_badge(self._tr("Salt Okunur", "Read-only"), "warning"), False, False, 0
             )
         elif not can_mutate_unit(unit)[0]:
             self.detail_badges_box.pack_start(
-                status_badge("Korumalı", "warning"), False, False, 0
+                status_badge(self._tr("Korumalı", "Protected"), "warning"), False, False, 0
             )
         self.detail_badges_box.show_all()
 
@@ -740,7 +771,7 @@ class ServicesPageController:
         self.detail_fields["cpu"].set_text(cpu_text)
         self.detail_fields["ram"].set_text(ram_text)
         self.detail_fields["uptime"].set_text(unit.active_enter or "Bilinmiyor")
-        self.detail_fields["result"].set_text(localize_result_state(unit.result))
+        self.detail_fields["result"].set_text(localize_result_state(unit.result, self._lang()))
         self.detail_fields["unit_file"].set_text(unit.fragment_path or "Bilinmiyor")
 
         # Update action buttons visibility/sensitivity

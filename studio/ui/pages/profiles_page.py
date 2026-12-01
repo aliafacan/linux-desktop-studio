@@ -21,6 +21,7 @@ from studio.profiles.models import DiffEntry, ProfileBundle
 from studio.profiles.restore import ProfileRestoreService
 from studio.profiles.rollback import RollbackStore
 from studio.profiles.store import ProfileStore
+from studio.ui.components import information_row, responsive_flowbox, section_title, settings_group
 
 CATEGORY_LABELS: tuple[tuple[str, str, str], ...] = (
     ("gnome_appearance", "GNOME Görünümü", "GNOME Appearance"),
@@ -114,7 +115,8 @@ class ProfilesPageController:
         self.empty_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.stack.add_named(self.empty_holder, "empty")
 
-        self.action_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.action_bar = responsive_flowbox(max_per_line=5)
+        self.action_bar.set_no_show_all(True)
         self.compare_btn = Gtk.Button(label=self._tr("Karşılaştır / Uygula", "Compare / Apply"))
         self.compare_btn.get_style_context().add_class("suggested-action")
         self.compare_btn.connect("clicked", self._on_compare_and_apply)
@@ -130,8 +132,10 @@ class ProfilesPageController:
 
         for b in (self.compare_btn, self.export_btn, self.rename_btn, self.dup_btn, self.del_btn):
             b.set_sensitive(False)
-            self.action_bar.pack_start(b, False, False, 0)
+            self.action_bar.add(b)
         self.container.pack_start(self.action_bar, False, False, 0)
+        for child in self.action_bar.get_children():
+            child.show_all()
 
         self.detail_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.container.pack_start(self.detail_box, False, False, 0)
@@ -156,6 +160,7 @@ class ProfilesPageController:
 
     def reload(self) -> None:
         self._refresh_recovery_banner()
+        selected_id = self.selected_profile.manifest.profile_id if self.selected_profile else None
         self.profiles = self.profile_store.list_profiles()
         for child in self.listbox.get_children():
             self.listbox.remove(child)
@@ -174,8 +179,6 @@ class ProfilesPageController:
                         "Click 'New Profile' to selectively back up your current workspace.",
                     ),
                     icon_name="user-bookmarks-symbolic",
-                    action_label=self._tr("Yeni Profil Oluştur", "Create New Profile"),
-                    on_action=lambda: self._on_new_profile(self.new_btn),
                 ),
                 True,
                 True,
@@ -184,8 +187,7 @@ class ProfilesPageController:
             self.empty_holder.show_all()
             self.stack.set_visible_child_name("empty")
             return
-        self.action_bar.show()
-
+        selected_row = None
         for bundle in self.profiles:
             m = bundle.manifest
             row = Gtk.ListBoxRow()
@@ -198,14 +200,14 @@ class ProfilesPageController:
                 icon_name=m.icon or "folder-saved-search-symbolic",
                 css_class=None,
             )
-            card.set_margin_top(6)
-            card.set_margin_bottom(6)
-            card.set_margin_start(10)
-            card.set_margin_end(10)
             row.add(card)
             self.listbox.add(row)
+            if m.profile_id == selected_id:
+                selected_row = row
         self.listbox.show_all()
         self.stack.set_visible_child_name("list")
+        if selected_row is not None:
+            self.listbox.select_row(selected_row)
 
     def _on_row_selected(self, _lb: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         self.selected_profile = getattr(row, "_profile_bundle", None) if row is not None else None
@@ -213,19 +215,20 @@ class ProfilesPageController:
 
     def _update_buttons(self) -> None:
         has_sel = self.selected_profile is not None
+        self.action_bar.set_visible(has_sel)
         for b in (self.compare_btn, self.export_btn, self.rename_btn, self.dup_btn, self.del_btn):
             b.set_sensitive(has_sel)
         for child in self.detail_box.get_children():
             self.detail_box.remove(child)
         if self.selected_profile is not None:
             m = self.selected_profile.manifest
-            lbl = Gtk.Label(
-                label=f"{m.description or '—'}  •  GNOME: {m.gnome_version or '—'}  •  DE: {m.desktop_env or '—'}",
-                xalign=0,
-            )
-            lbl.set_line_wrap(True)
-            lbl.get_style_context().add_class("dim-label")
-            self.detail_box.pack_start(lbl, False, False, 0)
+            detail = settings_group()
+            detail.set_spacing(4)
+            self.detail_box.pack_start(section_title(self._tr("Profil Ayrıntıları", "Profile Details")), False, False, 0)
+            detail.pack_start(information_row(self._tr("Açıklama", "Description"), m.description or "—"), False, False, 0)
+            detail.pack_start(information_row("GNOME", m.gnome_version or "—"), False, False, 0)
+            detail.pack_start(information_row(self._tr("Masaüstü Ortamı", "Desktop Environment"), m.desktop_env or "—"), False, False, 0)
+            self.detail_box.pack_start(detail, False, False, 0)
             self.detail_box.show_all()
 
     def _on_new_profile(self, _btn: Gtk.Button) -> None:
@@ -349,15 +352,28 @@ class ProfilesPageController:
             return
         self.profile_store.duplicate_profile(
             self.selected_profile.manifest.profile_id,
-            f"{self.selected_profile.manifest.name} (Copy)",
+            self._tr(f"{self.selected_profile.manifest.name} (Kopya)", f"{self.selected_profile.manifest.name} (Copy)"),
         )
         self.reload()
 
     def _on_delete_profile(self, _btn: Gtk.Button) -> None:
         if self.selected_profile is None:
             return
-        self.profile_store.delete_profile(self.selected_profile.manifest.profile_id)
-        self.reload()
+        profile = self.selected_profile.manifest
+        dialog = Gtk.MessageDialog(
+            transient_for=self.window, modal=True, message_type=Gtk.MessageType.WARNING,
+            buttons=Gtk.ButtonsType.NONE, text=self._tr("Profil silinsin mi?", "Delete this profile?"),
+        )
+        dialog.format_secondary_text(profile.name)
+        dialog.add_button(self._tr("İptal", "Cancel"), Gtk.ResponseType.CANCEL)
+        delete = dialog.add_button(self._tr("Sil", "Delete"), Gtk.ResponseType.ACCEPT)
+        delete.get_style_context().add_class("destructive-action")
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+        response = dialog.run()
+        dialog.destroy()
+        if response == Gtk.ResponseType.ACCEPT:
+            self.profile_store.delete_profile(profile.profile_id)
+            self.reload()
 
     def _on_compare_and_apply(self, _btn: Gtk.Button) -> None:
         bundle = self.selected_profile

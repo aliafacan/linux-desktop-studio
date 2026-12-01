@@ -135,6 +135,12 @@ def test_permissions_risky_confirm_cancel_and_maintenance_confirm(tmp_path: Path
         def __init__(self, **_kw):
             pass
 
+        def add_button(self, label, response):
+            return Gtk.Button(label=label)
+
+        def set_default_response(self, response):
+            assert response == Gtk.ResponseType.CANCEL
+
         def format_secondary_text(self, _txt: str):
             pass
 
@@ -160,6 +166,9 @@ def test_permissions_risky_confirm_cancel_and_maintenance_confirm(tmp_path: Path
     m_ctrl = MaintenancePageController(win, m_box, hist)
     cand = CleanupCandidate("studio_cache", "Zorin Desktop Studio", "Cache", (str(target_file),), 1, 3, "low")
     m_ctrl._on_loaded([HealthCheckItem("disk_root", "ok", "Root 40%")], [cand])
+    _FakeDialog.next_resp = Gtk.ResponseType.CANCEL
+    m_ctrl._confirm_and_clean(cand)
+    assert target_file.exists()
     _FakeDialog.next_resp = Gtk.ResponseType.OK
     m_ctrl._confirm_and_clean(cand)
     assert not target_file.exists()

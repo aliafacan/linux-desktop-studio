@@ -21,6 +21,7 @@ from zorin_ui.gtk3 import (
     inline_banner,
     page_header,
     resolve_symbolic_icon,
+    set_status_label,
 )
 from studio.core.app_inventory import (
     detect_distro_info,
@@ -30,8 +31,10 @@ from studio.core.app_inventory import (
     open_sourcedock_updates,
 )
 from studio.core.history import ActionHistoryStore
-from studio.ui.components import metric_card, responsive_flowbox
-from studio.ui.navigation import FOOTER_ITEMS, NAV_GROUPS, PAGE_ORDER
+from studio.ui.components import information_row, setting_row, settings_group
+from studio.ui.navigation import (
+    DESTINATIONS, FOOTER_ITEMS, NAV_GROUPS, PAGE_ORDER, TAB_LABEL_KEYS, resolve_destination,
+)
 from studio.ui.pages.diagnostics_page import DiagnosticsPageController
 from studio.ui.pages.history_page import HistoryPageController
 from studio.ui.pages.profiles_page import ProfilesPageController
@@ -49,6 +52,7 @@ from studio.ui.pages.shortcuts_page import ShortcutsPageController
 from studio.ui.pages.startup_page import StartupPageController
 from studio.ui.pages.system_information_page import SystemInformationPageController
 from studio.ui.theme_bridge import apply_studio_theme, build_studio_css
+from zorin_ui.core.tokens import load_tokens
 from backend import AuthRequiredError, BackendError, IconSettingsBackend, SessionState
 from autostart import AutostartManager, WatcherAutostartManager
 from applications import (
@@ -69,6 +73,10 @@ from i18n import t, translate_backend_message
 from layout_store import LayoutRecord, LayoutStore
 from preferences import PreferencesStore
 from theme import get_theme_css
+
+
+_SPACING = load_tokens("desktop-studio").spacing
+_COMPACT_SIDEBAR_THRESHOLD = 920
 
 
 _AC_ICON = 0
@@ -95,7 +103,8 @@ class OperationProgressWindow(Gtk.Window):
         self.set_decorated(True)
         self.set_type_hint(Gdk.WindowTypeHint.NORMAL)
         self.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
-        self.get_style_context().add_class("icon-settings-window")
+        self.get_style_context().add_class("kit-window")
+        self._language = parent.preferences.language
         self._done = False
         self._download_total_kib: int | None = None
         self._download_seen_kib = 0
@@ -121,7 +130,7 @@ class OperationProgressWindow(Gtk.Window):
         self._progress.set_pulse_step(0.05)
         content.pack_start(self._progress, False, False, 0)
 
-        self._title_label = Gtk.Label(label="Hazırlanıyor...")
+        self._title_label = Gtk.Label(label=self._tr("Hazırlanıyor…", "Preparing…"))
         self._title_label.set_xalign(0)
         self._title_label.set_ellipsize(Pango.EllipsizeMode.END)
         content.pack_start(self._title_label, False, False, 0)
@@ -132,7 +141,7 @@ class OperationProgressWindow(Gtk.Window):
         self._status_label.get_style_context().add_class("dim-label")
         content.pack_start(self._status_label, False, False, 0)
 
-        self._details_expander = Gtk.Expander(label="Detaylar")
+        self._details_expander = Gtk.Expander(label=self._tr("Ayrıntılar", "Details"))
         details_scroller = Gtk.ScrolledWindow()
         details_scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         details_scroller.set_min_content_height(180)
@@ -154,11 +163,11 @@ class OperationProgressWindow(Gtk.Window):
         button_row.set_halign(Gtk.Align.END)
         content.pack_start(button_row, False, False, 0)
 
-        self._minimize_btn = Gtk.Button(label="Küçült")
+        self._minimize_btn = Gtk.Button(label=self._tr("Küçült", "Minimize"))
         self._minimize_btn.connect("clicked", lambda _button: self.iconify())
         button_row.pack_start(self._minimize_btn, False, False, 0)
 
-        self._close_btn = Gtk.Button(label="Kapat")
+        self._close_btn = Gtk.Button(label=self._tr("Kapat", "Close"))
         self._close_btn.get_style_context().add_class("suggested-action")
         self._close_btn.set_sensitive(False)
         self._close_btn.connect("clicked", lambda _button: self.destroy())
@@ -166,6 +175,12 @@ class OperationProgressWindow(Gtk.Window):
 
         self._pulse_id: int | None = GLib.timeout_add(60, self._pulse)
         self.show_all()
+
+    def _tr(self, turkish: str, english: str) -> str:
+        return turkish if self._language == "tr" else english
+
+    def _percent(self, value: int) -> str:
+        return self._tr(f"%{value}", f"{value}%")
 
     def _pulse(self) -> bool:
         self._progress.pulse()
@@ -186,11 +201,11 @@ class OperationProgressWindow(Gtk.Window):
                 self._pulse_id = None
             percent = max(0, min(100, int(percent_match.group(1))))
             self._progress.set_fraction(percent / 100)
-            self._progress.set_text(f"%{percent}")
+            self._progress.set_text(self._percent(percent))
             self._progress.set_show_text(True)
         elif "tamamlandı" in text.lower() or "complete" in text.lower():
             self._progress.set_fraction(1.0)
-            self._progress.set_text("%100")
+            self._progress.set_text(self._percent(100))
             self._progress.set_show_text(True)
 
         status_text = self._summarize_progress_line(text)
@@ -212,8 +227,8 @@ class OperationProgressWindow(Gtk.Window):
         clean_text = re.sub(r"\s+", " ", text).strip()
         lowered = clean_text.lower()
         if "lock-frontend" in lowered or "kilidi alınamadı" in lowered or "önbellek kilidi bekleniyor" in lowered:
-            self._title_label.set_text("APT başka bir işlem tarafından kullanılıyor")
-            self._status_label.set_text("Diğer kurulum veya güncelleme bitince tekrar dene.")
+            self._title_label.set_text(self._tr("APT başka bir işlem tarafından kullanılıyor", "Another process is using APT"))
+            self._status_label.set_text(self._tr("Diğer kurulum veya güncelleme bitince tekrar deneyin.", "Try again once the other install or update finishes."))
             return True
 
         total_match = re.search(
@@ -228,7 +243,7 @@ class OperationProgressWindow(Gtk.Window):
                     total_match.group("cached_num"),
                     total_match.group("cached_unit"),
                 )
-            self._title_label.set_text("İndirme hazırlanıyor")
+            self._title_label.set_text(self._tr("İndirme hazırlanıyor", "Preparing download"))
             if self._download_total_kib:
                 self._update_download_status()
             return True
@@ -240,7 +255,7 @@ class OperationProgressWindow(Gtk.Window):
         )
         if count_match:
             self._install_total_items = int(count_match.group(1)) + int(count_match.group(2))
-            self._title_label.set_text(f"{self._install_total_items} paket işlenecek")
+            self._title_label.set_text(self._tr(f"{self._install_total_items} paket işlenecek", f"Processing {self._install_total_items} packages"))
             return True
 
         download_match = re.search(r"^(?:İndir|Get):\s*(\d+)\s+(.+?)\[([0-9][0-9.,]*)\s*([kmgt]?b)\]", clean_text, re.IGNORECASE)
@@ -252,11 +267,11 @@ class OperationProgressWindow(Gtk.Window):
                 self._download_seen_items = index
                 self._download_seen_kib += size_kib
 
-            self._title_label.set_text(f"İndiriliyor: {package_name}")
+            self._title_label.set_text(self._tr(f"{package_name} indiriliyor", f"Downloading {package_name}"))
             if self._download_total_kib:
                 self._update_download_status()
             else:
-                self._status_label.set_text(f"Paket boyutu: {self._format_kib(size_kib)}")
+                self._status_label.set_text(self._tr(f"Paket boyutu: {self._format_kib(size_kib)}", f"Package size: {self._format_kib(size_kib)}"))
             return True
 
         if lowered.startswith(("paket listeleri", "bağımlılık", "durum bilgisi", "yükseltme hesaplanıyor")):
@@ -266,29 +281,29 @@ class OperationProgressWindow(Gtk.Window):
         database_match = re.search(r"veritabanı okunuyor.*?(\d{1,3})%", lowered)
         if database_match:
             percent = max(0, min(100, int(database_match.group(1))))
-            self._title_label.set_text("Paket veritabanı okunuyor")
-            self._status_label.set_text(f"%{percent} tamamlandı")
+            self._title_label.set_text(self._tr("Paket veritabanı okunuyor", "Reading the package database"))
+            self._status_label.set_text(self._tr(f"%{percent} tamamlandı", f"{percent}% complete"))
             self._progress.set_fraction(percent / 100)
-            self._progress.set_text(f"%{percent}")
+            self._progress.set_text(self._percent(percent))
             self._progress.set_show_text(True)
             return True
 
         unpack_match = re.search(r"paket açılıyor:\s*([^\s(]+)", clean_text, re.IGNORECASE)
         if unpack_match:
-            self._title_label.set_text(f"Kuruluyor: {unpack_match.group(1)}")
-            self._status_label.set_text("Paket açılıyor...")
+            self._title_label.set_text(self._tr(f"{unpack_match.group(1)} kuruluyor", f"Installing {unpack_match.group(1)}"))
+            self._status_label.set_text(self._tr("Paket açılıyor…", "Unpacking package…"))
             return True
 
         configure_match = re.search(r"ayarlanıyor:\s*([^\s(]+)", clean_text, re.IGNORECASE)
         if configure_match:
-            self._title_label.set_text(f"Ayarlanıyor: {configure_match.group(1)}")
-            self._status_label.set_text("Kurulum tamamlanıyor...")
+            self._title_label.set_text(self._tr(f"{configure_match.group(1)} ayarlanıyor", f"Configuring {configure_match.group(1)}"))
+            self._status_label.set_text(self._tr("Kurulum tamamlanıyor…", "Finishing installation…"))
             return True
 
         trigger_match = re.search(r"tetikleyiciler işleniyor:\s*([^\s(]+)", clean_text, re.IGNORECASE)
         if trigger_match:
-            self._title_label.set_text(f"Tetikleyiciler işleniyor: {trigger_match.group(1)}")
-            self._status_label.set_text("Sistem kayıtları güncelleniyor...")
+            self._title_label.set_text(self._tr(f"{trigger_match.group(1)} tetikleyicileri işleniyor", f"Processing {trigger_match.group(1)} triggers"))
+            self._status_label.set_text(self._tr("Sistem kayıtları güncelleniyor…", "Updating system records…"))
             return True
 
         return False
@@ -298,7 +313,7 @@ class OperationProgressWindow(Gtk.Window):
             return
         fraction = max(0.0, min(1.0, self._download_seen_kib / self._download_total_kib))
         self._progress.set_fraction(fraction)
-        self._progress.set_text(f"%{int(fraction * 100)}")
+        self._progress.set_text(self._percent(int(fraction * 100)))
         self._progress.set_show_text(True)
         self._status_label.set_text(
             f"{self._format_kib(self._download_seen_kib)} / {self._format_kib(self._download_total_kib)}"
@@ -345,22 +360,22 @@ class OperationProgressWindow(Gtk.Window):
         if not clean_text or lowered.startswith("warning: apt does not have"):
             return ""
         if "paket listeleri okunuyor" in lowered or "reading package lists" in lowered:
-            return "Paket listeleri okunuyor..."
+            return self._tr("Paket listeleri okunuyor…", "Reading package lists…")
         if "bağımlılık ağacı" in lowered:
-            return "Bağımlılıklar hesaplanıyor..."
+            return self._tr("Bağımlılıklar hesaplanıyor…", "Resolving dependencies…")
         if "durum bilgisi" in lowered:
-            return "Paket durumları okunuyor..."
+            return self._tr("Paket durumları okunuyor…", "Reading package state…")
         if "yükseltme hesaplanıyor" in lowered:
-            return "Yükseltme hesaplanıyor..."
+            return self._tr("Yükseltme hesaplanıyor…", "Calculating upgrade…")
         if "güncellemeler aranıyor" in lowered or "looking for updates" in lowered:
-            return "Güncellemeler aranıyor..."
+            return self._tr("Güncellemeler aranıyor…", "Checking for updates…")
         if "güncelleniyor" in lowered or "updating" in lowered:
-            return clean_text
+            return self._tr("Güncelleniyor…", "Updating…")
         if "yapacak bir şey yok" in lowered or "nothing to do" in lowered:
-            return "Yapacak bir şey yok."
+            return self._tr("Yapılacak işlem yok.", "Nothing to do.")
         if clean_text.startswith(("E:", "hata:", "error:")):
-            return "İşlem tamamlanamadı."
-        return clean_text
+            return self._tr("İşlem tamamlanamadı.", "The operation could not be completed.")
+        return ""
 
     def finish(self, success: bool, message: str) -> None:
         self._done = True
@@ -368,13 +383,13 @@ class OperationProgressWindow(Gtk.Window):
             GLib.source_remove(self._pulse_id)
             self._pulse_id = None
         self._progress.set_fraction(1.0 if success else 0.0)
-        self._progress.set_text("%100" if success else "")
+        self._progress.set_text(self._percent(100) if success else "")
         self._progress.set_show_text(success)
         color = "#59d38c" if success else "#ff7f7f"
         self._status_label.set_markup(
             f'<span foreground="{color}" weight="bold">{GLib.markup_escape_text(message)}</span>'
         )
-        self._title_label.set_text("Tamamlandı" if success else "İşlem tamamlanamadı")
+        self._title_label.set_text(self._tr("Tamamlandı", "Complete") if success else self._tr("İşlem tamamlanamadı", "Operation failed"))
         self._close_btn.set_sensitive(True)
         self._close_btn.grab_focus()
 
@@ -425,6 +440,7 @@ class IconSettingsWindow(Gtk.Window):
         self.application_search_text = ""
         self.applications_loading = False
         self.applications_busy = False
+        self._destroyed = False
         self.application_filter_buttons: dict[str, Gtk.ToggleButton] = {}
         self.filtered_applications: list[UnifiedApplication] = []
         self._compact_sidebar: bool | None = None
@@ -432,8 +448,8 @@ class IconSettingsWindow(Gtk.Window):
         self._nav_buttons: dict[str, Gtk.ToggleButton] = {}
         self._nav_labels: dict[str, Gtk.Label] = {}
         self._nav_group_labels: dict[str, Gtk.Label] = {}
-        self._nav_group_buttons: dict[str, Gtk.Widget] = {}
-        self._nav_group_boxes: dict[str, Gtk.Box] = {}
+        self._destination_tabs: dict[str, Gtk.Notebook] = {}
+        self._tab_labels: dict[str, Gtk.Label] = {}
         self._initial_app_id = initial_app_id
         self._current_page_key = initial_page if initial_page in PAGE_ORDER else "overview"
 
@@ -444,6 +460,7 @@ class IconSettingsWindow(Gtk.Window):
         self.set_position(Gtk.WindowPosition.CENTER)
         self.set_resizable(True)
         self.connect("delete-event", self.on_delete_event)
+        self.connect("destroy", self._on_destroy)
         self.get_style_context().add_class("kit-window")
         self.get_style_context().add_class("icon-settings-window")
 
@@ -453,7 +470,7 @@ class IconSettingsWindow(Gtk.Window):
             self._update_value_labels()
         self._apply_theme()
         self._refresh_texts()
-        self._set_status(t(self.preferences.language, "status_ready"), "#666666")
+        self._set_status(t(self.preferences.language, "status_ready"), "info")
         self.reload_applications_async()
 
     def _ask_sudo_password(
@@ -510,12 +527,12 @@ class IconSettingsWindow(Gtk.Window):
             except AuthRequiredError as exc:
                 password = self._ask_sudo_password(retry=retry or exc.password_failed)
                 if password is None:
-                    self._set_status(t(self.preferences.language, "status_cancelled"), "#cc7a00")
+                    self._set_status(t(self.preferences.language, "status_cancelled"), "warning")
                     return False
                 self.backend.set_sudo_password(password)
                 retry = True
             except BackendError as exc:
-                self._set_status(translate_backend_message(self.preferences.language, str(exc)), "red")
+                self._set_status(translate_backend_message(self.preferences.language, str(exc)), "error")
                 return False
 
     def _build_ui(self) -> None:
@@ -531,7 +548,6 @@ class IconSettingsWindow(Gtk.Window):
 
         self.sidebar_outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.sidebar_outer.get_style_context().add_class("kit-sidebar")
-        self.sidebar_outer.set_size_request(250, -1)
         root.pack_start(self.sidebar_outer, False, False, 0)
 
         self.sidebar_toggle = Gtk.Button()
@@ -551,34 +567,23 @@ class IconSettingsWindow(Gtk.Window):
         self.sidebar_scroller = Gtk.ScrolledWindow()
         self.sidebar_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.sidebar_scroller.set_propagate_natural_width(False)
-        self.sidebar_scroller.set_min_content_width(250)
-        self.sidebar_scroller.set_size_request(250, -1)
         self.sidebar_outer.pack_start(self.sidebar_scroller, True, True, 0)
 
-        self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.sidebar.set_size_request(250, -1)
+        self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.sidebar_scroller.add(self.sidebar)
+        self.sidebar.set_focus_vadjustment(self.sidebar_scroller.get_vadjustment())
 
         for group_key, items in NAV_GROUPS:
-            group_btn = Gtk.EventBox()
-            group_btn.set_visible_window(False)
             group_lbl = Gtk.Label(xalign=0)
             group_lbl.get_style_context().add_class("kit-caption")
             group_lbl.get_style_context().add_class("kit-sidebar-group")
-            group_btn.add(group_lbl)
-            self.sidebar.pack_start(group_btn, False, False, 0)
+            self.sidebar.pack_start(group_lbl, False, False, 0)
             self._nav_group_labels[group_key] = group_lbl
-            self._nav_group_buttons[group_key] = group_btn
-
-            group_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            self.sidebar.pack_start(group_box, False, False, 0)
-            self._nav_group_boxes[group_key] = group_box
-            group_btn.connect("button-press-event", self._on_toggle_nav_group, group_key)
 
             for item in items:
                 btn, lbl = self._make_nav_button(item.icon_name, is_toggle=True)
                 btn.connect("clicked", self._on_nav_clicked, item.key)
-                group_box.pack_start(btn, False, False, 0)
+                self.sidebar.pack_start(btn, False, False, 0)
                 self._nav_buttons[item.key] = btn
                 self._nav_labels[item.key] = lbl
 
@@ -598,26 +603,38 @@ class IconSettingsWindow(Gtk.Window):
             self.sidebar_footer.pack_start(btn, False, False, 0)
             self._nav_labels[item.key] = lbl
 
-        self.pages = Gtk.Notebook()
-        self.pages.set_show_tabs(False)
-        self.pages.set_show_border(False)
-        self.pages.get_style_context().add_class("kit-content")
+        self.pages = Gtk.Stack()
+        self.pages.set_homogeneous(False)
         root.pack_start(self.pages, True, True, 0)
 
         self._page_builders: dict[str, Gtk.Box] = {}
-        for page_key in PAGE_ORDER:
-            scroller = Gtk.ScrolledWindow()
-            scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-            scroller.set_propagate_natural_width(False)
-            scroller.set_min_content_width(360)
-            page_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
-            page_box.set_margin_top(12)
-            page_box.set_margin_bottom(18)
-            page_box.set_margin_start(16)
-            page_box.set_margin_end(16)
-            scroller.add(page_box)
-            self.pages.append_page(scroller, Gtk.Label(label=page_key))
-            self._page_builders[page_key] = page_box
+        self._page_scrollers: dict[str, Gtk.ScrolledWindow] = {}
+        for item in DESTINATIONS:
+            if item.pages:
+                tabs = Gtk.Notebook(scrollable=True, name=item.key)
+                tabs.set_show_border(False)
+                tabs.get_style_context().add_class("studio-destination")
+                self._destination_tabs[item.key] = tabs
+                self.pages.add_named(tabs, item.key)
+            for page_key in item.pages or (item.key,):
+                scroller = Gtk.ScrolledWindow()
+                scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+                self._page_scrollers[page_key] = scroller
+                page_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=_SPACING["lg"])
+                page_box.set_margin_top(_SPACING["lg"])
+                page_box.set_margin_bottom(_SPACING["xl"])
+                page_box.set_margin_start(_SPACING["xl"])
+                page_box.set_margin_end(_SPACING["xl"])
+                scroller.add(page_box)
+                self._page_builders[page_key] = page_box
+                if item.pages:
+                    label = Gtk.Label()
+                    self._tab_labels[page_key] = label
+                    tabs.append_page(scroller, label)
+                else:
+                    self.pages.add_named(scroller, item.key)
+            if item.pages:
+                tabs.connect("switch-page", self._on_destination_tab_changed, item.pages)
 
         self._build_overview_page(self._page_builders["overview"])
         self.system_information_page = SystemInformationPageController(self, self._page_builders["system_information"])
@@ -643,8 +660,11 @@ class IconSettingsWindow(Gtk.Window):
         self._build_help_page(self._page_builders["help"])
 
         self.connect("size-allocate", self._on_shell_size_allocate)
+        self._set_sidebar_compact(False)
+        self.connect("map", self._on_shell_mapped)
+
+    def _on_shell_mapped(self, _window: Gtk.Window) -> None:
         self._navigate_to(self._current_page_key)
-        GLib.idle_add(lambda: self._navigate_to(self._current_page_key) or False)
 
     def _make_nav_button(self, icon_name: str, *, is_toggle: bool) -> tuple[Gtk.Button, Gtk.Label]:
         btn = Gtk.ToggleButton() if is_toggle else Gtk.Button()
@@ -653,23 +673,43 @@ class IconSettingsWindow(Gtk.Window):
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         icon = Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.MENU)
         row.pack_start(icon, False, False, 0)
-        lbl = Gtk.Label(xalign=0)
-        lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        lbl = Gtk.Label(xalign=0, wrap=True, max_width_chars=21)
         row.pack_start(lbl, True, True, 0)
         btn.add(row)
         self._nav_rows.append(row)
         return btn, lbl
 
     def _navigate_to(self, page_key: str) -> None:
-        if page_key not in PAGE_ORDER:
+        item = resolve_destination(page_key)
+        if item is None:
             return
+        tabs = self._destination_tabs.get(item.key)
+        if tabs is not None:
+            tabs.handler_block_by_func(self._on_destination_tab_changed)
+            tabs.set_current_page(item.pages.index(page_key))
+            tabs.handler_unblock_by_func(self._on_destination_tab_changed)
+        self.pages.set_visible_child_name(item.key)
+        self._activate_page(page_key, item.key)
+
+    def _on_destination_tab_changed(
+        self, notebook: Gtk.Notebook, _child: Gtk.Widget, index: int, page_keys: tuple[str, ...],
+    ) -> None:
+        if self.pages.get_visible_child() is notebook and self.get_mapped():
+            self._activate_page(page_keys[index], notebook.get_name())
+
+    def _activate_page(self, page_key: str, destination_key: str) -> None:
         self._current_page_key = page_key
-        self.pages.set_current_page(PAGE_ORDER.index(page_key))
         for key, btn in self._nav_buttons.items():
             btn.handler_block_by_func(self._on_nav_clicked)
-            btn.set_active(key == page_key)
+            btn.set_active(key == destination_key)
             btn.handler_unblock_by_func(self._on_nav_clicked)
-        if page_key == "services" and hasattr(self, "services_page") and not self.services_page.user_units:
+        active_button = self._nav_buttons[destination_key]
+        if active_button.get_parent() is self.sidebar and active_button.get_mapped():
+            position = active_button.translate_coordinates(self.sidebar, 0, 0)
+            if position is not None:
+                _, top = position
+                self.sidebar_scroller.get_vadjustment().clamp_page(top, top + active_button.get_allocated_height())
+        if page_key == "services" and hasattr(self, "services_page") and not self.services_page._has_loaded:
             self.services_page.reload_async()
         elif page_key == "system_information" and hasattr(self, "system_information_page") and not self.system_information_page._has_loaded:
             self.system_information_page.reload_async()
@@ -683,7 +723,7 @@ class IconSettingsWindow(Gtk.Window):
             self.maintenance_page.reload_async()
         elif page_key == "power" and hasattr(self, "power_page") and not self.power_page._has_loaded:
             self.power_page.reload_async()
-        elif page_key == "diagnostics" and hasattr(self, "diagnostics_page"):
+        elif page_key == "diagnostics" and not self.diagnostics_page._has_loaded:
             self.diagnostics_page.reload_async()
         elif page_key == "profiles" and hasattr(self, "profiles_page"):
             self.profiles_page.reload()
@@ -692,89 +732,51 @@ class IconSettingsWindow(Gtk.Window):
         elif page_key == "overview":
             self.refresh_overview_metrics()
 
-    def _on_nav_clicked(self, button: Gtk.ToggleButton, page_key: str) -> None:
-        if not button.get_active() and self._current_page_key == page_key:
+    def _on_nav_clicked(self, button: Gtk.ToggleButton, destination_key: str) -> None:
+        if not button.get_active() and self.pages.get_visible_child_name() == destination_key:
             button.handler_block_by_func(self._on_nav_clicked)
             button.set_active(True)
             button.handler_unblock_by_func(self._on_nav_clicked)
             return
-        self._navigate_to(page_key)
+        tabs = self._destination_tabs.get(destination_key)
+        if tabs is None:
+            self._navigate_to(destination_key)
+        else:
+            self._navigate_to(self._tab_page_key(tabs))
+
+    def _tab_page_key(self, tabs: Gtk.Notebook) -> str:
+        current = tabs.get_nth_page(tabs.get_current_page())
+        return next(key for key, scroller in self._page_scrollers.items() if scroller is current)
 
     def _on_sidebar_toggle(self, _button: Gtk.Button) -> None:
-        if self.get_size()[0] < 1000:
-            return
-        self._sidebar_collapsed_override = not bool(self._compact_sidebar)
-        self._set_sidebar_compact(self._sidebar_collapsed_override)
+        if self.get_size()[0] >= _COMPACT_SIDEBAR_THRESHOLD:
+            self._sidebar_collapsed_override = not self._compact_sidebar
+            self._set_sidebar_compact(self._sidebar_collapsed_override)
 
     def _expanded_sidebar_width(self) -> int:
-        scale_str = getattr(self.preferences, "scale", "100")
-        if scale_str == "125":
-            return 288
-        if scale_str == "110":
-            return 268
-        return 250
+        return {"125": 280, "110": 252}.get(self.preferences.scale, 240)
 
     def _set_sidebar_compact(self, compact: bool) -> None:
+        target_width = 58 if compact else self._expanded_sidebar_width()
+        if self.sidebar_outer.get_size_request()[0] != target_width:
+            self.sidebar_outer.set_size_request(target_width, -1)
         if compact == self._compact_sidebar:
-            if not compact:
-                target_w = self._expanded_sidebar_width()
-                if hasattr(self, "sidebar_outer"):
-                    self.sidebar_outer.set_size_request(target_w, -1)
-                if hasattr(self, "sidebar_scroller"):
-                    self.sidebar_scroller.set_min_content_width(target_w)
-                    self.sidebar_scroller.set_size_request(target_w, -1)
-                if hasattr(self, "sidebar"):
-                    self.sidebar.set_size_request(target_w, -1)
             return
         self._compact_sidebar = compact
-        target_w = 60 if compact else self._expanded_sidebar_width()
-        if hasattr(self, "sidebar_outer"):
-            self.sidebar_outer.set_size_request(target_w, -1)
-            ctx = self.sidebar_outer.get_style_context()
-            if compact:
-                ctx.add_class("kit-sidebar-compact")
-            else:
-                ctx.remove_class("kit-sidebar-compact")
-        if hasattr(self, "sidebar_scroller"):
-            self.sidebar_scroller.set_propagate_natural_width(False)
-            self.sidebar_scroller.set_min_content_width(target_w)
-            self.sidebar_scroller.set_size_request(target_w, -1)
-        if hasattr(self, "sidebar"):
-            self.sidebar.set_size_request(target_w, -1)
-        if hasattr(self, "_brand_box"):
-            self._brand_box.set_halign(Gtk.Align.CENTER if compact else Gtk.Align.FILL)
-        for row in getattr(self, "_nav_rows", []):
+        ctx = self.sidebar_outer.get_style_context()
+        if compact:
+            ctx.add_class("kit-sidebar-compact")
+        else:
+            ctx.remove_class("kit-sidebar-compact")
+        for row in (self._brand_box, *self._nav_rows):
             row.set_halign(Gtk.Align.CENTER if compact else Gtk.Align.FILL)
-        for widget in (
-            self.brand_label,
-            *self._nav_labels.values(),
-            *self._nav_group_labels.values(),
-            *self._nav_group_buttons.values(),
-        ):
+        for widget in (self.brand_label, *self._nav_labels.values(), *self._nav_group_labels.values()):
             widget.set_no_show_all(compact)
             widget.set_visible(not compact)
-        if compact:
-            for gbox in self._nav_group_boxes.values():
-                gbox.set_visible(True)
-        GLib.idle_add(self._queue_sidebar_reflow)
-
-    def _on_toggle_nav_group(self, _widget: Gtk.Widget, _event, group_key: str) -> bool:
-        gbox = self._nav_group_boxes.get(group_key)
-        if gbox is not None:
-            gbox.set_visible(not gbox.get_visible())
-        return True
-
-    def _queue_sidebar_reflow(self) -> bool:
-        if hasattr(self, "sidebar") and self.sidebar.get_visible():
-            self.sidebar.queue_resize()
-        if hasattr(self, "sidebar_scroller") and self.sidebar_scroller.get_visible():
-            self.sidebar_scroller.queue_resize()
-        self.queue_resize()
-        return False
 
     def _on_shell_size_allocate(self, _widget: Gtk.Widget, allocation: Gdk.Rectangle) -> None:
         width = allocation.width if allocation is not None and allocation.width > 0 else self.get_size()[0]
-        if width < 1000:
+        if width < _COMPACT_SIDEBAR_THRESHOLD:
             self._set_sidebar_compact(True)
         elif self._sidebar_collapsed_override is not None:
             self._set_sidebar_compact(self._sidebar_collapsed_override)
@@ -782,6 +784,8 @@ class IconSettingsWindow(Gtk.Window):
             self._set_sidebar_compact(False)
         if hasattr(self, "shortcuts_page"):
             self.shortcuts_page.sync_responsive_mode()
+        if hasattr(self, "permissions_page"):
+            self.permissions_page.sync_responsive_mode(width)
 
     def _on_header_search_changed(self, entry: Gtk.SearchEntry) -> None:
         query = entry.get_text().strip()
@@ -812,7 +816,7 @@ class IconSettingsWindow(Gtk.Window):
     def _build_help_page(self, container: Gtk.Box) -> None:
         self.help_header = page_header()
         container.pack_start(self.help_header, False, False, 0)
-        self.help_cards_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.help_cards_box = settings_group()
         container.pack_start(self.help_cards_box, False, False, 0)
 
     def _build_settings_page(self, container: Gtk.Box) -> None:
@@ -883,30 +887,21 @@ class IconSettingsWindow(Gtk.Window):
             self.preferences.theme,
             getattr(self.preferences, "scale", "100"),
         )
-        if hasattr(self, "_compact_sidebar") and self._compact_sidebar is False:
-            target_w = self._expanded_sidebar_width()
-            if hasattr(self, "sidebar_scroller"):
-                self.sidebar_scroller.set_min_content_width(target_w)
-                self.sidebar_scroller.set_size_request(target_w, -1)
-            if hasattr(self, "sidebar"):
-                self.sidebar.set_size_request(target_w, -1)
+        self._set_sidebar_compact(bool(self._compact_sidebar))
 
     def _save_preferences(self) -> None:
         self.preferences_store.save(self.preferences)
 
-    def _set_desktop_status(self, message: str, color: str) -> None:
+    def _set_desktop_status(self, message: str, role: str) -> None:
         if not hasattr(self, "desktop_status"):
             return
-        safe_message = GLib.markup_escape_text(message)
-        self.desktop_status.set_markup(f'<span foreground="{color}">{safe_message}</span>')
+        set_status_label(self.desktop_status, message, role=role, language=self.preferences.language)
 
-    def _set_layout_status(self, message: str, color: str) -> None:
-        safe_message = GLib.markup_escape_text(message)
-        self.layouts_status.set_markup(f'<span foreground="{color}">{safe_message}</span>')
+    def _set_layout_status(self, message: str, role: str) -> None:
+        set_status_label(self.layouts_status, message, role=role, language=self.preferences.language)
 
-    def _set_applications_status(self, message: str, color: str) -> None:
-        safe_message = GLib.markup_escape_text(message)
-        self.applications_status.set_markup(f'<span foreground="{color}">{safe_message}</span>')
+    def _set_applications_status(self, message: str, role: str) -> None:
+        set_status_label(self.applications_status, message, role=role, language=self.preferences.language)
 
     def _application_source_label(self, source: str) -> str:
         key = f"applications_source_{source}"
@@ -1115,6 +1110,9 @@ class IconSettingsWindow(Gtk.Window):
                         btn.set_tooltip_text(text)
                         btn.get_accessible().set_name(text)
 
+        for page_key, label in self._tab_labels.items():
+            label.set_text(t(language, TAB_LABEL_KEYS[page_key]))
+
         for item in FOOTER_ITEMS:
             if item.key in self._nav_labels:
                 text = t(language, item.label_key)
@@ -1161,18 +1159,13 @@ class IconSettingsWindow(Gtk.Window):
         self.help_header.set_texts(t(language, "help_title"), t(language, "help_subtitle"))
         for child in self.help_cards_box.get_children():
             self.help_cards_box.remove(child)
-        for title_k, val, icon_n in (
-            ("help_version", APP_VERSION, "dialog-information-symbolic"),
-            ("help_license", "MIT License", "text-x-generic-symbolic"),
-            ("help_repo", "https://github.com/aliafacan/zorin-desktop-studio", "folder-remote-symbolic"),
-            ("help_cli", "--restore-startup-layout, --watch-desktop", "utilities-terminal-symbolic"),
+        for title_key, value in (
+            ("help_version", APP_VERSION),
+            ("help_license", "MIT"),
+            ("help_repo", "https://github.com/aliafacan/zorin-desktop-studio"),
+            ("help_cli", "--restore-startup-layout, --watch-desktop"),
         ):
-            self.help_cards_box.pack_start(
-                info_row(t(language, title_k), val, icon_name=icon_n),
-                False,
-                False,
-                0,
-            )
+            self.help_cards_box.pack_start(information_row(t(language, title_key), value), False, False, 0)
         self.help_cards_box.show_all()
 
         self.set_title("Desktop Studio")
@@ -1192,7 +1185,6 @@ class IconSettingsWindow(Gtk.Window):
             self.layouts_page.refresh_texts()
         if hasattr(self, "applications_page"):
             self.applications_page.refresh_texts()
-            self.applications_page.render()
         if hasattr(self, "startup_page"):
             self.startup_page.refresh_texts()
         if hasattr(self, "services_page"):
@@ -1333,7 +1325,7 @@ class IconSettingsWindow(Gtk.Window):
 
         if not entries:
             self._clear_desktop_form()
-            self._set_desktop_status(t(self.preferences.language, "desktop_empty"), "#cc7a00")
+            self._set_desktop_status(t(self.preferences.language, "desktop_empty"), "warning")
             return
 
         first_path = None
@@ -1351,7 +1343,7 @@ class IconSettingsWindow(Gtk.Window):
             selection.select_iter(target_iter)
         elif first_path is not None:
             selection.select_path(Gtk.TreePath.new_from_indices([0]))
-        self._set_desktop_status(t(self.preferences.language, "desktop_select_hint"), "#666666")
+        self._set_desktop_status(t(self.preferences.language, "desktop_select_hint"), "info")
 
     def reload_layouts(self, preserve_selection: bool = False) -> None:
         if hasattr(self, "layouts_page"):
@@ -1370,7 +1362,7 @@ class IconSettingsWindow(Gtk.Window):
             self._clear_layout_details()
             self.layouts_count_label.set_text(t(self.preferences.language, "layouts_count_summary").format(count=0))
             self.layouts_startup_label.set_text(self._startup_summary_text())
-            self._set_layout_status(t(self.preferences.language, "layouts_empty"), "#cc7a00")
+            self._set_layout_status(t(self.preferences.language, "layouts_empty"), "warning")
             return
 
         target_iter = None
@@ -1389,7 +1381,7 @@ class IconSettingsWindow(Gtk.Window):
             selection.select_iter(target_iter)
         else:
             selection.select_path(Gtk.TreePath.new_from_indices([0]))
-        self._set_layout_status(t(self.preferences.language, "layouts_hint"), "#666666")
+        self._set_layout_status(t(self.preferences.language, "layouts_hint"), "info")
 
     def _slider_for_key(self, title_key: str) -> Gtk.Scale:
         slider_map = {
@@ -1427,15 +1419,14 @@ class IconSettingsWindow(Gtk.Window):
         self.width_value_label.set_text(f"{values.width} px")
         self.height_value_label.set_text(f"{values.height} px")
 
-    def _set_status(self, message: str, color: str) -> None:
-        safe_message = GLib.markup_escape_text(message)
-        self.status.set_markup(f'<span foreground="{color}">{safe_message}</span>')
+    def _set_status(self, message: str, role: str) -> None:
+        set_status_label(self.status, message, role=role, language=self.preferences.language)
 
     def _schedule_preview(self) -> None:
         if self.preview_source_id is not None:
             GLib.source_remove(self.preview_source_id)
         self.preview_source_id = GLib.timeout_add(PREVIEW_DEBOUNCE_MS, self._run_live_preview)
-        self._set_status(t(self.preferences.language, "status_preview_pending"), "#666666")
+        self._set_status(t(self.preferences.language, "status_preview_pending"), "info")
 
     def _run_live_preview(self):
         self.preview_source_id = None
@@ -1444,7 +1435,7 @@ class IconSettingsWindow(Gtk.Window):
         if self._preview_matches_revert_state(values):
             self.has_unsaved_preview = False
             self.last_preview_state = self.revert_state
-            self._set_status(t(self.preferences.language, "status_saved_state"), "#666666")
+            self._set_status(t(self.preferences.language, "status_saved_state"), "info")
             return False
 
         backend = self.backend
@@ -1459,7 +1450,7 @@ class IconSettingsWindow(Gtk.Window):
             effective_values=values,
         )
         self.has_unsaved_preview = True
-        self._set_status(t(self.preferences.language, "status_preview_done"), "#1f7a1f")
+        self._set_status(t(self.preferences.language, "status_preview_done"), "success")
         return False
 
     def _flush_preview(self) -> None:
@@ -1498,19 +1489,19 @@ class IconSettingsWindow(Gtk.Window):
         self.revert_state = committed_state or self.revert_state
         self.last_preview_state = self.revert_state
         self.has_unsaved_preview = False
-        self._set_status(t(self.preferences.language, "status_saved"), "#1f7a1f")
+        self._set_status(t(self.preferences.language, "status_saved"), "success")
 
     def on_reset(self, _button: Gtk.Button) -> None:
         self._set_slider_values(IconValues())
         self._update_value_labels()
         self._schedule_preview()
-        self._set_status(t(self.preferences.language, "status_defaults_selected"), "#cc7a00")
+        self._set_status(t(self.preferences.language, "status_defaults_selected"), "warning")
 
     def on_adjust_slider(self, _button: Gtk.Button, title_key: str, delta: int) -> None:
         self._step_slider(self._slider_for_key(title_key), delta)
 
     def on_open_page(self, _item: Gtk.Widget, page_index: int) -> None:
-        self.pages.set_current_page(page_index)
+        self._navigate_to(PAGE_ORDER[page_index])
 
     def on_reload_desktop_entries(self, *_args) -> None:
         self.reload_desktop_entries(preserve_selection=True)
@@ -1522,13 +1513,13 @@ class IconSettingsWindow(Gtk.Window):
         model, tree_iter = selection.get_selected()
         if tree_iter is None:
             self._clear_desktop_form()
-            self._set_desktop_status(t(self.preferences.language, "desktop_select_hint"), "#666666")
+            self._set_desktop_status(t(self.preferences.language, "desktop_select_hint"), "info")
             return
 
         path = model.get_value(tree_iter, 0)
         entry = self.desktop_store.load_entry(path)
         self._fill_desktop_form(entry)
-        self._set_desktop_status(t(self.preferences.language, "desktop_select_hint"), "#666666")
+        self._set_desktop_status(t(self.preferences.language, "desktop_select_hint"), "info")
 
     def on_icon_entry_changed(self, entry: Gtk.Entry) -> None:
         self._update_icon_preview(entry.get_text())
@@ -1537,7 +1528,7 @@ class IconSettingsWindow(Gtk.Window):
         model, tree_iter = selection.get_selected()
         if tree_iter is None:
             self._clear_layout_details()
-            self._set_layout_status(t(self.preferences.language, "layouts_hint"), "#666666")
+            self._set_layout_status(t(self.preferences.language, "layouts_hint"), "info")
             return
 
         key = model.get_value(tree_iter, 0)
@@ -1546,7 +1537,7 @@ class IconSettingsWindow(Gtk.Window):
             self._clear_layout_details()
             return
         self._fill_layout_details(record)
-        self._set_layout_status(t(self.preferences.language, "layouts_hint"), "#666666")
+        self._set_layout_status(t(self.preferences.language, "layouts_hint"), "info")
 
     def on_choose_icon(self, _button: Gtk.Button) -> None:
         dialog = Gtk.FileChooserDialog(
@@ -1568,7 +1559,7 @@ class IconSettingsWindow(Gtk.Window):
 
     def on_save_desktop_entry(self, _button: Gtk.Button) -> None:
         if not self.selected_desktop_path:
-            self._set_desktop_status(t(self.preferences.language, "desktop_select_hint"), "#cc7a00")
+            self._set_desktop_status(t(self.preferences.language, "desktop_select_hint"), "warning")
             return
 
         try:
@@ -1581,15 +1572,15 @@ class IconSettingsWindow(Gtk.Window):
                 comment=self.desktop_comment_entry.get_text(),
             )
         except FileExistsError:
-            self._set_desktop_status(t(self.preferences.language, "desktop_conflict"), "red")
+            self._set_desktop_status(t(self.preferences.language, "desktop_conflict"), "error")
             return
         except OSError as exc:
-            self._set_desktop_status(str(exc), "red")
+            self._set_desktop_status(str(exc), "error")
             return
 
         self.selected_desktop_path = saved.path
         self.reload_desktop_entries(preserve_selection=True)
-        self._set_desktop_status(t(self.preferences.language, "desktop_saved"), "#1f7a1f")
+        self._set_desktop_status(t(self.preferences.language, "desktop_saved"), "success")
 
     def on_save_layout(self, _button: Gtk.Button) -> None:
         dialog = Gtk.Dialog(
@@ -1625,17 +1616,17 @@ class IconSettingsWindow(Gtk.Window):
             record = self.layout_store.save_layout(name, snapshot.layout)
         except LayoutError as exc:
             message = t(self.preferences.language, "layouts_no_coords") if str(exc) == "NO_COORD" else str(exc)
-            self._set_layout_status(message, "red")
+            self._set_layout_status(message, "error")
             return
 
         self.selected_layout_key = record.key
         self.reload_layouts(preserve_selection=True)
-        self._set_layout_status(t(self.preferences.language, "layouts_saved"), "#1f7a1f")
+        self._set_layout_status(t(self.preferences.language, "layouts_saved"), "success")
 
     def on_toggle_autoload_layout(self, _button: Gtk.Button) -> None:
         record = self.layout_store.get_layout(self.selected_layout_key or "")
         if record is None:
-            self._set_layout_status(t(self.preferences.language, "layouts_no_selection"), "#cc7a00")
+            self._set_layout_status(t(self.preferences.language, "layouts_no_selection"), "warning")
             return
 
         if self.preferences.startup_layout_key == record.key:
@@ -1646,7 +1637,7 @@ class IconSettingsWindow(Gtk.Window):
             if hasattr(self, "layouts_autoload_btn"):
                 self.layouts_autoload_btn.set_label(self._autoload_button_label())
             self.layouts_startup_label.set_text(self._startup_summary_text())
-            self._set_layout_status(t(self.preferences.language, "layouts_autoload_disabled"), "#cc7a00")
+            self._set_layout_status(t(self.preferences.language, "layouts_autoload_disabled"), "warning")
             return
 
         self.preferences.startup_layout_key = record.key
@@ -1656,12 +1647,12 @@ class IconSettingsWindow(Gtk.Window):
         if hasattr(self, "layouts_autoload_btn"):
             self.layouts_autoload_btn.set_label(self._autoload_button_label())
         self.layouts_startup_label.set_text(self._startup_summary_text())
-        self._set_layout_status(t(self.preferences.language, "layouts_autoload_enabled"), "#1f7a1f")
+        self._set_layout_status(t(self.preferences.language, "layouts_autoload_enabled"), "success")
 
     def on_restore_layout(self, _button: Gtk.Button) -> None:
         record = self.layout_store.get_layout(self.selected_layout_key or "")
         if record is None:
-            self._set_layout_status(t(self.preferences.language, "layouts_no_selection"), "#cc7a00")
+            self._set_layout_status(t(self.preferences.language, "layouts_no_selection"), "warning")
             return
 
         dialog = Gtk.MessageDialog(
@@ -1680,15 +1671,15 @@ class IconSettingsWindow(Gtk.Window):
         try:
             self.layout_service.restore_layout(record.layout)
         except LayoutError as exc:
-            self._set_layout_status(str(exc), "red")
+            self._set_layout_status(str(exc), "error")
             return
 
-        self._set_layout_status(t(self.preferences.language, "layouts_restored"), "#1f7a1f")
+        self._set_layout_status(t(self.preferences.language, "layouts_restored"), "success")
 
     def on_rename_layout(self, _button: Gtk.Button) -> None:
         record = self.layout_store.get_layout(self.selected_layout_key or "")
         if record is None:
-            self._set_layout_status(t(self.preferences.language, "layouts_no_selection"), "#cc7a00")
+            self._set_layout_status(t(self.preferences.language, "layouts_no_selection"), "warning")
             return
 
         dialog = Gtk.Dialog(
@@ -1722,12 +1713,12 @@ class IconSettingsWindow(Gtk.Window):
         self.layout_store.rename_layout(record.key, new_name)
         self.selected_layout_key = record.key
         self.reload_layouts(preserve_selection=True)
-        self._set_layout_status(t(self.preferences.language, "layouts_renamed"), "#1f7a1f")
+        self._set_layout_status(t(self.preferences.language, "layouts_renamed"), "success")
 
     def on_delete_layout(self, _button: Gtk.Button) -> None:
         record = self.layout_store.get_layout(self.selected_layout_key or "")
         if record is None:
-            self._set_layout_status(t(self.preferences.language, "layouts_no_selection"), "#cc7a00")
+            self._set_layout_status(t(self.preferences.language, "layouts_no_selection"), "warning")
             return
 
         dialog = Gtk.MessageDialog(
@@ -1750,16 +1741,16 @@ class IconSettingsWindow(Gtk.Window):
             self._save_preferences()
         self.selected_layout_key = None
         self.reload_layouts(preserve_selection=False)
-        self._set_layout_status(t(self.preferences.language, "layouts_deleted"), "#1f7a1f")
+        self._set_layout_status(t(self.preferences.language, "layouts_deleted"), "success")
 
     def reload_applications_async(self) -> None:
-        if self.applications_loading:
+        if self._destroyed or self.applications_loading:
             return
 
         self.applications_loading = True
         self.application_issues = []
         self.application_provider_errors = []
-        self._set_applications_status(t(self.preferences.language, "applications_loading"), "#666666")
+        self._set_applications_status(t(self.preferences.language, "applications_loading"), "info")
         # Keep existing list visible; just disable controls while loading
         self._set_application_controls_sensitive(True)
 
@@ -1774,6 +1765,8 @@ class IconSettingsWindow(Gtk.Window):
         GLib.idle_add(self._finish_applications_load, snapshot)
 
     def _finish_applications_load(self, snapshot: ApplicationSnapshot) -> bool:
+        if self._destroyed:
+            return False
         self.applications_loading = False
         self.applications = snapshot.applications
         self.application_issues = snapshot.issues
@@ -1781,9 +1774,9 @@ class IconSettingsWindow(Gtk.Window):
         self._render_applications_list()
 
         if self.application_provider_errors and not self.applications:
-            self._set_applications_status(t(self.preferences.language, "applications_load_partial"), "#cc7a00")
+            self._set_applications_status(t(self.preferences.language, "applications_load_partial"), "warning")
         else:
-            self._set_applications_status(t(self.preferences.language, "applications_loaded"), "#1f7a1f")
+            self._set_applications_status(t(self.preferences.language, "applications_loaded"), "success")
 
         # On first load, run silent background update cache check
         if not hasattr(self, "_startup_update_done"):
@@ -1931,7 +1924,7 @@ class IconSettingsWindow(Gtk.Window):
 
     def on_update_all_applications(self, _button: Gtk.Button) -> None:
         if not self.applications:
-            self._set_applications_status(t(self.preferences.language, "applications_empty"), "#cc7a00")
+            self._set_applications_status(t(self.preferences.language, "applications_empty"), "warning")
             return
         lang = self.preferences.language
         self._run_application_task(
@@ -1987,7 +1980,7 @@ class IconSettingsWindow(Gtk.Window):
 
         self.applications_busy = True
         self._set_application_controls_sensitive(False)
-        self._set_applications_status(t(self.preferences.language, "applications_action_running"), "#666666")
+        self._set_applications_status(t(self.preferences.language, "applications_action_running"), "info")
 
         progress_dialog: OperationProgressWindow | None = None
         if show_progress:
@@ -2062,7 +2055,7 @@ class IconSettingsWindow(Gtk.Window):
     def _finish_application_task(self, success: bool, message: str, refresh_after: bool) -> bool:
         self.applications_busy = False
         self._set_application_controls_sensitive(True)
-        self._set_applications_status(message, "#1f7a1f" if success else "red")
+        self._set_applications_status(message, "success" if success else "error")
         if refresh_after:
             self.reload_applications_async()
         return False
@@ -2078,7 +2071,8 @@ class IconSettingsWindow(Gtk.Window):
         dialog.set_default_response(Gtk.ResponseType.OK)
 
         content = dialog.get_content_area()
-        content.set_spacing(12)
+        dialog.get_style_context().add_class("kit-window")
+        content.set_spacing(_SPACING["md"])
         content.set_margin_top(14)
         content.set_margin_bottom(14)
         content.set_margin_start(14)
@@ -2089,15 +2083,8 @@ class IconSettingsWindow(Gtk.Window):
         subtitle.set_line_wrap(True)
         content.pack_start(subtitle, False, False, 0)
 
-        form = Gtk.Grid(column_spacing=12, row_spacing=12)
+        form = settings_group()
         content.pack_start(form, False, False, 0)
-
-        language_label = Gtk.Label(label=t(self.preferences.language, "language"))
-        language_label.set_xalign(0)
-        theme_label = Gtk.Label(label=t(self.preferences.language, "theme"))
-        theme_label.set_xalign(0)
-        scale_label = Gtk.Label(label=t(self.preferences.language, "ui_scale"))
-        scale_label.set_xalign(0)
 
         language_combo = Gtk.ComboBoxText()
         language_combo.append("tr", t(self.preferences.language, "language_tr"))
@@ -2117,12 +2104,10 @@ class IconSettingsWindow(Gtk.Window):
         scale_combo.append("125", t(self.preferences.language, "scale_125"))
         scale_combo.set_active_id(getattr(self.preferences, "scale", "100"))
 
-        form.attach(language_label, 0, 0, 1, 1)
-        form.attach(language_combo, 1, 0, 1, 1)
-        form.attach(theme_label, 0, 1, 1, 1)
-        form.attach(theme_combo, 1, 1, 1, 1)
-        form.attach(scale_label, 0, 2, 1, 1)
-        form.attach(scale_combo, 1, 2, 1, 1)
+        for title, control in (
+            ("language", language_combo), ("theme", theme_combo), ("ui_scale", scale_combo),
+        ):
+            form.pack_start(setting_row(t(self.preferences.language, title), control), False, False, 0)
 
         dialog.show_all()
         response = dialog.run()
@@ -2136,7 +2121,8 @@ class IconSettingsWindow(Gtk.Window):
             self._apply_theme()
             self._save_preferences()
             self._refresh_texts()
-            self._set_status(t(self.preferences.language, "settings_saved"), "#1f7a1f")
+            if not self.has_unsaved_preview:
+                self._set_status(t(self.preferences.language, "settings_saved"), "success")
         dialog.destroy()
 
     def on_export_applications_inventory(self, _btn: Gtk.Button) -> None:
@@ -2169,7 +2155,8 @@ class IconSettingsWindow(Gtk.Window):
         if app is not None:
             open_in_sourcedock_details(app)
 
-    def on_delete_event(self, _widget: Gtk.Widget, _event) -> bool:
+    def _on_destroy(self, _window: Gtk.Window) -> None:
+        self._destroyed = True
         self.desktop_watcher.stop()
         if hasattr(self, "startup_page"):
             self.startup_page.stop_monitor()
@@ -2179,6 +2166,8 @@ class IconSettingsWindow(Gtk.Window):
             "extensions_page",
             "permissions_page",
             "maintenance_page",
+            "diagnostics_page",
+            "power_page",
         ):
             ctrl = getattr(self, attr, None)
             if ctrl is not None and hasattr(ctrl, "cleanup"):
@@ -2187,11 +2176,18 @@ class IconSettingsWindow(Gtk.Window):
             GLib.source_remove(self.preview_source_id)
             self.preview_source_id = None
 
+        if getattr(self.css_provider, "_studio_registered", False):
+            Gtk.StyleContext.remove_provider_for_screen(self.get_screen(), self.css_provider)
+
+    def on_delete_event(self, _widget: Gtk.Widget, _event) -> bool:
+        if self.preview_source_id is not None:
+            GLib.source_remove(self.preview_source_id)
+            self.preview_source_id = None
         if not self.has_unsaved_preview or self.backend is None or self.revert_state is None:
             return False
 
         if not self._run_with_auth_retry(lambda: self.backend.restore_state(self.revert_state)):
-            self._set_status(t(self.preferences.language, "status_restore_failed"), "red")
+            self._set_status(t(self.preferences.language, "status_restore_failed"), "error")
             return True
 
         return False

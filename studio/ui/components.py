@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import gi
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Pango
-
-from zorin_ui.gtk3 import resolve_symbolic_icon
-
 
 def status_badge(text: str, role: str = "info") -> Gtk.Label:
     """Create a compact semantic status badge using Zorin UI Kit tokens."""
@@ -23,37 +19,6 @@ def status_badge(text: str, role: str = "info") -> Gtk.Label:
     return lbl
 
 
-def metric_card(
-    title: str,
-    value: str,
-    *,
-    icon_name: str = "dialog-information-symbolic",
-    on_click: Callable[[], None] | None = None,
-) -> Gtk.Widget:
-    """Create a clickable, balanced dashboard metric card."""
-    btn = Gtk.Button()
-    btn.get_style_context().add_class("kit-metric-card")
-    btn.set_relief(Gtk.ReliefStyle.NONE)
-    if on_click is not None:
-        btn.connect("clicked", lambda _b: on_click())
-
-    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-    top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-    icon = Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.MENU)
-    top.pack_start(icon, False, False, 0)
-    t_lbl = Gtk.Label(label=title, xalign=0)
-    t_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-    t_lbl.get_style_context().add_class("dim-label")
-    top.pack_start(t_lbl, True, True, 0)
-    card.pack_start(top, False, False, 0)
-
-    v_lbl = Gtk.Label(label=value, xalign=0)
-    v_lbl.get_style_context().add_class("kit-metric-value")
-    card.pack_start(v_lbl, False, False, 0)
-    btn.add(card)
-    return btn
-
-
 def responsive_flowbox(*, spacing: int = 6, max_per_line: int = 8) -> Gtk.FlowBox:
     """Create a wrapping FlowBox for filter chips and toolbar actions at 800x600."""
     fb = Gtk.FlowBox()
@@ -63,3 +28,50 @@ def responsive_flowbox(*, spacing: int = 6, max_per_line: int = 8) -> Gtk.FlowBo
     fb.set_max_children_per_line(max_per_line)
     fb.set_homogeneous(False)
     return fb
+
+
+def section_title(text: str) -> Gtk.Label:
+    title = Gtk.Label(label=text, xalign=0, wrap=True)
+    title.get_style_context().add_class("kit-section-title")
+    return title
+
+
+def settings_group() -> Gtk.Box:
+    group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    group.get_style_context().add_class("studio-settings-group")
+    return group
+
+
+def setting_row(title: str, control: Gtk.Widget, description: str = "") -> Gtk.Box:
+    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+    row.get_style_context().add_class("studio-setting-row")
+
+    labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    labels.set_valign(Gtk.Align.CENTER)
+    label = Gtk.Label.new_with_mnemonic(title)
+    label.set_xalign(0)
+    label.set_line_wrap(True)
+    label.set_mnemonic_widget(control)
+    labels.pack_start(label, False, False, 0)
+    if description:
+        detail = Gtk.Label(label=description, xalign=0, wrap=True)
+        detail.get_style_context().add_class("dim-label")
+        labels.pack_start(detail, False, False, 0)
+    control.set_valign(Gtk.Align.CENTER)
+    if control.get_can_focus():
+        control.get_accessible().set_name(label.get_text())
+    row.pack_start(labels, True, True, 0)
+    row.pack_end(control, False, False, 0)
+    return row
+
+
+def information_row(title: str, value: str) -> Gtk.Box:
+    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+    row.get_style_context().add_class("studio-information-row")
+    label = Gtk.Label(label=title, xalign=0, wrap=True)
+    label.get_style_context().add_class("dim-label")
+    value_label = Gtk.Label(label=value, xalign=1, wrap=True, selectable=True)
+    value_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    row.pack_start(label, False, False, 0)
+    row.pack_end(value_label, True, True, 0)
+    return row

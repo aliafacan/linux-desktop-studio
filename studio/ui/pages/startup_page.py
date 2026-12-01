@@ -24,7 +24,7 @@ from studio.startup.xdg_autostart import (
     update_xdg_autostart_entry,
     user_autostart_dir,
 )
-from studio.ui.components import metric_card, responsive_flowbox, status_badge
+from studio.ui.components import responsive_flowbox, status_badge
 
 
 def localize_autostart_issue(code: str, lang: str = "tr") -> tuple[str, str]:
@@ -97,16 +97,17 @@ class StartupPageController:
         self.header = page_header(
             self._tr("Başlangıç Uygulamaları", "Startup Applications"),
             self._tr(
-                "XDG autostart girdilerini yönetin. Sistem genelindeki dosyalar değiştirilmez.",
-                "Manage XDG autostart entries. System-wide files are never modified.",
+                "Oturum açtığınızda hangi uygulamaların başlayacağını seçin.",
+                "Choose which apps start when you sign in.",
             ),
             actions=actions,
         )
         self.container.pack_start(self.header, False, False, 0)
 
-        # Summary metric cards
-        self.summary_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        self.summary_row.set_homogeneous(True)
+        self.summary_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.summary_label = Gtk.Label(xalign=0, wrap=True)
+        self.summary_label.get_style_context().add_class("dim-label")
+        self.summary_row.pack_start(self.summary_label, True, True, 0)
         self.container.pack_start(self.summary_row, False, False, 0)
         self._render_summary()
 
@@ -222,8 +223,8 @@ class StartupPageController:
         self.header.set_texts(
             self._tr("Başlangıç Uygulamaları", "Startup Applications"),
             self._tr(
-                "XDG autostart girdilerini yönetin. Sistem genelindeki dosyalar değiştirilmez.",
-                "Manage XDG autostart entries. System-wide files are never modified.",
+                "Oturum açtığınızda hangi uygulamaların başlayacağını seçin.",
+                "Choose which apps start when you sign in.",
             ),
         )
         self.new_btn.set_label(self._tr("Yeni Başlangıç Girdisi", "New Startup Entry"))
@@ -246,60 +247,32 @@ class StartupPageController:
         for k, btn in self.filter_buttons.items():
             tr_l, en_l = labels[k]
             btn.set_label(self._tr(tr_l, en_l))
-        self.reload()
-
-    def _set_filter(self, key: str) -> None:
-        btn = self.filter_buttons.get(key)
-        if btn is not None and not btn.get_active():
-            btn.set_active(True)
-
-    def _render_summary(self) -> None:
-        for child in list(self.summary_row.get_children()):
-            self.summary_row.remove(child)
-        if not self._has_loaded:
-            en_val = dis_val = iss_val = "—"
+        if self._has_loaded:
+            self._render_notice()
+            self._render_list()
         else:
-            en_val = str(sum(1 for e in self.entries if e.enabled))
-            dis_val = str(sum(1 for e in self.entries if not e.enabled))
-            iss_val = str(sum(1 for e in self.entries if is_blocking_issue(e)))
-        self.summary_row.pack_start(
-            metric_card(
-                self._tr("Etkin Girdiler", "Enabled Entries"),
-                en_val,
-                icon_name="emblem-ok-symbolic",
-                on_click=lambda *_: self._set_filter("enabled"),
-            ),
-            True,
-            True,
-            0,
-        )
-        self.summary_row.pack_start(
-            metric_card(
-                self._tr("Devre Dışı Girdiler", "Disabled Entries"),
-                dis_val,
-                icon_name="process-stop-symbolic",
-                on_click=lambda *_: self._set_filter("disabled"),
-            ),
-            True,
-            True,
-            0,
-        )
-        self.summary_row.pack_start(
-            metric_card(
-                self._tr("Sorunlu Girdiler", "Problematic Entries"),
-                iss_val,
-                icon_name="dialog-warning-symbolic",
-                on_click=lambda *_: self._set_filter("issues"),
-            ),
-            True,
-            True,
-            0,
-        )
-        self.summary_row.show_all()
+            self.reload()
 
     def reload(self) -> bool:
         self.entries = list_xdg_autostart_entries()
         self._has_loaded = True
+        self._render_notice()
+        self._render_list()
+        return False
+
+    def _render_summary(self) -> None:
+        if not self._has_loaded:
+            self.summary_label.set_text("—")
+            return
+        enabled = sum(entry.enabled for entry in self.entries)
+        problems = sum(is_blocking_issue(entry) for entry in self.entries)
+        self.summary_label.set_text(self._tr(
+            f"{enabled} etkin · {len(self.entries) - enabled} devre dışı · {problems} sorunlu",
+            f"{enabled} enabled · {len(self.entries) - enabled} disabled · {problems} with issues",
+        ))
+
+    def _render_notice(self) -> None:
+        self._render_summary()
         dups = detect_duplicate_autostart_entries(self.entries)
         for child in list(self.banner_box.get_children()):
             self.banner_box.remove(child)
@@ -318,9 +291,6 @@ class StartupPageController:
                 0,
             )
             self.banner_box.show_all()
-        self._render_summary()
-        self._render_list()
-        return False
 
     def _on_search_changed(self, entry: Gtk.SearchEntry) -> None:
         self.search_text = entry.get_text().strip().casefold()
@@ -381,7 +351,7 @@ class StartupPageController:
         if entry.is_studio_managed:
             return self._tr("Studio Yönetimli", "Studio Managed")
         if entry.is_system and entry.has_user_override:
-            return self._tr("Sistem (Kullanıcı Override)", "System (User Override)")
+            return self._tr("Sistem (Kullanıcı Ayarı)", "System (User Override)")
         if entry.is_system:
             return self._tr("Sistem", "System")
         return self._tr("Kullanıcı", "User")
@@ -428,10 +398,6 @@ class StartupPageController:
             row = Gtk.ListBoxRow()
             row._autostart_entry = entry  # type: ignore[attr-defined]
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-            box.set_margin_top(8)
-            box.set_margin_bottom(8)
-            box.set_margin_start(10)
-            box.set_margin_end(10)
 
             box.pack_start(self._build_entry_icon(entry.icon), False, False, 0)
 
@@ -450,24 +416,13 @@ class StartupPageController:
             text_col.pack_start(sub_lbl, False, False, 0)
             box.pack_start(text_col, True, True, 0)
 
-            badges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            badges.set_valign(Gtk.Align.CENTER)
-            if entry.is_studio_managed:
-                badges.pack_start(status_badge("Studio", role="info"), False, False, 0)
-            if entry.enabled:
-                badges.pack_start(status_badge(self._tr("Etkin", "Enabled"), role="success"), False, False, 0)
-            else:
-                badges.pack_start(status_badge(self._tr("Devre Dışı", "Disabled"), role="neutral"), False, False, 0)
-
-            rt_text, rt_role = self._runtime_match(entry)
-            badges.pack_start(status_badge(rt_text, role=rt_role), False, False, 0)
-
             if is_blocking_issue(entry):
-                first_code = "broken_symlink" if entry.broken_symlink else entry.issues[0]
-                lbl, role = localize_autostart_issue(first_code, self._lang())
-                badges.pack_start(status_badge(lbl, role=role), False, False, 0)
-
-            box.pack_end(badges, False, False, 0)
+                code = "broken_symlink" if entry.broken_symlink else entry.issues[0]
+                label, _role = localize_autostart_issue(code, self._lang())
+                warning = Gtk.Image.new_from_icon_name("dialog-warning-symbolic", Gtk.IconSize.MENU)
+                warning.set_tooltip_text(label)
+                warning.get_accessible().set_name(label)
+                box.pack_end(warning, False, False, 0)
 
             menu_btn = Gtk.Button()
             menu_btn.set_relief(Gtk.ReliefStyle.NONE)
@@ -481,7 +436,9 @@ class StartupPageController:
             switch.set_valign(Gtk.Align.CENTER)
             switch.set_active(entry.enabled)
             switch.set_sensitive(not entry.broken_symlink)
-            switch.get_accessible().set_name(f"{entry.name} autostart")
+            switch.get_accessible().set_name(self._tr(
+                f"{entry.name} için otomatik başlatma", f"Start {entry.name} at sign-in",
+            ))
             switch.connect("state-set", self._on_switch_state_set, entry)
             box.pack_end(switch, False, False, 0)
 

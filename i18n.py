@@ -12,7 +12,7 @@ TRANSLATIONS = {
         "language": "Dil",
         "settings": "Ayarlar",
         "settings_title": "Ayarlar",
-        "settings_subtitle": "Dil, tema ve açılış davranışını buradan yönetebilirsin.",
+        "settings_subtitle": "Uygulamanın dilini, temasını ve arayüz ölçeğini seçin.",
         "settings_save": "Kaydet",
         "settings_saved": "Ayarlar kaydedildi.",
         "settings_page_hint": "Tema ve dil ayarları üst sağdaki Ayarlar düğmesinden yönetilir.",
@@ -253,6 +253,39 @@ TRANSLATIONS = {
         "permissions_title": "Flatpak Uygulama İzinleri",
         "permissions_subtitle": "Kullanıcı kapsamındaki Flatpak izin geçersiz kılmalarını güvenle yönetin.",
         "nav_maintenance": "Sistem Bakımı",
+        "nav_desktop_layout": "Masaüstü Düzeni",
+        "nav_startup_services": "Başlangıç ve Servisler",
+        "nav_maintenance_diagnostics": "Bakım ve Tanılama",
+        "tab_icons": "İkonlar",
+        "tab_shortcuts": "Kısayollar",
+        "tab_layouts": "Yerleşimler",
+        "tab_installed": "Kurulu Uygulamalar",
+        "tab_permissions": "Flatpak İzinleri",
+        "tab_startup": "Başlangıç",
+        "tab_services": "Servisler",
+        "tab_health": "Sistem Sağlığı",
+        "tab_diagnostics": "Tanılama ve Günlükler",
+        "history_detail_success": "Başarılı: ",
+        "history_detail_failed": "Başarısız: ",
+        "history_detail_rolled_back": "Geri Alındı: ",
+        "history_detail_skipped": "Atlandı: ",
+        "history_permission_denied": "Erişim reddedildi",
+        "history_category_all": "Tüm Türler",
+        "history_category_autostart": "Başlangıç",
+        "history_category_services": "Servisler",
+        "history_category_profiles": "Profiller",
+        "history_category_desktop": "Masaüstü",
+        "status_success": "Başarılı",
+        "status_failed": "Başarısız",
+        "status_partial": "Kısmi",
+        "status_rolled_back": "Geri Alındı",
+        "status_skipped": "Atlandı",
+        "status_unknown": "Bilinmiyor",
+        "desktop_error_unknown": "Bilinmeyen ayar",
+        "desktop_error_schema": "Şema kurulu değil",
+        "desktop_error_key": "Anahtar bulunamadı",
+        "desktop_error_read_only": "Anahtar salt okunur veya politika tarafından kilitli",
+        "desktop_error_readback": "Okuma sonrası doğrulama başarısız",
         "maintenance_title": "Sistem Bakımı ve Sağlık Merkezi",
         "maintenance_subtitle": "Gerçek sağlık kontrolleri ve kullanıcı onaylı güvenli önbellek temizliği.",
     },
@@ -263,7 +296,7 @@ TRANSLATIONS = {
         "language": "Language",
         "settings": "Settings",
         "settings_title": "Settings",
-        "settings_subtitle": "Manage language, theme and startup behavior here.",
+        "settings_subtitle": "Choose the app language, theme, and interface scale.",
         "settings_save": "Save",
         "settings_saved": "Settings saved.",
         "settings_page_hint": "Theme and language are managed from the Settings button in the top right.",
@@ -504,6 +537,39 @@ TRANSLATIONS = {
         "permissions_title": "Flatpak Application Permissions",
         "permissions_subtitle": "Safely inspect and manage user-scope Flatpak permission overrides.",
         "nav_maintenance": "System Maintenance",
+        "nav_desktop_layout": "Desktop Layout",
+        "nav_startup_services": "Startup & Services",
+        "nav_maintenance_diagnostics": "Maintenance & Diagnostics",
+        "tab_icons": "Icons",
+        "tab_shortcuts": "Shortcuts",
+        "tab_layouts": "Layouts",
+        "tab_installed": "Installed Apps",
+        "tab_permissions": "Flatpak Permissions",
+        "tab_startup": "Startup",
+        "tab_services": "Services",
+        "tab_health": "System Health",
+        "tab_diagnostics": "Diagnostics & Logs",
+        "history_detail_success": "Succeeded: ",
+        "history_detail_failed": "Failed: ",
+        "history_detail_rolled_back": "Rolled back: ",
+        "history_detail_skipped": "Skipped: ",
+        "history_permission_denied": "Permission denied",
+        "history_category_all": "All Types",
+        "history_category_autostart": "Startup",
+        "history_category_services": "Services",
+        "history_category_profiles": "Profiles",
+        "history_category_desktop": "Desktop",
+        "status_success": "Success",
+        "status_failed": "Failed",
+        "status_partial": "Partial",
+        "status_rolled_back": "Rolled back",
+        "status_skipped": "Skipped",
+        "status_unknown": "Unknown",
+        "desktop_error_unknown": "Unknown setting",
+        "desktop_error_schema": "Schema not installed",
+        "desktop_error_key": "Key not found",
+        "desktop_error_read_only": "Key is read-only or locked by policy",
+        "desktop_error_readback": "Read-back verification failed",
         "maintenance_title": "System Maintenance & Health Center",
         "maintenance_subtitle": "Factual health checks and user-confirmed safe cache cleanup.",
     },
@@ -538,10 +604,52 @@ def translate_backend_message(language: str, message: str) -> str:
 
     if message in mapping:
         return t(language, mapping[message])
+    # Backends may emit an English diagnostic even when the UI is Turkish.
+    # Match stable prefixes case-insensitively while preserving useful details.
+    folded = message.casefold()
+    common = {
+        "permission denied": "history_permission_denied",
+        "command not found": "error_command",
+        "file not found": "error_read_missing",
+        "not found": "error_read_missing",
+    }
+    for prefix, key in common.items():
+        if folded.startswith(prefix):
+            suffix = message[len(prefix):].lstrip(" :")
+            translated = t(language, key)
+            return f"{translated} {suffix}".strip()
     if "Masaustu ikonlari yenilenemedi:" in message or "Masaüstü ikonları yenilenemedi:" in message:
         suffix = message.split(":", 1)[1].strip() if ":" in message else ""
         return f"{t(language, 'error_refresh')} {suffix}".strip()
     if "Komut basarisiz oldu:" in message or "Komut başarısız oldu:" in message:
         suffix = message.split(":", 1)[1].strip() if ":" in message else ""
         return f"{t(language, 'error_command')} {suffix}".strip()
+    return message
+
+
+def translate_status(language: str, status: str) -> str:
+    """Translate a backend status enum without exposing its raw value."""
+    key = {
+        "ok": "status_success", "success": "status_success",
+        "failed": "status_failed", "error": "status_failed",
+        "partial": "status_partial", "partial_success": "status_partial",
+        "rolled_back": "status_rolled_back", "rollback": "status_rolled_back",
+        "skipped": "status_skipped",
+    }.get((status or "").strip().lower(), "status_unknown")
+    return t(language, key)
+
+
+def translate_desktop_settings_error(language: str, message: str) -> str:
+    """Translate stable DesktopSettingsService errors, preserving identifiers."""
+    prefixes = (
+        ("Unknown setting:", "desktop_error_unknown"),
+        ("Schema not installed:", "desktop_error_schema"),
+        ("Key not found:", "desktop_error_key"),
+        ("Key is read-only / locked by policy:", "desktop_error_read_only"),
+        ("Read-back verification failed", "desktop_error_readback"),
+    )
+    for prefix, key in prefixes:
+        if message.startswith(prefix):
+            suffix = message[len(prefix):].strip()
+            return f"{t(language, key)}{(': ' + suffix) if suffix else ''}"
     return message

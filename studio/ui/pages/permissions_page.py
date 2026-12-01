@@ -8,7 +8,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk, Pango  # type: ignore
 
-from zorin_ui.gtk3 import empty_state, info_row, inline_banner, page_header
+from zorin_ui.gtk3 import inline_banner, page_header
 
 from studio.core.history import ActionHistoryStore
 from studio.permissions.flatpak import (
@@ -19,7 +19,7 @@ from studio.permissions.flatpak import (
     reset_user_overrides,
 )
 from studio.permissions.models import FlatpakAppEntry, FlatpakPermissionsSnapshot
-from studio.ui.components import status_badge
+from studio.ui.components import information_row, responsive_flowbox, settings_group, status_badge
 
 
 class PermissionsPageController:
@@ -44,6 +44,10 @@ class PermissionsPageController:
         self._has_loaded = False
         self._busy = False
         self._destroyed = False
+        self._draft_app_id: str | None = None
+        self._draft_category: Gtk.ComboBoxText | None = None
+        self._draft_value: Gtk.Entry | None = None
+        self._manifest: Gtk.Expander | None = None
         self._build_ui()
 
     def _lang(self) -> str:
@@ -65,7 +69,7 @@ class PermissionsPageController:
         self.header = page_header(
             self._tr("Flatpak Uygulama İzinleri", "Flatpak Application Permissions"),
             self._tr(
-                "Kurulu Flatpak uygulamalarının manifest ve kullanıcı override izinlerini güvenle yönetin.",
+                "Kurulu Flatpak uygulamalarının izinlerini inceleyin ve kullanıcı izinlerini düzenleyin.",
                 "Safely inspect manifest permissions and manage user-scope Flatpak overrides.",
             ),
             actions=actions,
@@ -75,12 +79,12 @@ class PermissionsPageController:
         self.banner_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.container.pack_start(self.banner_slot, False, False, 0)
 
-        split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        split = self.split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         split.set_vexpand(True)
         self.container.pack_start(split, True, True, 0)
 
         # Left pane: apps list
-        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        left = self.app_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         left.set_size_request(260, -1)
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Flatpak uygulaması ara...", "Search Flatpak app..."))
@@ -99,7 +103,9 @@ class PermissionsPageController:
 
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_min_content_height(130)
         self.app_listbox = Gtk.ListBox()
+        self.app_listbox.get_style_context().add_class("kit-list-card")
         self.app_listbox.connect("row-selected", self._on_app_row_selected)
         scroller.add(self.app_listbox)
         left.pack_start(scroller, True, True, 0)
@@ -108,20 +114,16 @@ class PermissionsPageController:
         # Right pane: permissions details
         self.detail_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.detail_box.set_margin_start(12)
-        self.detail_box.pack_start(
-            empty_state(
-                self._tr("Uygulama Seçin", "Select an Application"),
-                self._tr(
-                    "İzinlerini ve kullanıcı geçersiz kılmalarını incelemek için soldan bir Flatpak uygulaması seçin.",
-                    "Select a Flatpak application on the left to inspect its permissions and user overrides.",
-                ),
-                icon_name="security-high-symbolic",
-            ),
-            True,
-            True,
-            0,
-        )
         split.pack2(self.detail_box, True, False)
+        self._render_details()
+
+    def sync_responsive_mode(self, width: int) -> None:
+        orientation = Gtk.Orientation.VERTICAL if width < 900 else Gtk.Orientation.HORIZONTAL
+        if self.split.get_orientation() != orientation:
+            self.split.set_orientation(orientation)
+            self.split.set_position(225 if orientation == Gtk.Orientation.VERTICAL else 260)
+            self.app_pane.set_size_request(-1 if orientation == Gtk.Orientation.VERTICAL else 260, -1)
+            self.detail_box.set_margin_start(0 if orientation == Gtk.Orientation.VERTICAL else 12)
 
     def _clear_box(self, box: Gtk.Box) -> None:
         for child in box.get_children():
@@ -130,7 +132,7 @@ class PermissionsPageController:
     def _show_banner(self, text: str, level: str = "info") -> None:
         self._clear_box(self.banner_slot)
         if text:
-            self.banner_slot.pack_start(inline_banner(text, role=level), False, False, 0)
+            self.banner_slot.pack_start(inline_banner(text, role=level, language=self._lang()), False, False, 0)
             self.banner_slot.show_all()
 
     def reload_async(self) -> None:
@@ -147,6 +149,8 @@ class PermissionsPageController:
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_apps_loaded(self, apps: list[FlatpakAppEntry]) -> bool:
+        if self._destroyed:
+            return False
         self._busy = False
         self._has_loaded = True
         self.refresh_btn.set_sensitive(True)
@@ -156,6 +160,17 @@ class PermissionsPageController:
             self.select_app_by_id(self.pending_app_id)
             self.pending_app_id = ""
         return False
+
+    def open_app(self, app_id: str) -> None:
+        if not self._has_loaded:
+            self.pending_app_id = app_id
+            return
+        if self.search_text or self.scope_filter != "all":
+            self.search_entry.set_text("")
+            self.search_text = ""
+            self.filter_btns["all"].set_active(True)
+            self._render_app_list()
+        self.select_app_by_id(app_id)
 
     def select_app_by_id(self, app_id: str) -> None:
         for row in self.app_listbox.get_children():
@@ -191,6 +206,7 @@ class PermissionsPageController:
             lbl = Gtk.Label(
                 label=self._tr("Kurulu Flatpak uygulaması bulunamadı.", "No installed Flatpak apps found."),
                 xalign=0,
+                wrap=True,
             )
             lbl.set_margin_top(12)
             lbl.set_margin_start(8)
@@ -208,13 +224,19 @@ class PermissionsPageController:
             box.set_margin_end(8)
             title = Gtk.Label(label=app.name, xalign=0)
             title.set_ellipsize(Pango.EllipsizeMode.END)
-            sub = Gtk.Label(label=f"{app.app_id} ({app.installation})", xalign=0)
+            scope = self.filter_btns.get(app.installation)
+            sub = Gtk.Label(label=scope.get_label() if scope else app.installation, xalign=0)
+            sub.set_tooltip_text(app.app_id)
             sub.get_style_context().add_class("kit-caption")
             sub.set_ellipsize(Pango.EllipsizeMode.END)
             box.pack_start(title, False, False, 0)
             box.pack_start(sub, False, False, 0)
             row.add(box)
             self.app_listbox.add(row)
+            if self.selected_app == app:
+                self.app_listbox.handler_block_by_func(self._on_app_row_selected)
+                self.app_listbox.select_row(row)
+                self.app_listbox.handler_unblock_by_func(self._on_app_row_selected)
         self.app_listbox.show_all()
 
     def _on_app_row_selected(self, _listbox: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
@@ -222,6 +244,8 @@ class PermissionsPageController:
         if entry is None:
             return
         self.selected_app = entry
+        self.selected_snapshot = None
+        self._render_details()
         self._load_permissions_async(entry.app_id)
 
     def _load_permissions_async(self, app_id: str) -> None:
@@ -233,24 +257,40 @@ class PermissionsPageController:
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_permissions_loaded(self, snap: FlatpakPermissionsSnapshot) -> bool:
+        if self._destroyed or self.selected_app is None or self.selected_app.app_id != snap.app_id:
+            return False
         self.selected_snapshot = snap
         self._render_details()
         return False
 
     def _render_details(self) -> None:
-        self._clear_box(self.detail_box)
         snap = self.selected_snapshot
         app = self.selected_app
+        same_app = app is not None and self._draft_app_id == app.app_id
+        category = self._draft_category.get_active_id() if same_app else "filesystem"
+        value = self._draft_value.get_text() if same_app else ""
+        expanded = same_app and self._manifest.get_expanded()
+        self._clear_box(self.detail_box)
         if snap is None or app is None:
+            message = (
+                self._tr("İzinler yükleniyor…", "Loading permissions…") if app else
+                self._tr("İzinlerini incelemek için bir Flatpak uygulaması seçin.", "Select a Flatpak app to inspect its permissions.")
+            )
+            prompt = Gtk.Label(label=message, xalign=0, wrap=True)
+            prompt.get_style_context().add_class("dim-label")
+            self.detail_box.pack_start(prompt, False, False, 0)
+            prompt.show()
             return
 
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         title = Gtk.Label(label=f"{app.name} ({snap.app_id})", xalign=0)
-        title.get_style_context().add_class("kit-card-title")
+        title.get_style_context().add_class("kit-section-title")
+        title.set_line_wrap(True)
+        title.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         head.pack_start(title, True, True, 0)
         head.pack_end(
             status_badge(
-                self._tr("Kullanıcı Override Var", "Has User Overrides") if snap.has_user_overrides else self._tr("Varsayılan", "Default"),
+                self._tr("Kullanıcı İzinleri Değiştirildi", "Has User Overrides") if snap.has_user_overrides else self._tr("Varsayılan", "Default"),
                 "info" if snap.has_user_overrides else "neutral",
             ),
             False,
@@ -266,55 +306,67 @@ class PermissionsPageController:
                         f"Riskli izinler algılandı: {', '.join(snap.risky_flags)}",
                         f"Risky permissions detected: {', '.join(snap.risky_flags)}",
                     ),
-                    role="warning",
+                    role="warning", language=self._lang(),
                 ),
                 False,
                 False,
                 0,
             )
 
-        perm_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        perm_card.get_style_context().add_class("kit-card")
-        perm_card.pack_start(info_row(self._tr("Dosya Sistemi", "Filesystems"), ", ".join(snap.filesystems) or self._tr("Yok", "None")), False, False, 0)
-        perm_card.pack_start(info_row(self._tr("Soketler", "Sockets"), ", ".join(snap.sockets) or self._tr("Yok", "None")), False, False, 0)
-        perm_card.pack_start(info_row(self._tr("Cihazlar", "Devices"), ", ".join(snap.devices) or self._tr("Yok", "None")), False, False, 0)
+        perm_card = settings_group()
+        perm_card.pack_start(information_row(self._tr("Dosya Sistemi", "Filesystems"), ", ".join(snap.filesystems) or self._tr("Yok", "None")), False, False, 0)
+        perm_card.pack_start(information_row(self._tr("Soketler", "Sockets"), ", ".join(snap.sockets) or self._tr("Yok", "None")), False, False, 0)
+        perm_card.pack_start(information_row(self._tr("Cihazlar", "Devices"), ", ".join(snap.devices) or self._tr("Yok", "None")), False, False, 0)
         env_str = ", ".join(f"{k}={v}" for k, v in snap.env_vars.items()) or self._tr("Yok", "None")
-        perm_card.pack_start(info_row(self._tr("Ortam Değişkenleri", "Environment"), env_str), False, False, 0)
-        self.detail_box.pack_start(perm_card, False, False, 0)
+        perm_card.pack_start(information_row(self._tr("Ortam Değişkenleri", "Environment"), env_str), False, False, 0)
+        # Permission manifests can be verbose; keep the editable override panel
+        # immediately visible and expose raw source details on demand.
+        perm_expander = self._manifest = Gtk.Expander(label=self._tr("Manifest İzinleri", "Manifest Permissions"))
+        perm_expander.set_expanded(expanded)
+        perm_expander.add(perm_card)
+        self.detail_box.pack_start(perm_expander, False, False, 0)
 
         # User override editor
         edit_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         edit_card.get_style_context().add_class("kit-card")
-        elbl = Gtk.Label(label=self._tr("Kullanıcı Override Düzenle (--user)", "Edit User Override (--user)"), xalign=0)
+        elbl = Gtk.Label(label=self._tr("Kullanıcı İzinlerini Düzenle", "Edit User Permissions"), xalign=0, wrap=True)
         elbl.get_style_context().add_class("kit-card-title")
         edit_card.pack_start(elbl, False, False, 0)
 
-        form = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        cat_combo = Gtk.ComboBoxText()
+        form = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        fields = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self._draft_app_id = app.app_id
+        cat_combo = self._draft_category = Gtk.ComboBoxText()
         for c_id, c_lbl in (
             ("filesystem", self._tr("Dosya Sistemi", "Filesystem")),
             ("socket", self._tr("Soket", "Socket")),
             ("device", self._tr("Cihaz", "Device")),
-            ("share", self._tr("Paylaşım", "Share")),
+            ("share", self._tr("Ağ ve Paylaşım", "Network and Sharing")),
         ):
             cat_combo.append(c_id, c_lbl)
-        cat_combo.set_active_id("filesystem")
-        form.pack_start(cat_combo, False, False, 0)
+        cat_combo.set_active_id(category)
+        cat_combo.get_accessible().set_name(self._tr("İzin türü", "Permission type"))
+        fields.pack_start(cat_combo, False, False, 0)
 
-        val_entry = Gtk.Entry()
-        val_entry.set_placeholder_text("xdg-documents, host, wayland, network...")
-        form.pack_start(val_entry, True, True, 0)
+        val_entry = self._draft_value = Gtk.Entry(text=value, width_chars=12)
+        val_entry.set_placeholder_text("xdg-documents, host, wayland, network")
+        val_entry.get_accessible().set_name(self._tr("İzin değeri", "Permission value"))
+        fields.pack_start(val_entry, True, True, 0)
+        form.pack_start(fields, False, False, 0)
+        actions = responsive_flowbox(max_per_line=2)
+        actions.set_halign(Gtk.Align.START)
 
         allow_btn = Gtk.Button(label=self._tr("İzin Ver", "Allow"))
         allow_btn.get_style_context().add_class("suggested-action")
         deny_btn = Gtk.Button(label=self._tr("Kaldır", "Deny"))
         allow_btn.connect("clicked", lambda _b: self._apply_override(snap.app_id, cat_combo.get_active_id() or "filesystem", val_entry.get_text(), True))
         deny_btn.connect("clicked", lambda _b: self._apply_override(snap.app_id, cat_combo.get_active_id() or "filesystem", val_entry.get_text(), False))
-        form.pack_start(allow_btn, False, False, 0)
-        form.pack_start(deny_btn, False, False, 0)
+        actions.add(allow_btn)
+        actions.add(deny_btn)
+        form.pack_start(actions, False, False, 0)
         edit_card.pack_start(form, False, False, 0)
 
-        reset_btn = Gtk.Button(label=self._tr("Varsayılan İzinlere Dön (--reset)", "Reset User Overrides"))
+        reset_btn = Gtk.Button(label=self._tr("Varsayılan İzinleri Geri Yükle", "Reset User Overrides"))
         reset_btn.set_halign(Gtk.Align.START)
         reset_btn.set_sensitive(snap.has_user_overrides)
         reset_btn.connect("clicked", lambda _b: self._reset_overrides(snap.app_id))
@@ -371,13 +423,18 @@ class PermissionsPageController:
 
     def refresh_texts(self) -> None:
         self.refresh_btn.set_label(self._tr("Yenile", "Refresh"))
+        self.search_entry.set_placeholder_text(self._tr("Flatpak uygulaması ara…", "Search Flatpak apps…"))
+        for key, labels in {
+            "all": ("Tümü", "All"), "user": ("Kullanıcı", "User"), "system": ("Sistem", "System"),
+        }.items():
+            self.filter_btns[key].set_label(self._tr(*labels))
         self.header.set_texts(
             self._tr("Flatpak Uygulama İzinleri", "Flatpak Application Permissions"),
             self._tr(
-                "Kurulu Flatpak uygulamalarının manifest ve kullanıcı override izinlerini güvenle yönetin.",
+                "Kurulu Flatpak uygulamalarının izinlerini inceleyin ve kullanıcı izinlerini düzenleyin.",
                 "Safely inspect manifest permissions and manage user-scope Flatpak overrides.",
             ),
         )
         if self._has_loaded:
             self._render_app_list()
-            self._render_details()
+        self._render_details()

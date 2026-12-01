@@ -11,7 +11,7 @@ from zorin_ui.gtk3 import empty_state, page_header
 
 from i18n import t
 from layout_store import LayoutRecord
-from studio.ui.components import status_badge
+from studio.ui.components import section_title, status_badge
 
 
 def parse_layout_coordinates(layout: dict[str, str]) -> list[tuple[str, float, float]]:
@@ -90,8 +90,7 @@ class LayoutsPageController:
         self.preview_card.set_no_show_all(True)
         self.preview_card.set_visible(False)
 
-        self.preview_title = Gtk.Label(xalign=0)
-        self.preview_title.get_style_context().add_class("kit-section-title")
+        self.preview_title = section_title("")
         self.preview_card.pack_start(self.preview_title, False, False, 0)
 
         self.preview_meta = Gtk.Label(xalign=0)
@@ -108,11 +107,9 @@ class LayoutsPageController:
         # Startup & Auto-Protection summary card (read-only reflection of real backend state)
         self.startup_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.startup_card.get_style_context().add_class("kit-card")
-        self.startup_card_title = Gtk.Label(
-            label=self._tr("Başlangıç ve Otomatik Koruma", "Startup & Auto-Protection"),
-            xalign=0,
+        self.startup_card_title = section_title(
+            self._tr("Başlangıç ve Otomatik Koruma", "Startup & Auto-Protection")
         )
-        self.startup_card_title.get_style_context().add_class("kit-section-title")
         self.startup_card.pack_start(self.startup_card_title, False, False, 0)
 
         self.startup_info_grid = Gtk.Grid(column_spacing=16, row_spacing=4)

@@ -8,12 +8,12 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # type: ignore
 
-from zorin_ui.gtk3 import info_row, inline_banner, page_header
+from zorin_ui.gtk3 import page_header
 
 from studio.system_info.collector import collect_system_snapshot
 from studio.system_info.exporter import export_system_report
 from studio.system_info.models import SystemSnapshot
-from studio.ui.components import metric_card, responsive_flowbox
+from studio.ui.components import information_row, section_title, settings_group
 
 
 def _fmt_gib(num_bytes: int) -> str:
@@ -48,13 +48,14 @@ class SystemInformationPageController:
         self.refresh_btn.connect("clicked", lambda _b: self.reload_async())
         actions.pack_start(self.refresh_btn, False, False, 0)
 
-        self.report_btn = Gtk.Button(label=self._tr("Rapor Önizle / Dışa Aktar", "Preview / Export Report"))
+        self.report_btn = Gtk.Button(label=self._tr("Sistem Raporu", "System Report"))
         self.report_btn.get_style_context().add_class("suggested-action")
         self.report_btn.connect("clicked", lambda _b: self._open_report_dialog())
+        self.report_btn.set_sensitive(False)
         actions.pack_start(self.report_btn, False, False, 0)
 
         self.header = page_header(
-            self._tr("Sistem ve Donanım Bilgileri", "System & Hardware Information"),
+            self._tr("Sistem Bilgileri", "System Information"),
             self._tr(
                 "İşletim sistemi, işlemci, bellek, GPU, depolama ve batarya durumunu inceleyin.",
                 "Inspect operating system, CPU, memory, GPU, storage, and battery status.",
@@ -63,8 +64,11 @@ class SystemInformationPageController:
         )
         self.container.pack_start(self.header, False, False, 0)
 
-        self.banner_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.container.pack_start(self.banner_slot, False, False, 0)
+        self.status = Gtk.Label(xalign=0, wrap=True)
+        self.status.get_style_context().add_class("dim-label")
+        self.status.set_no_show_all(True)
+        self.container.pack_start(self.status, False, False, 0)
+        self._show_status()
 
         self.content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.container.pack_start(self.content_box, True, True, 0)
@@ -78,31 +82,49 @@ class SystemInformationPageController:
             return
         self._busy = True
         self.refresh_btn.set_sensitive(False)
+        self._show_status()
 
         def worker() -> None:
-            snap = collect_system_snapshot()
+            try:
+                snapshot = collect_system_snapshot()
+            except (OSError, ValueError):
+                snapshot = None
             if not self._destroyed:
-                GLib.idle_add(self._on_loaded, snap)
+                GLib.idle_add(self._on_loaded, snapshot)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_loaded(self, snap: SystemSnapshot) -> bool:
+    def _show_status(self) -> None:
+        if self._busy or not self._has_loaded:
+            message = self._tr("Sistem bilgileri yükleniyor…", "Loading system information…")
+        elif self.snapshot is None:
+            message = self._tr("Sistem bilgileri alınamadı. Yeniden deneyin.", "Could not read system information. Try refreshing.")
+        else:
+            message = ""
+        self.status.set_text(message)
+        self.status.set_visible(bool(message))
+
+    def _on_loaded(self, snap: SystemSnapshot | None) -> bool:
+        if self._destroyed:
+            return False
         self._busy = False
         self._has_loaded = True
         self.refresh_btn.set_sensitive(True)
+        self.report_btn.set_sensitive(snap is not None)
         self.snapshot = snap
+        self._show_status()
         self._render()
         return False
 
-    def _section_card(self, title: str) -> tuple[Gtk.Box, Gtk.Box]:
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        card.get_style_context().add_class("kit-card")
-        lbl = Gtk.Label(label=title, xalign=0)
-        lbl.get_style_context().add_class("kit-card-title")
-        card.pack_start(lbl, False, False, 0)
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        card.pack_start(body, False, False, 0)
-        return card, body
+    def _group(self, title: str, rows: list[tuple[str, str]]) -> Gtk.Box:
+        section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        section.pack_start(section_title(title), False, False, 0)
+        group = settings_group()
+        for name, value in rows:
+            group.pack_start(information_row(name, value), False, False, 0)
+        section.pack_start(group, False, False, 0)
+        self.content_box.pack_start(section, False, False, 0)
+        return section
 
     def _render(self) -> None:
         self._clear_box(self.content_box)
@@ -110,83 +132,84 @@ class SystemInformationPageController:
         if snap is None:
             return
 
-        unknown = self._tr("Bilinmiyor", "Unknown")
-        unsupported = self._tr("Desteklenmiyor", "Unsupported")
+        tr = self._tr
+        unknown = tr("Bilinmiyor", "Unknown")
+        unavailable = tr("Kullanılamıyor", "Not available")
+        general = snap.general
+        self._group(tr("İşletim sistemi ve oturum", "Operating system and session"), [
+            (tr("Dağıtım", "Distribution"), general.distro or unknown),
+            (tr("Masaüstü", "Desktop"), general.desktop_env or unknown),
+            (tr("Oturum türü", "Session type"), general.session_type or unknown),
+        ])
 
-        # Top summary cards
-        flow = responsive_flowbox(spacing=10, max_per_line=4)
-        flow.add(metric_card(self._tr("İşletim Sistemi", "OS"), snap.general.distro, icon_name="computer-symbolic"))
-        flow.add(metric_card(self._tr("İşlemci", "CPU"), f"{snap.cpu.physical_cores}C / {snap.cpu.logical_cores}T", icon_name="cpu-symbolic"))
-        ram_val = f"{_fmt_gib(snap.memory.used_bytes)} / {_fmt_gib(snap.memory.total_bytes)}"
-        flow.add(metric_card(self._tr("Bellek", "Memory"), ram_val, icon_name="drive-harddisk-symbolic"))
-        bat_val = f"{snap.battery.percentage:.0f}%" if snap.battery.present and snap.battery.percentage is not None else self._tr("AC / Yok", "AC / None")
-        flow.add(metric_card(self._tr("Batarya", "Battery"), bat_val, icon_name="battery-good-symbolic"))
-        self.content_box.pack_start(flow, False, False, 0)
+        cpu = snap.cpu
+        cpu_rows = [
+            (tr("Model", "Model"), cpu.model or unknown),
+            (tr("Fiziksel / mantıksal çekirdek", "Physical / logical cores"), f"{cpu.physical_cores} / {cpu.logical_cores}"),
+        ]
+        if cpu.freq_mhz is not None:
+            cpu_rows.append((tr("Frekans", "Frequency"), f"{cpu.freq_mhz:.0f} MHz"))
+        if cpu.temperature_c is not None:
+            cpu_rows.append((tr("Sıcaklık", "Temperature"), f"{cpu.temperature_c:.1f} °C"))
+        self._group(tr("İşlemci", "Processor"), cpu_rows)
 
-        # General & Session
-        gen_card, gen_body = self._section_card(self._tr("Genel Sistem ve Oturum", "General System & Session"))
-        gen_body.pack_start(info_row(self._tr("Dağıtım", "Distro"), f"{snap.general.distro} {snap.general.distro_version}".strip()), False, False, 0)
-        gen_body.pack_start(info_row("Kernel", f"{snap.general.kernel} ({snap.general.arch})"), False, False, 0)
-        gen_body.pack_start(info_row(self._tr("Masaüstü / Oturum", "Desktop / Session"), f"{snap.general.desktop_env} • GNOME {snap.general.gnome_shell_version or unknown} • {snap.general.session_type}"), False, False, 0)
-        gen_body.pack_start(info_row("Python / GTK", f"Python {snap.general.python_version} • GTK {snap.general.gtk_version or unknown}"), False, False, 0)
-        self.content_box.pack_start(gen_card, False, False, 0)
+        memory = snap.memory
+        self._group(tr("Bellek", "Memory"), [
+            (tr("Kullanılan / toplam", "Used / total"), f"{_fmt_gib(memory.used_bytes)} / {_fmt_gib(memory.total_bytes)}" if memory.total_bytes else unavailable),
+            (tr("Kullanılabilir", "Available"), _fmt_gib(memory.available_bytes) if memory.total_bytes else unavailable),
+        ])
 
-        # CPU & Memory
-        cpu_card, cpu_body = self._section_card(self._tr("İşlemci ve Bellek", "Processor & Memory"))
-        cpu_body.pack_start(info_row(self._tr("Model", "Model"), snap.cpu.model), False, False, 0)
-        cpu_body.pack_start(info_row(self._tr("Frekans / Sıcaklık", "Frequency / Temp"), f"{snap.cpu.freq_mhz:.0f} MHz" if snap.cpu.freq_mhz else unsupported, ), False, False, 0)
-        if snap.cpu.temperature_c is not None:
-            cpu_body.pack_start(info_row(self._tr("CPU Sıcaklığı", "CPU Temperature"), f"{snap.cpu.temperature_c:.1f} °C"), False, False, 0)
-        cpu_body.pack_start(info_row("RAM", f"{_fmt_gib(snap.memory.used_bytes)} / {_fmt_gib(snap.memory.total_bytes)} (Avail: {_fmt_gib(snap.memory.available_bytes)})"), False, False, 0)
-        cpu_body.pack_start(info_row("Swap / zram", f"{_fmt_gib(snap.memory.swap_used_bytes)} / {_fmt_gib(snap.memory.swap_total_bytes)} • zram: {', '.join(snap.memory.zram_devices) or self._tr('Yok', 'None')}"), False, False, 0)
-        self.content_box.pack_start(cpu_card, False, False, 0)
+        graphics = []
+        for idx, gpu in enumerate(snap.gpus, start=1):
+            graphics.append((f"GPU {idx}", gpu.name))
+            if gpu.driver:
+                graphics.append((tr("Sürücü", "Driver"), f"{gpu.driver} {gpu.driver_version}".strip()))
+            if gpu.vram_mb is not None:
+                graphics.append(("VRAM", f"{gpu.vram_mb} MiB"))
+            if gpu.temperature_c is not None:
+                graphics.append((tr("Sıcaklık", "Temperature"), f"{gpu.temperature_c:.0f} °C"))
+        self._group(tr("Grafik", "Graphics"), graphics or [("GPU", unavailable)])
 
-        # GPUs
-        gpu_card, gpu_body = self._section_card(self._tr("Grafik İşlemcileri (GPU)", "Graphics (GPU)"))
-        if not snap.gpus:
-            gpu_body.pack_start(info_row("GPU", unknown), False, False, 0)
-        else:
-            for idx, gpu in enumerate(snap.gpus, start=1):
-                details = [gpu.vendor]
-                if gpu.driver:
-                    details.append(f"{gpu.driver} {gpu.driver_version}".strip())
-                if gpu.vram_mb is not None:
-                    details.append(f"{gpu.vram_mb} MiB VRAM")
-                if gpu.temperature_c is not None:
-                    details.append(f"{gpu.temperature_c:.0f} °C")
-                gpu_body.pack_start(info_row(f"GPU {idx}: {gpu.name}", " • ".join(details)), False, False, 0)
-        self.content_box.pack_start(gpu_card, False, False, 0)
+        storage = [
+            (f"{mount.mount_point} ({mount.fstype})", f"{_fmt_gib(mount.used_bytes)} / {_fmt_gib(mount.total_bytes)}")
+            for mount in snap.storage
+        ]
+        self._group(tr("Depolama", "Storage"), storage or [(tr("Diskler", "Drives"), unavailable)])
 
-        # Storage
-        st_card, st_body = self._section_card(self._tr("Depolama (Salt Okunur)", "Storage (Read-Only)"))
-        if not snap.storage:
-            st_body.pack_start(info_row(self._tr("Diskler", "Mounts"), unknown), False, False, 0)
-        else:
-            for m in snap.storage:
-                st_body.pack_start(
-                    info_row(f"{m.mount_point} ({m.fstype})", f"{_fmt_gib(m.used_bytes)} / {_fmt_gib(m.total_bytes)} ({_fmt_gib(m.free_bytes)} free)"),
-                    False,
-                    False,
-                    0,
-                )
-        self.content_box.pack_start(st_card, False, False, 0)
-
-        # Battery link
-        bat_card, bat_body = self._section_card(self._tr("Batarya ve Güç", "Battery & Power"))
-        bat_body.pack_start(
-            info_row(self._tr("Durum", "Status"), f"{bat_val} • {snap.battery.status}"),
-            False,
-            False,
-            0,
-        )
-        if snap.battery.health_pct is not None:
-            bat_body.pack_start(info_row(self._tr("Batarya Sağlığı", "Battery Health"), f"{snap.battery.health_pct:.1f}%"), False, False, 0)
-        power_link = Gtk.Button(label=self._tr("Güç Yönetimine Git", "Open Power Management"))
+        battery = snap.battery
+        battery_status = {
+            "charging": tr("Şarj oluyor", "Charging"),
+            "discharging": tr("Pille çalışıyor", "Discharging"),
+            "full": tr("Dolu", "Full"),
+            "not charging": tr("Şarj olmuyor", "Not charging"),
+        }.get(battery.status.lower(), unknown)
+        if not battery.present:
+            battery_status = tr("Batarya algılanmadı", "No battery detected")
+        battery_rows = [(tr("Durum", "Status"), battery_status)]
+        if battery.percentage is not None:
+            battery_rows.append((tr("Şarj", "Charge"), f"{battery.percentage:.0f}%"))
+        if battery.health_pct is not None:
+            battery_rows.append((tr("Sağlık", "Health"), f"{battery.health_pct:.1f}%"))
+        battery_section = self._group(tr("Batarya", "Battery"), battery_rows)
+        power_link = Gtk.Button(label=tr("Güç Yönetimini Aç", "Open Power Management"))
         power_link.set_halign(Gtk.Align.START)
-        power_link.connect("clicked", lambda _b: self.window._navigate_to("power"))
-        bat_body.pack_start(power_link, False, False, 0)
-        self.content_box.pack_start(bat_card, False, False, 0)
+        power_link.connect("clicked", lambda _button: self.window._navigate_to("power"))
+        battery_section.pack_start(power_link, False, False, 0)
 
+        details = Gtk.Expander(label=tr("Teknik ayrıntılar", "Technical details"))
+        details.set_expanded(getattr(self, "details", None) is not None and self.details.get_expanded())
+        technical = settings_group()
+        for title, value in (
+            (tr("Çekirdek", "Kernel"), f"{general.kernel} ({general.arch})"),
+            ("GNOME Shell", general.gnome_shell_version or unavailable),
+            ("Python / GTK", f"{general.python_version} / {general.gtk_version or unknown}"),
+            (tr("Kullanılan / toplam takas alanı", "Swap used / total"), f"{_fmt_gib(memory.swap_used_bytes)} / {_fmt_gib(memory.swap_total_bytes)}"),
+            ("zram", ", ".join(memory.zram_devices) or unavailable),
+        ):
+            technical.pack_start(information_row(title, value), False, False, 0)
+        details.add(technical)
+        self.details = details
+        self.content_box.pack_start(details, False, False, 0)
         self.content_box.show_all()
 
     def _open_report_dialog(self) -> None:
@@ -207,7 +230,7 @@ class SystemInformationPageController:
 
         fmt_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         fmt_combo = Gtk.ComboBoxText()
-        for key, lbl in (("text", "Text"), ("markdown", "Markdown"), ("json", "JSON")):
+        for key, lbl in (("text", self._tr("Düz metin", "Plain text")), ("markdown", "Markdown"), ("json", "JSON")):
             fmt_combo.append(key, lbl)
         fmt_combo.set_active_id("text")
         anon_chk = Gtk.CheckButton(label=self._tr("Kişisel bilgileri anonimleştir", "Anonymize personal data"))
@@ -258,8 +281,8 @@ class SystemInformationPageController:
                     action=Gtk.FileChooserAction.SAVE,
                 )
                 chooser.add_buttons(
-                    Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,
-                    Gtk.STOCK_SAVE, Gtk.ResponseType.ACCEPT,
+                    self._tr("İptal", "Cancel"), Gtk.ResponseType.CANCEL,
+                    self._tr("Kaydet", "Save"), Gtk.ResponseType.ACCEPT,
                 )
                 ext = {"json": "json", "markdown": "md"}.get(fmt_combo.get_active_id() or "text", "txt")
                 chooser.set_current_name(f"zorin-system-report.{ext}")
@@ -274,13 +297,14 @@ class SystemInformationPageController:
 
     def refresh_texts(self) -> None:
         self.refresh_btn.set_label(self._tr("Yenile", "Refresh"))
-        self.report_btn.set_label(self._tr("Rapor Önizle / Dışa Aktar", "Preview / Export Report"))
+        self.report_btn.set_label(self._tr("Sistem Raporu", "System Report"))
         self.header.set_texts(
-            self._tr("Sistem ve Donanım Bilgileri", "System & Hardware Information"),
+            self._tr("Sistem Bilgileri", "System Information"),
             self._tr(
                 "İşletim sistemi, işlemci, bellek, GPU, depolama ve batarya durumunu inceleyin.",
                 "Inspect operating system, CPU, memory, GPU, storage, and battery status.",
             ),
         )
+        self._show_status()
         if self._has_loaded:
             self._render()

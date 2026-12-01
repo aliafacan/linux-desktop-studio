@@ -8,7 +8,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # type: ignore
 
-from zorin_ui.gtk3 import empty_state, inline_banner, page_header
+from zorin_ui.gtk3 import inline_banner, page_header
 
 from studio.core.history import ActionHistoryStore
 from studio.maintenance.models import CleanupCandidate, HealthCheckItem
@@ -17,7 +17,7 @@ from studio.maintenance.service import (
     execute_cleanup,
     scan_cleanup_candidates,
 )
-from studio.ui.components import status_badge
+from studio.ui.components import section_title, setting_row, settings_group, status_badge
 
 
 def _fmt_bytes(num_bytes: int) -> str:
@@ -99,6 +99,8 @@ class MaintenancePageController:
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_loaded(self, checks: list[HealthCheckItem], candidates: list[CleanupCandidate]) -> bool:
+        if self._destroyed:
+            return False
         self._busy = False
         self._has_loaded = True
         self.refresh_btn.set_sensitive(True)
@@ -110,12 +112,8 @@ class MaintenancePageController:
     def _render(self) -> None:
         self._clear_box(self.content_box)
 
-        # Health checks card
-        h_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        h_card.get_style_context().add_class("kit-card")
-        h_title = Gtk.Label(label=self._tr("Sistem Sağlık Kontrolleri", "System Health Checks"), xalign=0)
-        h_title.get_style_context().add_class("kit-card-title")
-        h_card.pack_start(h_title, False, False, 0)
+        h_card = settings_group()
+        self.content_box.pack_start(section_title(self._tr("Sistem Durumu", "System Health")), False, False, 0)
 
         role_map = {"ok": "success", "warning": "warning", "error": "error", "info": "info"}
         lbl_map = {
@@ -124,88 +122,82 @@ class MaintenancePageController:
             "error": self._tr("Hata", "Error"),
             "info": self._tr("Bilgi", "Info"),
         }
-        for chk in self.checks:
-            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-            row.pack_start(status_badge(lbl_map.get(chk.status, chk.status), role_map.get(chk.status, "neutral")), False, False, 0)
-            txt_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            txt_box.pack_start(Gtk.Label(label=chk.summary, xalign=0), False, False, 0)
-            if chk.detail:
-                dlbl = Gtk.Label(label=chk.detail, xalign=0)
-                dlbl.get_style_context().add_class("kit-caption")
-                txt_box.pack_start(dlbl, False, False, 0)
-            row.pack_start(txt_box, True, True, 0)
-            h_card.pack_start(row, False, False, 0)
+        for check in self.checks:
+            title, description = self._health_check_text(check)
+            badge = status_badge(lbl_map.get(check.status, check.status), role_map.get(check.status, "neutral"))
+            h_card.pack_start(setting_row(title, badge, description), False, False, 0)
+            if check.detail and check.usage_percent is None:
+                details = Gtk.Expander(label=self._tr("Teknik ayrıntılar", "Technical details"))
+                details.set_margin_start(12)
+                details.set_margin_bottom(8)
+                details.add(Gtk.Label(label=check.detail, xalign=0, wrap=True, selectable=True))
+                h_card.pack_start(details, False, False, 0)
         self.content_box.pack_start(h_card, False, False, 0)
 
-        # Safe cleanup candidates
-        c_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        c_card.get_style_context().add_class("kit-card")
-        c_title = Gtk.Label(label=self._tr("Güvenli Bakım Adayları", "Safe Cleanup Candidates"), xalign=0)
-        c_title.get_style_context().add_class("kit-card-title")
-        c_card.pack_start(c_title, False, False, 0)
-
+        self.content_box.pack_start(section_title(self._tr("Güvenli Temizlik", "Safe Cleanup")), False, False, 0)
+        cleanup = settings_group()
         if not self.candidates:
-            c_card.pack_start(
-                empty_state(
-                    self._tr("Temizlenecek Öğe Yok", "Nothing to Clean"),
-                    self._tr(
-                        "Desktop Studio önbelleği ve eski yedekler temiz görünüyor.",
-                        "Desktop Studio caches and stale backups look clean.",
-                    ),
-                    icon_name="emblem-ok-symbolic",
-                ),
-                False,
-                False,
-                0,
-            )
-        else:
-            for cand in self.candidates:
-                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-                info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-                t_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-                t_row.pack_start(Gtk.Label(label=cand.title, xalign=0), False, False, 0)
-                t_row.pack_start(
-                    status_badge(
-                        cand.risk_level.upper(),
-                        "info" if cand.risk_level == "low" else "warning",
-                    ),
-                    False,
-                    False,
-                    0,
-                )
-                info.pack_start(t_row, False, False, 0)
-                sub = Gtk.Label(
-                    label=f"{cand.owner_app} • {cand.file_count} {self._tr('dosya', 'files')} • {_fmt_bytes(cand.estimated_bytes)}",
-                    xalign=0,
-                )
-                sub.get_style_context().add_class("kit-caption")
-                info.pack_start(sub, False, False, 0)
-                row.pack_start(info, True, True, 0)
-
-                clean_btn = Gtk.Button(label=self._tr("Önizle ve Temizle", "Preview & Clean"))
-                clean_btn.get_style_context().add_class("destructive-action")
-                clean_btn.connect("clicked", lambda _b, c=cand: self._confirm_and_clean(c))
-                row.pack_end(clean_btn, False, False, 0)
-                c_card.pack_start(row, False, False, 0)
-
-        self.content_box.pack_start(c_card, False, False, 0)
+            notice = Gtk.Label(label=self._tr("Temizlenecek öğe yok.", "Nothing to clean."), xalign=0)
+            notice.set_margin_top(12)
+            notice.set_margin_bottom(12)
+            notice.set_margin_start(12)
+            cleanup.pack_start(notice, False, False, 0)
+        for candidate in self.candidates:
+            count = candidate.file_count
+            size = _fmt_bytes(candidate.estimated_bytes)
+            description = self._tr(f"{count} dosya · {size}", f"{count} files · {size}")
+            clean_button = Gtk.Button(label=self._tr("Önizle ve Temizle", "Preview & Clean"))
+            clean_button.connect("clicked", lambda _button, item=candidate: self._confirm_and_clean(item))
+            cleanup.pack_start(setting_row(self._cleanup_title(candidate), clean_button, description), False, False, 0)
+        self.content_box.pack_start(cleanup, False, False, 0)
         self.content_box.show_all()
+
+    def _health_check_text(self, check: HealthCheckItem) -> tuple[str, str]:
+        tr = self._tr
+        if check.check_id == "disk_root":
+            title = tr("Sistem diski", "System disk")
+            if check.usage_percent is None:
+                return title, tr("Disk kullanımı okunamadı.", "Could not read disk usage.")
+            free = _fmt_bytes(check.free_bytes or 0)
+            used = check.usage_percent
+            return title, tr(f"%{used:.1f} dolu · {free} boş", f"{used:.1f}% used · {free} free")
+        if check.check_id == "gsettings":
+            return "GSettings", tr("Kullanılabilir.", "Available.") if check.status == "ok" else tr("Kullanılamıyor.", "Unavailable.")
+        if check.check_id == "systemd":
+            return "systemd", tr("Kullanıcı oturumu etkin.", "User session is active.") if check.status == "ok" else tr(
+                "Kullanıcı oturumu algılanmadı.", "No user session detected.",
+            )
+        return check.check_id, ""
+
+    def _cleanup_title(self, candidate: CleanupCandidate) -> str:
+        titles = {
+            "studio_cache": ("Desktop Studio geçici önbelleği", "Desktop Studio temporary cache"),
+            "stale_rollbacks": ("Eski profil geri dönüş noktaları", "Old profile rollback points"),
+            "user_thumbnails": ("Kullanıcı küçük resim önbelleği", "User thumbnail cache"),
+        }
+        return self._tr(*titles.get(candidate.candidate_id, (candidate.title, candidate.title)))
 
     def _confirm_and_clean(self, cand: CleanupCandidate) -> None:
         preview_files = "\n".join(cand.paths[:10])
         if len(cand.paths) > 10:
-            preview_files += f"\n... (+{len(cand.paths) - 10} more)"
+            extra = len(cand.paths) - 10
+            preview_files += self._tr(f"\n… (+{extra} dosya)", f"\n… (+{extra} files)")
         dlg = Gtk.MessageDialog(
             transient_for=self.window,
             flags=0,
             message_type=Gtk.MessageType.WARNING,
-            buttons=Gtk.ButtonsType.OK_CANCEL,
+            buttons=Gtk.ButtonsType.NONE,
             text=self._tr("Temizlik Onayı", "Confirm Cleanup"),
         )
+        dlg.add_button(self._tr("İptal", "Cancel"), Gtk.ResponseType.CANCEL)
+        confirm = dlg.add_button(self._tr("Temizle", "Clean"), Gtk.ResponseType.OK)
+        confirm.get_style_context().add_class("destructive-action")
+        dlg.set_default_response(Gtk.ResponseType.CANCEL)
+        title = self._cleanup_title(cand)
         dlg.format_secondary_text(
             self._tr(
-                f"{cand.title}\nTahmini kazanım: {_fmt_bytes(cand.estimated_bytes)}\n\nSilinecek dosyalar:\n{preview_files}",
-                f"{cand.title}\nEstimated space: {_fmt_bytes(cand.estimated_bytes)}\n\nFiles to delete:\n{preview_files}",
+                f"{title}\nTahmini kazanım: {_fmt_bytes(cand.estimated_bytes)}\n\nSilinecek dosyalar:\n{preview_files}",
+                f"{title}\nEstimated space: {_fmt_bytes(cand.estimated_bytes)}\n\nFiles to delete:\n{preview_files}",
             )
         )
         resp = dlg.run()

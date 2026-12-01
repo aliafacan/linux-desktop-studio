@@ -1,0 +1,35 @@
+# Desktop Studio design system
+
+Desktop Studio uses GTK3 and the Desktop Studio brand from the vendored MIT
+Zorin UI Kit. Semantic surface, text, accent, border and status colors come from
+the UI Kit. The app-level theme bridge applies the selected GTK theme and the
+90%, 100%, 110% or 125% font scale. The shared spacing scale provides 8 px for
+related controls, 16 px between sections and 24 px for the main content inset.
+
+## Navigation and page structure
+
+The compact header carries the product name and window controls. The sidebar
+groups destinations by task. Related views appear in native notebook tabs
+with keyboard focus and a persistent selection. Below 920 px the sidebar
+switches to icons and retains accessible names and tooltips. The application
+settings and help remain available below the scrolling navigation.
+
+Use the UI Kit page header for a concise title, optional description and a
+wrapping action strip. Existing page controllers keep their state as users
+move between destinations.
+
+- **Settings** use `settings_group()` with `setting_row()`. Put titles and
+  optional descriptions on the left and a keyboard-accessible control on the
+  right. Give icon-only actions an accessible name and a tooltip.
+- **Lists** use compact GTK list rows with `kit-list-card`. Provide search and
+  filters where they help find entries. Keep actions and technical identifiers
+  next to the selected entry or behind a details control.
+- **Information** uses `section_title()` and `information_row()` for grouped
+  label/value pairs. Values wrap and remain selectable.
+- **Diagnostics** lead with results and actionable observations. Use
+  expanders for technical details and `status_badge()` or an inline banner
+  for meaningful states.
+
+Use symbolic GTK icons for common actions. Use `suggested-action` for the
+primary action and `destructive-action` for confirmed removal. Allow related
+controls to wrap with `responsive_flowbox()` when the window is narrow.

@@ -16,7 +16,7 @@ from studio.core.atomic_io import atomic_write_text
 from studio.startup.diagnostics import DiagnosticItem, collect_diagnostics
 from studio.startup.journal_reader import export_journal_text, query_user_journal
 from studio.startup.xdg_autostart import detect_duplicate_autostart_entries
-from studio.ui.components import metric_card, responsive_flowbox, status_badge
+from studio.ui.components import responsive_flowbox, status_badge
 
 
 def classify_diagnostic(item: DiagnosticItem) -> tuple[str, str]:
@@ -52,6 +52,8 @@ class DiagnosticsPageController:
         self.severity_filter = "all"
         self.module_filter = "all"
         self._has_loaded = False
+        self._loading = False
+        self._destroyed = False
         self._build_ui()
 
     def _lang(self) -> str:
@@ -78,7 +80,7 @@ class DiagnosticsPageController:
         )
         self.container.pack_start(self.header, False, False, 0)
 
-        self.sub_notebook = Gtk.Notebook()
+        self.sub_notebook = Gtk.Notebook(scrollable=True)
         self.sub_notebook.set_vexpand(True)
         self.container.pack_start(self.sub_notebook, True, True, 0)
 
@@ -91,7 +93,7 @@ class DiagnosticsPageController:
         diag_box.pack_start(self.summary_row, False, False, 0)
         self._render_summary()
 
-        filter_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        filter_bar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         chip_flow = responsive_flowbox(spacing=6, max_per_line=5)
         self.sev_buttons: dict[str, Gtk.ToggleButton] = {}
         for key, tr_l, en_l in (
@@ -117,7 +119,8 @@ class DiagnosticsPageController:
         self.module_combo.append("desktop", self._tr("Masaüstü", "Desktop"))
         self.module_combo.set_active_id("all")
         self.module_combo.connect("changed", self._on_module_changed)
-        filter_bar.pack_end(self.module_combo, False, False, 0)
+        self.module_combo.set_halign(Gtk.Align.START)
+        filter_bar.pack_start(self.module_combo, False, False, 0)
         diag_box.pack_start(filter_bar, False, False, 0)
 
         self.diag_stack = Gtk.Stack()
@@ -135,7 +138,8 @@ class DiagnosticsPageController:
 
         self.diag_empty = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.diag_stack.add_named(self.diag_empty, "empty")
-        self.sub_notebook.append_page(diag_box, Gtk.Label(label=self._tr("Tanılama", "Diagnostics")))
+        self.diagnostics_tab = Gtk.Label()
+        self.sub_notebook.append_page(diag_box, self.diagnostics_tab)
 
         # Tab 2: Journalctl Logs
         log_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -183,9 +187,38 @@ class DiagnosticsPageController:
         self.log_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         log_scroller.add(self.log_view)
         log_box.pack_start(log_scroller, True, True, 0)
-        self.sub_notebook.append_page(log_box, Gtk.Label(label=self._tr("Kullanıcı Günlükleri", "User Logs")))
+        self.logs_tab = Gtk.Label()
+        self.sub_notebook.append_page(log_box, self.logs_tab)
+        self.refresh_texts()
 
     def refresh_texts(self) -> None:
+        self.diagnostics_tab.set_text(self._tr("Sorunlar", "Issues"))
+        self.logs_tab.set_text(self._tr("Günlükler", "Logs"))
+        for key, labels in {
+            "all": ("Tümü", "All"), "error": ("Hata", "Error"),
+            "warning": ("Uyarı", "Warning"), "info": ("Bilgi", "Info"),
+        }.items():
+            self.sev_buttons[key].set_label(self._tr(*labels))
+        self.module_combo.handler_block_by_func(self._on_module_changed)
+        for combo, active, choices in (
+            (self.module_combo, self.module_filter, (
+                ("all", "Tüm Modüller", "All Modules"), ("startup", "Başlangıç", "Startup"),
+                ("services", "Servisler", "Services"), ("apps", "Uygulamalar", "Applications"),
+                ("desktop", "Masaüstü", "Desktop"),
+            )),
+            (self.boot_combo, self.boot_combo.get_active_id() or "0", (
+                ("0", "Geçerli Açılış", "Current Boot"), ("-1", "Önceki Açılış", "Previous Boot"),
+            )),
+            (self.prio_combo, self.prio_combo.get_active_id() or "", (
+                ("", "Tüm Seviyeler", "All Levels"), ("err", "Hata", "Error"),
+                ("warning", "Uyarı", "Warning"), ("info", "Bilgi", "Info"),
+            )),
+        ):
+            combo.remove_all()
+            for key, turkish, english in choices:
+                combo.append(key, self._tr(turkish, english))
+            combo.set_active_id(active)
+        self.module_combo.handler_unblock_by_func(self._on_module_changed)
         self.header.set_texts(
             self._tr("Tanılama ve Günlükler", "Diagnostics & Logs"),
             self._tr(
@@ -200,11 +233,6 @@ class DiagnosticsPageController:
         self.log_export_btn.set_label(self._tr("Dışa Aktar", "Export"))
         self._render_summary()
         self._render_diagnostics()
-
-    def _set_sev_filter(self, key: str) -> None:
-        btn = self.sev_buttons.get(key)
-        if btn is not None and not btn.get_active():
-            btn.set_active(True)
 
     def _on_sev_toggled(self, button: Gtk.ToggleButton, key: str) -> None:
         if not button.get_active():
@@ -233,44 +261,22 @@ class DiagnosticsPageController:
                 counts[sev] = counts.get(sev, 0) + 1
             err_v, warn_v, info_v = str(counts["error"]), str(counts["warning"]), str(counts["info"])
 
-        self.summary_row.pack_start(
-            metric_card(
-                self._tr("Hatalar", "Errors"),
-                err_v,
-                icon_name="dialog-error-symbolic",
-                on_click=lambda *_: self._set_sev_filter("error"),
-            ),
-            True,
-            True,
-            0,
-        )
-        self.summary_row.pack_start(
-            metric_card(
-                self._tr("Uyarılar", "Warnings"),
-                warn_v,
-                icon_name="dialog-warning-symbolic",
-                on_click=lambda *_: self._set_sev_filter("warning"),
-            ),
-            True,
-            True,
-            0,
-        )
-        self.summary_row.pack_start(
-            metric_card(
-                self._tr("Bilgilendirmeler", "Information"),
-                info_v,
-                icon_name="dialog-information-symbolic",
-                on_click=lambda *_: self._set_sev_filter("info"),
-            ),
-            True,
-            True,
-            0,
-        )
+        values = ((self._tr("Hata", "Errors"), err_v), (self._tr("Uyarı", "Warnings"), warn_v),
+                  (self._tr("Bilgi", "Information"), info_v))
+        for title, count in values:
+            label = Gtk.Label(label=f"{title} · {count}", xalign=0)
+            label.get_style_context().add_class("dim-label")
+            self.summary_row.pack_start(label, True, True, 0)
         self.summary_row.show_all()
 
+    def cleanup(self) -> None:
+        self._destroyed = True
+
     def reload_async(self) -> None:
-        if getattr(self, "_fixture_mode", False):
+        if getattr(self, "_fixture_mode", False) or self._loading:
             return
+        self._loading = True
+        self.scan_btn.set_sensitive(False)
         autostart_entries = list(getattr(self.window.startup_page, "entries", []))
         systemd_units = list(getattr(self.window.services_page, "user_units", []))
 
@@ -283,11 +289,16 @@ class DiagnosticsPageController:
                 systemd_units=systemd_units,
                 desktop_issues=desktop_issues,
             )
-            GLib.idle_add(self._on_diag_loaded, items)
+            if not self._destroyed:
+                GLib.idle_add(self._on_diag_loaded, items)
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_diag_loaded(self, items: list[DiagnosticItem]) -> bool:
+        if self._destroyed:
+            return False
+        self._loading = False
+        self.scan_btn.set_sensitive(True)
         self.diagnostics = items
         self._has_loaded = True
         self._render_summary()
@@ -496,11 +507,14 @@ class DiagnosticsPageController:
         def worker() -> None:
             recs = query_user_journal(boot_offset=boot, priority=prio, limit=200, search=needle)
             text = export_journal_text(recs)
-            GLib.idle_add(self._on_logs_loaded, text)
+            if not self._destroyed:
+                GLib.idle_add(self._on_logs_loaded, text)
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_logs_loaded(self, text: str) -> bool:
+        if self._destroyed:
+            return False
         self.journal_text = text
         display = text or self._tr("Kayıt bulunamadı.", "No log entries found.")
         self.log_view.get_buffer().set_text(display)

@@ -30,3 +30,5 @@ class HealthCheckItem:
     status: str  # ok | warning | error | info
     summary: str
     detail: str = ""
+    usage_percent: float | None = None
+    free_bytes: int | None = None
