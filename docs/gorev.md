@@ -10,7 +10,7 @@
 - [x] **Faz 5** — Sistem ve Donanım Bilgisi modülü
 - [x] **Faz 6** — Gelişmiş Masaüstü Ayarları
 - [x] **Faz 7** — Güç Yönetimi tamamlama (profiller, uyku/ekran zamanlayıcıları)
-- [ ] **Faz 8** — Çalışma Alanı Profilleri iyileştirmeleri
+- [x] **Faz 8** — Çalışma Alanı Profilleri iyileştirmeleri
 - [ ] **Faz 9** — SourceDock entegrasyonu
 - [ ] **Faz 10** — Flatpak İzin Yöneticisi
 - [ ] **Faz 11** — Sistem Bakım & Temizlik (güvenli cache/journal/trash)

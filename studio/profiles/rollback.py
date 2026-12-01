@@ -153,6 +153,16 @@ class RollbackStore:
                         rolled_back.append(item_id)
                     except Exception:
                         non_rollbackable.append(item_id)
+            elif comp == "extensions/settings.json":
+                from studio.extensions.manager import disable_extension, enable_extension
+
+                for uuid, was_enabled in (data.get("states") or {}).items():
+                    item_id = f"ext:{uuid}"
+                    ok, _ = enable_extension(uuid) if was_enabled else disable_extension(uuid)
+                    if ok:
+                        rolled_back.append(item_id)
+                    else:
+                        non_rollbackable.append(item_id)
             elif comp in TOOL_SPECS:
                 spec = TOOL_SPECS[comp]
                 path: Path = spec["path_fn"]()

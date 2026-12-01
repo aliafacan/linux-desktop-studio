@@ -112,3 +112,44 @@ def compare_extensions(
             )
         )
     return diffs
+
+
+def apply_extensions(
+    inv_payload: dict[str, Any],
+    settings_payload: dict[str, Any],
+    selected_ids: set[str],
+) -> tuple[list[str], list[str], list[str], dict[str, Any]]:
+    """Apply enable/disable state for already-installed selected extensions; never auto-install missing ones."""
+    from studio.extensions.manager import disable_extension, enable_extension
+
+    installed = {str(e.get("uuid", "")): e for e in _list_installed_extensions() if e.get("uuid")}
+    enabled_set = set(settings_payload.get("enabled_extensions", []))
+
+    succeeded: list[str] = []
+    failed: list[str] = []
+    skipped: list[str] = []
+    previous_states: dict[str, bool] = {}
+
+    for ext in inv_payload.get("extensions", []):
+        uuid = str(ext.get("uuid", ""))
+        item_id = f"ext:{uuid}"
+        if not uuid or item_id not in selected_ids:
+            continue
+        cur = installed.get(uuid)
+        if cur is None:
+            skipped.append(item_id)
+            continue
+        want_enabled = bool(uuid in enabled_set or ext.get("enabled"))
+        cur_enabled = bool(cur.get("enabled"))
+        if cur_enabled == want_enabled:
+            succeeded.append(item_id)
+            continue
+        previous_states[uuid] = cur_enabled
+        ok, _msg = enable_extension(uuid) if want_enabled else disable_extension(uuid)
+        if ok:
+            succeeded.append(item_id)
+        else:
+            previous_states.pop(uuid, None)
+            failed.append(item_id)
+
+    return succeeded, failed, skipped, {"states": previous_states}

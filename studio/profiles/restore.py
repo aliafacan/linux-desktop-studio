@@ -11,6 +11,7 @@ from studio.core.history import ActionHistoryStore
 from studio.desktop.watcher_lock import WatcherPauseController
 from studio.profiles.compatibility import check_profile_compatibility
 from studio.profiles.models import ProfileBundle, RestoreReport
+from studio.profiles.providers.extensions import apply_extensions
 from studio.profiles.providers.gnome import GSettingsBackend, apply_gnome_entries
 from studio.profiles.providers.layouts import apply_layouts
 from studio.profiles.providers.services import apply_user_services
@@ -172,6 +173,19 @@ class ProfileRestoreService:
             if "applications/inventory.json" in comps:
                 app_selected = [sid for sid in selected_ids if sid.startswith("app:")]
                 skipped.extend(app_selected)
+
+            if "extensions/inventory.json" in comps or "extensions/settings.json" in comps:
+                s, f, sk, b = apply_extensions(
+                    comps.get("extensions/inventory.json", {}),
+                    comps.get("extensions/settings.json", {}),
+                    selected_ids,
+                )
+                succeeded.extend(s)
+                failed.extend(f)
+                skipped.extend(sk)
+                if b.get("states"):
+                    backups["extensions/settings.json"] = b
+                    self.rollback_store.update_snapshot(rb_point.rollback_id, backups)
 
             if failed and rollback_on_error:
                 rb_ok, rb_non = self.rollback_store.restore_rollback_point(

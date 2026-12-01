@@ -45,3 +45,7 @@
 ### Faz 7 — Power Management Completion
 - [x] Created `studio/power/profiles_sleep.py` (power-profiles-daemon vs TLP conflict-safe detection & switching, capability-gated sleep/idle timers, 5-state hibernation readiness classifier)
 - [x] Verified `tests/test_power_profiles_sleep.py` + full suite (`72/72` pytest passing)
+
+### Faz 8 — Workspace Profiles Enhancements
+- [x] Added `apply_extensions` in `studio/profiles/providers/extensions.py` and wired extension state restore + rollback into `restore.py` & `rollback.py` (never auto-installs missing extensions)
+- [x] Verified `tests/test_faz8_profile_migration.py` + full suite (`73/73` pytest passing)
