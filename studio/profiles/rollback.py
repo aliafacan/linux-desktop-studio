@@ -55,6 +55,49 @@ class RollbackStore:
             components=tuple(payload["components"]),
         )
 
+    def update_snapshot(self, rollback_id: str, backups: dict[str, Any]) -> None:
+        """Persist incremental backup entries into an existing rollback snapshot."""
+        snap_path = self.rollbacks_dir / f"{rollback_id}.json"
+        if not snap_path.is_file():
+            raise FileNotFoundError(f"Rollback snapshot not found: {rollback_id}")
+        raw = json.loads(snap_path.read_text(encoding="utf-8"))
+        raw["components"] = sorted(backups.keys())
+        raw["backups"] = backups
+        atomic_write_json(snap_path, raw, mode=0o600)
+
+    def pending_marker_path(self) -> Path:
+        return self.rollbacks_dir / ".pending_restore.json"
+
+    def mark_pending_restore(self, rollback_id: str, profile_id: str, profile_name: str) -> Path:
+        """Write an atomic marker indicating a profile apply is in progress."""
+        self.rollbacks_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.rollbacks_dir, 0o700)
+        marker = self.pending_marker_path()
+        atomic_write_json(
+            marker,
+            {
+                "rollback_id": rollback_id,
+                "profile_id": profile_id,
+                "profile_name": profile_name,
+                "started_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            },
+            mode=0o600,
+        )
+        return marker
+
+    def clear_pending_restore(self) -> None:
+        self.pending_marker_path().unlink(missing_ok=True)
+
+    def get_pending_restore(self) -> dict[str, Any] | None:
+        marker = self.pending_marker_path()
+        if not marker.is_file():
+            return None
+        try:
+            data = json.loads(marker.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else None
+        except Exception:
+            return None
+
     def list_rollback_points(self) -> list[RollbackPoint]:
         if not self.rollbacks_dir.is_dir():
             return []

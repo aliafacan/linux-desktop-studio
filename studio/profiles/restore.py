@@ -96,6 +96,17 @@ class ProfileRestoreService:
         non_rollbackable: list[str] = []
         rolled_back: list[str] = []
 
+        # Persist pre-apply rollback snapshot and crash-recovery marker BEFORE mutating host state.
+        rb_point = self.rollback_store.create_snapshot(
+            profile_id=bundle.manifest.profile_id,
+            profile_name=bundle.manifest.name,
+            backups=backups,
+        )
+        self.rollback_store.mark_pending_restore(
+            rb_point.rollback_id, bundle.manifest.profile_id, bundle.manifest.name
+        )
+        completed = False
+
         try:
             self.pause_controller.pause(ttl_seconds=90.0)
             comps = bundle.components
@@ -107,6 +118,7 @@ class ProfileRestoreService:
                     failed.extend(f)
                     if b.get("entries"):
                         backups[comp_name] = b
+                        self.rollback_store.update_snapshot(rb_point.rollback_id, backups)
 
             if "gnome/shortcuts.json" in comps:
                 self.pause_controller.pause(ttl_seconds=90.0)
@@ -115,6 +127,7 @@ class ProfileRestoreService:
                 failed.extend(f)
                 if b.get("bindings") or b.get("custom"):
                     backups["gnome/shortcuts.json"] = b
+                    self.rollback_store.update_snapshot(rb_point.rollback_id, backups)
 
             if "desktop/layouts.json" in comps or "desktop/launchers.json" in comps:
                 self.pause_controller.pause(ttl_seconds=90.0)
@@ -129,6 +142,7 @@ class ProfileRestoreService:
                 if s:
                     non_rollbackable.extend(s)
                     backups["desktop/layouts.json"] = b
+                    self.rollback_store.update_snapshot(rb_point.rollback_id, backups)
 
             if "startup/xdg.json" in comps:
                 s, f, b = apply_startup_preferences(comps["startup/xdg.json"], selected_ids)
@@ -136,6 +150,7 @@ class ProfileRestoreService:
                 failed.extend(f)
                 if b.get("entries"):
                     backups["startup/xdg.json"] = b
+                    self.rollback_store.update_snapshot(rb_point.rollback_id, backups)
 
             if "startup/user-services.json" in comps:
                 s, f, b = apply_user_services(comps["startup/user-services.json"], selected_ids)
@@ -143,6 +158,7 @@ class ProfileRestoreService:
                 failed.extend(f)
                 if b.get("units"):
                     backups["startup/user-services.json"] = b
+                    self.rollback_store.update_snapshot(rb_point.rollback_id, backups)
 
             for tool_comp in ("tools/desktop-studio.json", "tools/sourcedock.json", "tools/zclone.json"):
                 if tool_comp in comps:
@@ -151,16 +167,11 @@ class ProfileRestoreService:
                     failed.extend(f)
                     if s:
                         backups[tool_comp] = b
+                        self.rollback_store.update_snapshot(rb_point.rollback_id, backups)
 
             if "applications/inventory.json" in comps:
                 app_selected = [sid for sid in selected_ids if sid.startswith("app:")]
                 skipped.extend(app_selected)
-
-            rb_point = self.rollback_store.create_snapshot(
-                profile_id=bundle.manifest.profile_id,
-                profile_name=bundle.manifest.name,
-                backups=backups,
-            )
 
             if failed and rollback_on_error:
                 rb_ok, rb_non = self.rollback_store.restore_rollback_point(
@@ -176,6 +187,7 @@ class ProfileRestoreService:
                 status="partial" if failed else "success",
                 detail=f"ok={len(succeeded)}, failed={len(failed)}, rolled_back={len(rolled_back)}",
             )
+            completed = True
             return RestoreReport(
                 succeeded=tuple(succeeded),
                 failed=tuple(failed),
@@ -186,5 +198,26 @@ class ProfileRestoreService:
                 warnings=compat.warnings,
             )
         finally:
+            if completed:
+                self.rollback_store.clear_pending_restore()
             self.pause_controller.resume()
             self._apply_lock.release()
+
+    def detect_incomplete_restore(self) -> dict[str, Any] | None:
+        """Return metadata for an interrupted profile apply if a crash marker exists."""
+        return self.rollback_store.get_pending_restore()
+
+    def recover_incomplete_restore(self) -> tuple[list[str], list[str]] | None:
+        """Rollback an interrupted profile apply and clear its pending marker."""
+        pending = self.detect_incomplete_restore()
+        if not pending:
+            return None
+        rid = str(pending.get("rollback_id", ""))
+        if not rid:
+            self.rollback_store.clear_pending_restore()
+            return None
+        rb_ok, rb_non = self.rollback_store.restore_rollback_point(
+            rid, gsettings_backend=self.gsettings_backend
+        )
+        self.rollback_store.clear_pending_restore()
+        return rb_ok, rb_non

@@ -130,6 +130,32 @@ def build_swapfile_plan(size_gib: int, swap_path: str = "/swapfile") -> list[lis
     ]
 
 
+ALLOWED_SYSTEM_TARGETS: frozenset[str] = frozenset(
+    {
+        "/etc/default/grub",
+        "/etc/initramfs-tools/conf.d/resume",
+    }
+)
+
+
+def _validate_target_path(path_str: str, allowed_targets: frozenset[str]) -> str:
+    resolved = str(Path(path_str).resolve())
+    if resolved not in allowed_targets:
+        raise ValueError(f"Refusing privileged operation on disallowed target path: {path_str}")
+    return resolved
+
+
+def _validate_backup_source(bak_str: str, store: PowerBackupStore) -> Path:
+    base_resolved = store.base_dir.resolve()
+    bak_raw = Path(bak_str)
+    if bak_raw.is_symlink():
+        raise ValueError(f"Refusing symlink backup source: {bak_str}")
+    bak_resolved = bak_raw.resolve()
+    if not bak_resolved.is_relative_to(base_resolved) or not bak_resolved.is_file():
+        raise ValueError(f"Refusing untrusted backup source outside store: {bak_str}")
+    return bak_resolved
+
+
 def apply_grub_and_initramfs(
     resume_uuid: str,
     resume_offset: int | None = None,
@@ -158,6 +184,9 @@ def apply_grub_and_initramfs(
         f2.write(initramfs_text)
         tmp_res = Path(f2.name)
 
+    allowed = ALLOWED_SYSTEM_TARGETS | frozenset(
+        {str(grub_path.resolve()), str(initramfs_resume_path.resolve())}
+    )
     try:
         for cmd in (
             ["pkexec", "install", "-m", "0644", str(tmp_grub), str(grub_path)],
@@ -167,15 +196,22 @@ def apply_grub_and_initramfs(
         ):
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
             if res.returncode != 0:
-                return False, (res.stderr or res.stdout or f"{cmd[1]} failed").strip()
+                err_msg = (res.stderr or res.stdout or f"{cmd[1]} failed").strip()
+                rb_ok, rb_msg = rollback_latest_backup(backup_store=store, allowed_targets=allowed)
+                rb_note = f"auto-rollback succeeded: {rb_msg}" if rb_ok else f"auto-rollback failed: {rb_msg}"
+                return False, f"{err_msg} ({rb_note})"
         return True, "GRUB and initramfs updated with backup saved."
     finally:
         tmp_grub.unlink(missing_ok=True)
         tmp_res.unlink(missing_ok=True)
 
 
-def rollback_latest_backup(backup_store: PowerBackupStore | None = None) -> tuple[bool, str]:
-    """Restore the most recent GRUB/initramfs backup via pkexec."""
+def rollback_latest_backup(
+    backup_store: PowerBackupStore | None = None,
+    *,
+    allowed_targets: frozenset[str] = ALLOWED_SYSTEM_TARGETS,
+) -> tuple[bool, str]:
+    """Restore the most recent GRUB/initramfs backup via pkexec after strict path validation."""
     store = backup_store or PowerBackupStore()
     backups = store.list_backups()
     if not backups:
@@ -184,7 +220,19 @@ def rollback_latest_backup(backup_store: PowerBackupStore | None = None) -> tupl
     if not shutil.which("pkexec"):
         return False, "pkexec command not found"
 
-    for orig_str, bak_str in latest.backed_up_files.items():
+    validated_restores: list[tuple[str, str]] = []
+    validated_removals: list[str] = []
+    try:
+        for orig_str, bak_str in latest.backed_up_files.items():
+            target = _validate_target_path(orig_str, allowed_targets)
+            bak_path = _validate_backup_source(bak_str, store)
+            validated_restores.append((str(bak_path), target))
+        for created_str in latest.created_files:
+            validated_removals.append(_validate_target_path(created_str, allowed_targets))
+    except ValueError as exc:
+        return False, str(exc)
+
+    for bak_str, orig_str in validated_restores:
         res = subprocess.run(
             ["pkexec", "install", "-m", "0644", bak_str, orig_str],
             capture_output=True,
@@ -194,7 +242,7 @@ def rollback_latest_backup(backup_store: PowerBackupStore | None = None) -> tupl
         )
         if res.returncode != 0:
             return False, (res.stderr or res.stdout or "Restore failed").strip()
-    for created_str in latest.created_files:
+    for created_str in validated_removals:
         subprocess.run(["pkexec", "rm", "-f", created_str], capture_output=True, text=True, timeout=60, check=False)
 
     for cmd in (["pkexec", "update-grub"], ["pkexec", "update-initramfs", "-u"]):

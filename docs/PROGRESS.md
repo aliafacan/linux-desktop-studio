@@ -22,3 +22,9 @@
 - [x] Added `vendor/` `sys.path` fallback in `main.py` and `tests/conftest.py`
 - [x] Updated `build_deb.sh` to bundle `vendor/zorin_ui` and fail if missing; updated Flatpak manifest
 - [x] Verified `bash build_deb.sh` + `dpkg-deb -c` + `56/56` pytest passing
+
+### Faz 3 — P0 Security Hardening
+- [x] `studio/power/advanced_config.py`: strict `ALLOWED_SYSTEM_TARGETS` allowlist, backup store containment check, auto-rollback on partial `apply_grub_and_initramfs` failure
+- [x] `studio/power/extension_manager.py`: UUID & shell-version check, zip size/member/extracted/ratio/duplicate limits, streaming download cap
+- [x] `studio/profiles/restore.py` & `rollback.py`: pre-apply persistent snapshot, incremental updates, `.pending_restore.json` crash-recovery marker + `detect_incomplete_restore` / `recover_incomplete_restore`
+- [x] Verified `tests/test_security_hardening.py` + full suite (`60/60` pytest passing)
