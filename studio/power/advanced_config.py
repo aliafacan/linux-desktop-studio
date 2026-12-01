@@ -130,6 +130,8 @@ def build_swapfile_plan(size_gib: int, swap_path: str = "/swapfile") -> list[lis
     ]
 
 
+PRIVILEGED_GRUB_WRITE_ENABLED = False
+
 ALLOWED_SYSTEM_TARGETS: frozenset[str] = frozenset(
     {
         "/etc/default/grub",
@@ -163,8 +165,11 @@ def apply_grub_and_initramfs(
     grub_path: Path = Path("/etc/default/grub"),
     initramfs_resume_path: Path = Path("/etc/initramfs-tools/conf.d/resume"),
     backup_store: PowerBackupStore | None = None,
+    allow_unverified_write: bool = False,
 ) -> tuple[bool, str]:
     """Backup GRUB/initramfs files, write resume parameters, and run update-grub + update-initramfs."""
+    if not (PRIVILEGED_GRUB_WRITE_ENABLED or allow_unverified_write):
+        return False, "Privileged GRUB/initramfs writes are disabled in this release candidate."
     if not shutil.which("pkexec"):
         return False, "pkexec command not found"
     store = backup_store or PowerBackupStore()
@@ -197,7 +202,11 @@ def apply_grub_and_initramfs(
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
             if res.returncode != 0:
                 err_msg = (res.stderr or res.stdout or f"{cmd[1]} failed").strip()
-                rb_ok, rb_msg = rollback_latest_backup(backup_store=store, allowed_targets=allowed)
+                rb_ok, rb_msg = rollback_latest_backup(
+                    backup_store=store,
+                    allowed_targets=allowed,
+                    allow_unverified_write=allow_unverified_write,
+                )
                 rb_note = f"auto-rollback succeeded: {rb_msg}" if rb_ok else f"auto-rollback failed: {rb_msg}"
                 return False, f"{err_msg} ({rb_note})"
         return True, "GRUB and initramfs updated with backup saved."
@@ -210,8 +219,11 @@ def rollback_latest_backup(
     backup_store: PowerBackupStore | None = None,
     *,
     allowed_targets: frozenset[str] = ALLOWED_SYSTEM_TARGETS,
+    allow_unverified_write: bool = False,
 ) -> tuple[bool, str]:
     """Restore the most recent GRUB/initramfs backup via pkexec after strict path validation."""
+    if not (PRIVILEGED_GRUB_WRITE_ENABLED or allow_unverified_write):
+        return False, "Privileged GRUB/initramfs rollback is disabled in this release candidate."
     store = backup_store or PowerBackupStore()
     backups = store.list_backups()
     if not backups:

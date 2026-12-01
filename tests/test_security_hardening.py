@@ -44,7 +44,11 @@ def test_power_rollback_rejects_disallowed_target_and_external_backup(tmp_path: 
     )
     monkeypatch.setattr("studio.power.advanced_config.shutil.which", lambda _: "/usr/bin/pkexec")
 
-    ok, msg = rollback_latest_backup(backup_store=store)
+    ok_default, msg_default = rollback_latest_backup(backup_store=store)
+    assert not ok_default
+    assert "disabled" in msg_default.lower()
+
+    ok, msg = rollback_latest_backup(backup_store=store, allow_unverified_write=True)
     assert not ok
     assert "disallowed target" in msg.lower()
 
@@ -62,7 +66,7 @@ def test_power_rollback_rejects_disallowed_target_and_external_backup(tmp_path: 
         ),
         encoding="utf-8",
     )
-    ok2, msg2 = rollback_latest_backup(backup_store=store)
+    ok2, msg2 = rollback_latest_backup(backup_store=store, allow_unverified_write=True)
     assert not ok2
     assert "untrusted backup source" in msg2.lower()
 
@@ -93,6 +97,7 @@ def test_apply_grub_auto_rolls_back_on_partial_failure(tmp_path: Path, monkeypat
         grub_path=grub,
         initramfs_resume_path=resume_file,
         backup_store=store,
+        allow_unverified_write=True,
     )
     assert not ok
     assert "auto-rollback succeeded" in msg

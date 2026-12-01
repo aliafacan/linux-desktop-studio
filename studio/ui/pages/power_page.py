@@ -12,6 +12,7 @@ from zorin_ui.gtk3 import inline_banner, page_header
 
 from studio.core.history import ActionHistoryStore
 from studio.power.advanced_config import (
+    PRIVILEGED_GRUB_WRITE_ENABLED,
     PowerBackupStore,
     apply_grub_and_initramfs,
     build_swapfile_plan,
@@ -540,7 +541,15 @@ class PowerPageController:
             self.polkit_remove_btn.set_sensitive(False)
 
         backups = PowerBackupStore().list_backups()
-        self.adv_rollback_btn.set_sensitive(bool(backups))
+        self.adv_plan_btn.set_sensitive(PRIVILEGED_GRUB_WRITE_ENABLED)
+        self.adv_rollback_btn.set_sensitive(PRIVILEGED_GRUB_WRITE_ENABLED and bool(backups))
+        if not PRIVILEGED_GRUB_WRITE_ENABLED:
+            self.adv_desc.set_text(
+                self._tr(
+                    "Gelişmiş GRUB/initramfs yazma işlemleri bu release candidate sürümünde güvenlik denetimi nedeniyle devre dışı bırakılmıştır; salt okunur tanılama ve güç profilleri etkindir.",
+                    "Privileged GRUB/initramfs writes are disabled in this release candidate pending root-owned backup storage; read-only diagnostics and power profiles remain active.",
+                )
+            )
 
     def _show_banner(self, text: str, role: str = "info") -> None:
         for child in list(self.banner_box.get_children()):
