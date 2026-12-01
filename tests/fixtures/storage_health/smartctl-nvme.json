@@ -1,0 +1,30 @@
+{
+  "smartctl": {"version": [7, 4], "exit_status": 0},
+  "device": {"name": "/dev/nvme0n1", "type": "nvme", "protocol": "NVMe"},
+  "model_name": "Example 1 TB NVMe",
+  "serial_number": "FIXTURE-NVME-01",
+  "smart_support": {"available": true, "enabled": true},
+  "smart_status": {"passed": true},
+  "nvme_smart_health_information_log": {
+    "critical_warning": 0,
+    "temperature": 43,
+    "available_spare": 100,
+    "available_spare_threshold": 10,
+    "percentage_used": 14,
+    "data_units_read": 43210876,
+    "data_units_written": 25437500,
+    "host_reads": 366871120,
+    "host_writes": 184253311,
+    "controller_busy_time": 1942,
+    "power_cycles": 123,
+    "power_on_hours": 6034,
+    "unsafe_shutdowns": 7,
+    "media_errors": 0,
+    "num_err_log_entries": 0,
+    "warning_temp_time": 0,
+    "critical_comp_time": 0,
+    "temperature_sensors": [43, 54],
+    "thermal_mgmt_t1_trans_count": 2,
+    "thermal_mgmt_t1_total_time": 321
+  }
+}
