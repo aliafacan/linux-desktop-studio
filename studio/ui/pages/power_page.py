@@ -37,6 +37,14 @@ from studio.power.polkit_manager import (
     install_polkit_rule,
     remove_polkit_rule,
 )
+from studio.power.profiles_sleep import (
+    PowerProfileStatus,
+    SleepTimerSettings,
+    classify_hibernate_readiness,
+    get_power_profile_status,
+    get_sleep_timer_settings,
+    set_power_profile,
+)
 from studio.power.readiness import (
     PowerReadinessReport,
     collect_power_readiness,
@@ -68,6 +76,8 @@ class PowerPageController:
         self.report: PowerReadinessReport | None = None
         self.ext_status: ExtensionStatus | None = None
         self.polkit_status: PolkitRuleStatus | None = None
+        self.power_profile_status: PowerProfileStatus | None = None
+        self.sleep_settings: SleepTimerSettings | None = None
         self._has_loaded = False
         self._loading = False
         self._fixture_mode = False
@@ -143,8 +153,24 @@ class PowerPageController:
         self.ext_remove_btn.connect("clicked", self._on_ext_uninstall)
         for b in (self.ext_install_btn, self.ext_enable_btn, self.ext_disable_btn, self.ext_remove_btn):
             self.ext_actions.add(b)
+        self.ext_manage_btn = Gtk.Button(label=self._tr("Tüm Eklentiler", "All Extensions"))
+        self.ext_manage_btn.connect("clicked", lambda _b: self.window._navigate_to("extensions"))
+        self.ext_actions.add(self.ext_manage_btn)
         self.ext_card.pack_start(self.ext_actions, False, False, 0)
         self.container.pack_start(self.ext_card, False, False, 0)
+
+        # Section 2.5: Power Profiles & Sleep Timers
+        self.profiles_sleep_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.profiles_sleep_card.get_style_context().add_class("kit-card")
+        self.profiles_sleep_title = Gtk.Label(
+            label=self._tr("Güç Profilleri ve Uyku Ayarları", "Power Profiles & Sleep Timers"),
+            xalign=0,
+        )
+        self.profiles_sleep_title.get_style_context().add_class("kit-section-title")
+        self.profiles_sleep_card.pack_start(self.profiles_sleep_title, False, False, 0)
+        self.profiles_sleep_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.profiles_sleep_card.pack_start(self.profiles_sleep_body, False, False, 0)
+        self.container.pack_start(self.profiles_sleep_card, False, False, 0)
 
         # Section 3: Power Actions & Polkit Permissions
         self.actions_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -233,7 +259,9 @@ class PowerPageController:
             report = collect_power_readiness()
             ext = get_extension_status()
             polkit = get_polkit_rule_status()
-            GLib.idle_add(self._on_loaded, report, ext, polkit)
+            p_prof = get_power_profile_status()
+            s_timers = get_sleep_timer_settings()
+            GLib.idle_add(self._on_loaded, report, ext, polkit, p_prof, s_timers)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -242,6 +270,8 @@ class PowerPageController:
         report: PowerReadinessReport,
         ext: ExtensionStatus,
         polkit: PolkitRuleStatus,
+        power_profile_status: PowerProfileStatus | None = None,
+        sleep_settings: SleepTimerSettings | None = None,
     ) -> bool:
         self._loading = False
         self._has_loaded = True
@@ -249,6 +279,8 @@ class PowerPageController:
         self.report = report
         self.ext_status = ext
         self.polkit_status = polkit
+        self.power_profile_status = power_profile_status
+        self.sleep_settings = sleep_settings
         self._render_all()
         return False
 
@@ -256,6 +288,7 @@ class PowerPageController:
         self._render_summary()
         self._render_readiness()
         self._render_extension()
+        self._render_profiles_and_sleep()
         self._render_polkit_and_advanced()
 
     def _render_summary(self) -> None:
@@ -399,6 +432,90 @@ class PowerPageController:
             self.ext_disable_btn.set_sensitive(ext.installed and ext.enabled)
             self.ext_remove_btn.set_sensitive(ext.installed and not ext.is_system)
         self.ext_status_row.show_all()
+
+    def _render_profiles_and_sleep(self) -> None:
+        self.profiles_sleep_title.set_text(
+            self._tr("Güç Profilleri ve Uyku Ayarları", "Power Profiles & Sleep Timers")
+        )
+        for child in list(self.profiles_sleep_body.get_children()):
+            self.profiles_sleep_body.remove(child)
+
+        p = self.power_profile_status
+        if p is None:
+            self.profiles_sleep_body.pack_start(
+                Gtk.Label(label=self._tr("Yükleniyor...", "Loading..."), xalign=0),
+                False,
+                False,
+                0,
+            )
+        else:
+            backend_lbl = Gtk.Label(
+                label=self._tr(f"Altyapı: {p.backend}", f"Backend: {p.backend}"),
+                xalign=0,
+            )
+            backend_lbl.get_style_context().add_class("kit-caption")
+            self.profiles_sleep_body.pack_start(backend_lbl, False, False, 0)
+            if p.conflict_note:
+                self.profiles_sleep_body.pack_start(inline_banner(p.conflict_note, role="warning"), False, False, 0)
+            if p.backend == "power-profiles-daemon" and p.available_profiles:
+                btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+                for prof in p.available_profiles:
+                    tbtn = Gtk.ToggleButton(label=prof)
+                    tbtn.set_active(prof == p.active_profile)
+                    tbtn.connect("clicked", self._on_select_power_profile, prof)
+                    btn_row.pack_start(tbtn, False, False, 0)
+                self.profiles_sleep_body.pack_start(btn_row, False, False, 0)
+
+        st = self.sleep_settings
+        if st is not None:
+            idle_txt = f"{st.idle_delay_sec}s" if st.idle_delay_sec is not None else self._tr("Desteklenmiyor", "Unsupported")
+            ac_txt = f"{st.ac_sleep_type} ({st.ac_sleep_timeout_sec}s)" if st.ac_sleep_type else self._tr("Desteklenmiyor", "Unsupported")
+            bat_txt = f"{st.battery_sleep_type} ({st.battery_sleep_timeout_sec}s)" if st.battery_sleep_type else self._tr("Desteklenmiyor", "Unsupported")
+            sleep_lbl = Gtk.Label(
+                label=self._tr(
+                    f"Ekran boşta: {idle_txt}  •  AC: {ac_txt}  •  Batarya: {bat_txt}",
+                    f"Screen idle: {idle_txt}  •  AC: {ac_txt}  •  Battery: {bat_txt}",
+                ),
+                xalign=0,
+            )
+            sleep_lbl.get_style_context().add_class("kit-caption")
+            self.profiles_sleep_body.pack_start(sleep_lbl, False, False, 0)
+
+        if self.report is not None:
+            readiness_cls = classify_hibernate_readiness(
+                can_hibernate=self.report.capabilities.can_hibernate,
+                has_resume_param=bool(self.report.kernel_resume.has_resume_param),
+                swap_sufficient=bool(self.report.memory_swap.sufficient_for_hibernate),
+                secure_boot_enabled=(self.report.secure_boot.state == "enabled"),
+            )
+            cls_map = {
+                "ready": (self._tr("Hazır", "Ready"), "success"),
+                "config_required": (self._tr("Ek Yapılandırma Gerekli", "Config Required"), "warning"),
+                "auth_required": (self._tr("Yetki Gerekli", "Auth Required"), "info"),
+                "unsupported": (self._tr("Desteklenmiyor", "Unsupported"), "neutral"),
+                "unverified": (self._tr("Doğrulanamadı", "Unverified"), "neutral"),
+            }
+            c_txt, c_role = cls_map.get(readiness_cls, (readiness_cls, "neutral"))
+            cls_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            cls_row.pack_start(Gtk.Label(label=self._tr("Hazırda Bekletme Sınıflandırması:", "Hibernation Classification:"), xalign=0), False, False, 0)
+            cls_row.pack_start(status_badge(c_txt, role=c_role), False, False, 0)
+            self.profiles_sleep_body.pack_start(cls_row, False, False, 0)
+
+        self.profiles_sleep_body.show_all()
+
+    def _on_select_power_profile(self, btn: Gtk.ToggleButton, profile: str) -> None:
+        if not btn.get_active():
+            return
+        ok, msg = set_power_profile(profile)
+        self.history_store.record(
+            category="power",
+            action="set_profile",
+            target=profile,
+            status="success" if ok else "failed",
+            detail=msg,
+        )
+        self._set_banner(msg, role="info" if ok else "error")
+        self.reload_async()
 
     def _render_polkit_and_advanced(self) -> None:
         self.actions_title.set_text(self._tr("Güç Eylemleri ve Polkit İzinleri", "Power Actions & Polkit Rules"))
