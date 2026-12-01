@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
+import os
 from pathlib import Path
 import shutil
 import tempfile
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.parse import urlencode, urlparse
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 import zipfile
 
 from studio.core.commands import run_command, which_binary
@@ -25,6 +27,71 @@ MAX_EXTENSION_ZIP_BYTES = 10 * 1024 * 1024
 MAX_EXTENSION_EXTRACTED_BYTES = 25 * 1024 * 1024
 MAX_EXTENSION_MEMBERS = 500
 MAX_EXTENSION_COMPRESSION_RATIO = 50
+MAX_METADATA_JSON_BYTES = 1024 * 1024
+ALLOWED_EGO_HOSTS = frozenset({"extensions.gnome.org"})
+
+
+class _HttpsOnlyRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urlparse(newurl)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or (host not in ALLOWED_EGO_HOSTS and not host.endswith(".gnome.org")):
+            raise ValueError(f"Refusing untrusted redirect URL: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open_ego_url(url: str, *, timeout: float = 10.0):
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or (host not in ALLOWED_EGO_HOSTS and not host.endswith(".gnome.org")):
+        raise ValueError(f"Refusing untrusted extension URL: {url}")
+    opener = build_opener(_HttpsOnlyRedirectHandler)
+    req = Request(url, headers={"User-Agent": "ZorinDesktopStudio/3.0"})
+    return opener.open(req, timeout=timeout)
+
+
+def _read_limited_bytes(resp, max_bytes: int) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = resp.read(65536)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValueError(f"Remote response exceeds maximum size of {max_bytes} bytes")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+class _ExtensionInstallLock:
+    def __init__(self, base_dir: Path, uuid: str):
+        self.lock_path = base_dir / f".{uuid}.install.lock"
+        self._fd: int | None = None
+
+    def acquire(self) -> bool:
+        self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            return False
+        self._fd = fd
+        return True
+
+    def release(self) -> None:
+        if self._fd is None:
+            return
+        try:
+            fcntl.flock(self._fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        try:
+            os.close(self._fd)
+        except OSError:
+            pass
+        self._fd = None
 
 DEFAULT_SYSTEM_EXTENSION_DIRS: tuple[Path, ...] = (
     Path("/usr/share/gnome-shell/extensions"),
@@ -72,12 +139,12 @@ def detect_gnome_shell_version() -> str | None:
 
 def shell_major_matches(meta_versions: object, expected_shell_version: str | None) -> bool:
     if not expected_shell_version:
-        return True
+        return False
     if not isinstance(meta_versions, (list, tuple)) or not meta_versions:
-        return True
+        return False
     expected_major = expected_shell_version.strip().split(".", 1)[0]
     if not expected_major:
-        return True
+        return False
     for raw in meta_versions:
         ver_str = str(raw).strip()
         if ver_str == expected_shell_version or ver_str.split(".", 1)[0] == expected_major:
@@ -293,19 +360,41 @@ def install_extension_archive(
                 )
 
             dest.parent.mkdir(parents=True, exist_ok=True)
+            lock = _ExtensionInstallLock(dest.parent, expected_uuid)
+            if not lock.acquire():
+                raise RuntimeError(f"Concurrent installation already in progress for {expected_uuid}")
+
+            staged_dir = dest.parent / f".{expected_uuid}.staging"
             backup = dest.with_name(f"{expected_uuid}.bak")
-            if backup.exists():
-                shutil.rmtree(backup, ignore_errors=True)
-            if dest.exists():
-                dest.rename(backup)
             try:
-                shutil.copytree(stage, dest)
-            except Exception:
-                if backup.exists() and not dest.exists():
-                    backup.rename(dest)
-                raise
-            if backup.exists():
-                shutil.rmtree(backup, ignore_errors=True)
+                if staged_dir.exists():
+                    shutil.rmtree(staged_dir, ignore_errors=True)
+                shutil.copytree(stage, staged_dir)
+
+                if backup.exists():
+                    shutil.rmtree(backup, ignore_errors=True)
+                had_previous = dest.exists()
+                if had_previous:
+                    dest.rename(backup)
+                try:
+                    staged_dir.rename(dest)
+                except Exception as exc:
+                    if dest.exists():
+                        shutil.rmtree(dest, ignore_errors=True)
+                    if had_previous and backup.exists():
+                        try:
+                            backup.rename(dest)
+                        except Exception as rb_exc:
+                            raise RuntimeError(
+                                f"Extension install failed ({exc}) AND previous version recovery failed ({rb_exc}); backup preserved at {backup}"
+                            ) from rb_exc
+                    raise
+                if backup.exists():
+                    shutil.rmtree(backup, ignore_errors=True)
+            finally:
+                if staged_dir.exists():
+                    shutil.rmtree(staged_dir, ignore_errors=True)
+                lock.release()
     return dest
 
 
@@ -315,9 +404,8 @@ def fetch_extension_download_info(uuid: str, shell_version: str | None = None) -
     if ver:
         params["shell_version"] = ver
     url = f"{EGO_INFO_URL}?{urlencode(params)}"
-    req = Request(url, headers={"User-Agent": "ZorinDesktopStudio/3.0"})
-    with urlopen(req, timeout=10) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    with _open_ego_url(url, timeout=10.0) as resp:
+        data = json.loads(_read_limited_bytes(resp, MAX_METADATA_JSON_BYTES).decode("utf-8"))
     dl_path = str(data.get("download_url", ""))
     if not dl_path.startswith("/"):
         raise RuntimeError(f"No compatible extension package returned for {uuid}.")
@@ -337,17 +425,8 @@ def install_extension_by_uuid(
     with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
         tmp_path = Path(tmp.name)
     try:
-        req = Request(dl_url, headers={"User-Agent": "ZorinDesktopStudio/3.0"})
-        total = 0
-        with urlopen(req, timeout=15) as resp, tmp_path.open("wb") as out:
-            while True:
-                chunk = resp.read(65536)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > MAX_EXTENSION_ZIP_BYTES:
-                    raise ValueError(f"Extension download exceeds maximum size of {MAX_EXTENSION_ZIP_BYTES} bytes")
-                out.write(chunk)
+        with _open_ego_url(dl_url, timeout=15.0) as resp, tmp_path.open("wb") as out:
+            out.write(_read_limited_bytes(resp, MAX_EXTENSION_ZIP_BYTES))
         dest = install_extension_archive(
             tmp_path, uuid, target_dir=target_dir, expected_shell_version=ver
         )
@@ -368,9 +447,8 @@ def search_extensions(
     if shell_version:
         params["shell_version"] = shell_version
     url = f"{EGO_QUERY_URL}?{urlencode(params)}"
-    req = Request(url, headers={"User-Agent": "ZorinDesktopStudio/3.0"})
-    with urlopen(req, timeout=10) as resp:
-        payload = json.loads(resp.read().decode("utf-8"))
+    with _open_ego_url(url, timeout=10.0) as resp:
+        payload = json.loads(_read_limited_bytes(resp, MAX_METADATA_JSON_BYTES).decode("utf-8"))
     results: list[ExtensionCatalogItem] = []
     for raw in payload.get("extensions", []) or []:
         if not isinstance(raw, dict):
