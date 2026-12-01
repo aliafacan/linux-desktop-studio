@@ -153,7 +153,6 @@ class StorageHealthPageController:
 
         self.drive_choices = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
                                          column_spacing=8, row_spacing=8, max_children_per_line=4)
-        self.drive_choices.set_no_show_all(True)
         self.container.pack_start(self.drive_choices, False, False, 0)
         self.container.connect("size-allocate", self._on_resize)
 
@@ -427,7 +426,7 @@ class StorageHealthPageController:
 
     def _on_resize(self, _widget, allocation):
         if self.devices:
-            width = self.window.get_size().width if hasattr(self.window, "get_size") else 1024
+            width = max(self.window.get_size().width, self.window.get_allocated_width()) if hasattr(self.window, "get_size") else 1024
             compact = width < 700 or len(self.devices) > 4
             self.drive_choices.set_visible(not compact)
             self.selector.set_visible(compact)
@@ -465,7 +464,7 @@ class StorageHealthPageController:
             card.connect("clicked", self._choose_drive, device.identity)
             self.drive_choices.add(card)
         self.drive_choices.show_all()
-        width = self.window.get_size().width if hasattr(self.window, "get_size") else 1024
+        width = max(self.window.get_size().width, self.window.get_allocated_width()) if hasattr(self.window, "get_size") else 1024
         compact = width < 700 or len(self.devices) > 4
         self.drive_choices.set_visible(bool(self.devices) and not compact)
         self.selector.set_visible(bool(self.devices) and compact)
