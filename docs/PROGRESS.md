@@ -62,3 +62,8 @@
 ### Faz 11 — System Maintenance & Health Center
 - [x] Created `studio/maintenance/{__init__.py,models.py,service.py}` (safe cleanup candidate scanner with file lists & byte estimates, confirmation-gated executor, factual non-scored health checks)
 - [x] Verified `tests/test_maintenance.py` + full suite (`81/81` pytest passing)
+
+### Faz 12–15 — i18n Completeness & Comprehensive Test Suite
+- [x] Added TR/EN translations in `i18n.py` for GNOME Extensions, System Information, Desktop Settings, Flatpak Permissions, and System Maintenance
+- [x] Added `tests/test_i18n_completeness.py` verifying TR/EN key parity and non-empty strings
+- [x] Verified full suite (`82/82` pytest passing)
