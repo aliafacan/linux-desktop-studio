@@ -41,3 +41,7 @@
 ### Faz 6 — Advanced Desktop Settings
 - [x] Created `studio/desktop_settings/{__init__.py,models.py,service.py}` (capability-gated GSettings catalog for windows, appearance, input, workspaces; pre-change schema/key/type/range/writability validation + post-write read-back; shortcut conflict detection)
 - [x] Verified `tests/test_desktop_settings.py` + full suite (`69/69` pytest passing)
+
+### Faz 7 — Power Management Completion
+- [x] Created `studio/power/profiles_sleep.py` (power-profiles-daemon vs TLP conflict-safe detection & switching, capability-gated sleep/idle timers, 5-state hibernation readiness classifier)
+- [x] Verified `tests/test_power_profiles_sleep.py` + full suite (`72/72` pytest passing)

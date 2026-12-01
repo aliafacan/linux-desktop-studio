@@ -9,7 +9,7 @@
 - [x] **Faz 4** — Genel GNOME Eklenti Yöneticisi
 - [x] **Faz 5** — Sistem ve Donanım Bilgisi modülü
 - [x] **Faz 6** — Gelişmiş Masaüstü Ayarları
-- [ ] **Faz 7** — Güç Yönetimi tamamlama (profiller, uyku/ekran zamanlayıcıları)
+- [x] **Faz 7** — Güç Yönetimi tamamlama (profiller, uyku/ekran zamanlayıcıları)
 - [ ] **Faz 8** — Çalışma Alanı Profilleri iyileştirmeleri
 - [ ] **Faz 9** — SourceDock entegrasyonu
 - [ ] **Faz 10** — Flatpak İzin Yöneticisi
