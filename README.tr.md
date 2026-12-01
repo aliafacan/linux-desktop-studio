@@ -1,22 +1,71 @@
-# Zorin Desktop Studio
+<p align="center">
+  <img src="assets/zorin-desktop-studio.svg" alt="Zorin Desktop Studio Logosu" width="88" />
+</p>
 
-Zorin OS ve GNOME tabanlı Linux dağıtımları için Python ve GTK3 tabanlı masaüstü ve sistem yönetim merkezi.
+<h1 align="center">Zorin Desktop Studio</h1>
 
-[English Documentation](README.md)
+<p align="center">
+  Zorin OS ve GNOME tabanlı Linux dağıtımları için modüler Python &amp; GTK3 masaüstü, eklenti, güç, izin ve profil yönetim merkezi.
+</p>
 
-## Özellikler (v3.0.0)
+<p align="center">
+  <a href="https://github.com/aliafacan/zorin-desktop-studio/actions/workflows/ci.yml">
+    <img src="https://github.com/aliafacan/zorin-desktop-studio/actions/workflows/ci.yml/badge.svg?branch=feat/v3-production-readiness" alt="CI Durumu" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/Lisans-MIT-blue.svg" alt="MIT Lisansı" />
+  </a>
+  <a href="https://github.com/aliafacan/zorin-desktop-studio/releases">
+    <img src="https://img.shields.io/badge/Son%20Kararl%C4%B1%20S%C3%BCr%C3%BCm-v2.1.0-green.svg" alt="Son Kararlı Sürüm v2.1.0" />
+  </a>
+  <img src="https://img.shields.io/badge/S%C4%B1radaki-v3.0.0--rc-orange.svg" alt="v3.0.0 Release Candidate" />
+</p>
 
-- **Masaüstü Simgeleri, Kısayollar ve Yerleşimler:** Masaüstü simge ayarları, `.desktop` kısayol düzenleyici ve yerleşim yedekleme/geri yükleme.
-- **GNOME Eklenti Yöneticisi (`studio/extensions`):** Kullanıcı/sistem eklentilerini listeleme, GNOME Shell sürüm uyumluluğu, çakışma uyarıları ve güvenli arşiv kurulumu.
-- **Sistem ve Donanım Bilgileri (`studio/system_info`):** Dağıtım, çekirdek, işlemci, RAM/swap/zram, GPU (`nvidia-smi` güvenli fallback), depolama, batarya ve anonimleştirilmiş Metin/JSON/Markdown rapor dışa aktarımı.
-- **Gelişmiş Masaüstü Ayarları (`studio/desktop_settings`):** Şema, anahtar, tür, aralık ve yazılabilirlik doğrulamalı GSettings kontrolleri.
-- **Güç Yönetimi (`studio/power`):** Hazırda bekletme hazırlık denetimi, Polkit izinleri, geri alınabilir GRUB/initramfs yedekleri, güç profilleri ve uyku zamanlayıcıları.
-- **Çalışma Alanı Profilleri (`studio/profiles`):** `.zdsprofile` içe/dışa aktarma, uyumluluk raporu, diff önizleme, eklenti durumu geri yükleme ve çökme kurtarma.
-- **Flatpak İzinleri (`studio/permissions`):** Manifest ve `--user` override ayrımı, riskli izin uyarıları ve güvenli sıfırlama.
-- **Sistem Bakımı (`studio/maintenance`):** Gerçek sağlık kontrolleri ve kullanıcı onaylı güvenli önbellek temizliği.
-- **SourceDock Entegrasyonu (`studio/core/integration.py`):** Sürümlendirilmiş CLI/JSON sözleşmesi (`contract_version: 2`, `docs/INTEGRATION.md`).
+<p align="center">
+  <a href="README.md">English Documentation</a>
+</p>
 
-## Test ve Paketleme
+---
+
+## Ekran Görüntüleri
+
+| Genel Bakış (Açık) | Sistem Bilgileri (Açık) |
+|---|---|
+| ![Genel Bakış](docs/screenshots/overview_light.png) | ![Sistem Bilgileri](docs/screenshots/system_information_light.png) |
+
+| GNOME Eklentileri (Koyu) | Güç Yönetimi (Koyu) |
+|---|---|
+| ![GNOME Eklentileri](docs/screenshots/extensions_dark.png) | ![Güç Yönetimi](docs/screenshots/power_dark.png) |
+
+| Masaüstü Ayarları (Açık) | Flatpak İzinleri (Açık) |
+|---|---|
+| ![Masaüstü Ayarları](docs/screenshots/desktop_settings_light.png) | ![Flatpak İzinleri](docs/screenshots/permissions_light.png) |
+
+## Özellikler
+
+- **Genel Bakış ve Navigasyon:** Paket içi **Zorin UI Kit** (`core`, `gtk3`, `_tokens`) ile oluşturulmuş daraltılabilir yan menü, canlı özet kartları ve işlem geçmişi.
+- **Masaüstü Özelleştirme:**
+  - Masaüstü simge boyut/aralık ayarları, `.desktop` kısayol düzenleyici ve yerleşim yedekleme/geri yükleme.
+  - **Gelişmiş Masaüstü Ayarları:** Şema, anahtar, tür, aralık ve yazılabilirlik doğrulamalı GSettings kontrolleri.
+  - **GNOME Eklenti Yöneticisi:** Kullanıcı ve sistem eklentileri, GNOME Shell sürüm uyumluluğu, çakışma uyarıları ve atomik arşiv kurulumu.
+- **Sistem ve Tanılama:**
+  - **Sistem ve Donanım Bilgileri:** İşletim sistemi, CPU, RAM/Swap/zram, çoklu GPU (`nvidia-smi` güvenli fallback), depolama, batarya sağlığı ve anonimleştirilmiş rapor dışa aktarımı.
+  - **Uygulamalar, Başlangıç ve Kullanıcı Servisleri:** Birleşik envanter, XDG başlangıç girdileri ve `systemd --user` yönetimi.
+  - **Flatpak Uygulama İzinleri:** Manifest vs `--user` override ayrımı, riskli izin uyarıları ve onaylı izin yönetimi.
+  - **Güç Yönetimi:** Hazırda bekletme tanılaması, güç profilleri (`power-profiles-daemon` / TLP korumalı) ve uyku zamanlayıcıları. *(Ayrıcalıklı GRUB/initramfs yazma işlemleri güvenlik nedeniyle v3.0.0-rc sürümünde devre dışıdır.)*
+  - **Sistem Bakımı ve Tanılama:** Yapay puanlama olmadan gerçek sağlık kontrolleri ve onaylı önbellek temizliği.
+- **Çalışma Alanı Profilleri (`.zdsprofile`):** Taşınabilir profil yedekleme, diff önizleme, write-ahead rollback ve çökme kurtarma.
+- **SourceDock Entegrasyonu:** MIT vs GPL-3.0 sınırını koruyan sürümlendirilmiş CLI/JSON sözleşmesi (`contract_version: 2`, [docs/INTEGRATION.md](docs/INTEGRATION.md)).
+
+## Kurulum ve Test
+
+```bash
+git clone https://github.com/aliafacan/zorin-desktop-studio.git
+cd zorin-desktop-studio
+python3 main.py
+```
+
+Testler ve `.deb` paketi:
 
 ```bash
 python3 -m compileall -q main.py ui.py studio tests
@@ -24,6 +73,8 @@ xvfb-run -a env PYTHONPATH=. pytest -v tests/
 bash build_deb.sh
 ```
 
-## Lisans
+## Bilinen Sınırlamalar
 
-MIT Lisansı — ayrıntılar için [LICENSE](LICENSE) ve [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) dosyalarına bakın.
+- `v3.0.0` henüz Release Candidate (`v3.0.0-rc`) aşamasındadır; son kararlı sürüm `v2.1.0`'dır.
+- Flatpak manifesti hazırlanmıştır ancak `flatpak-builder` derlemesi henüz CI'da doğrulanmamıştır.
+- GRUB/initramfs yazma işlemleri kök sahipli yedekleme altyapısı eklenene kadar RC'de salt okunur moda alınmıştır.

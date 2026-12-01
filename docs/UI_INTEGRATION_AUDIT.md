@@ -4,7 +4,7 @@ This table records the honest status of every v3.0.0 feature across Backend, GTK
 
 | Feature | Backend | GTK3 UI | Backend ↔ UI Integration | Automated Tests | Real System Verified | Package Verified |
 |---|---|---|---|---|---|---|
-| Overview (`overview_page.py`) | Done | Done | Partial (needs new v3 module cards) | Yes (smoke) | Pending | Yes (`.deb`) |
+| Overview (`overview_page.py`) | Done | Done | Done (v3 cards & quick actions wired) | Yes (`test_gtk_smoke.py`) | Pending manual desktop QA | Yes (`.deb`) |
 | Icon Settings (`icon_settings_page.py`) | Done | Done | Done | Yes | Yes (X11/Zorin) | Yes |
 | Desktop Launchers (`shortcuts_page.py`) | Done | Done | Done | Yes | Yes | Yes |
 | Desktop Layouts (`layouts_page.py`) | Done | Done | Done | Yes | Yes | Yes |

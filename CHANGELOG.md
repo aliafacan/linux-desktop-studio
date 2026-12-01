@@ -1,13 +1,17 @@
 # Changelog
 
-## 3.0.0 (2026-11-29)
+## 3.0.0-rc (2026-12-01)
 
-- **Zorin UI Kit Shell**: Adopted `zorin-ui-kit` (`brand="desktop-studio"`) with `HeaderBar`, collapsible left navigation, `system`/`dark`/`light` themes, and `90%`–`125%` scaling.
-- **Icon Backend Isolation**: App launches normally with all other modules active when no supported desktop-icons extension is detected.
-- **Applications & XDG Autostart (Phase 2)**: Read-only multi-source app inventory, `schema: 1` JSON export, SourceDock CLI handoff, and full user/system-override XDG autostart manager with duplicate/broken detection.
-- **Background Services, Process Metrics, Logs & Diagnostics (Phase 3)**: User systemd service/timer management (system units & critical GNOME services protected), `/proc` interval CPU%/RAM tracking, `journalctl --user` redacted viewer, unified diagnostics, and action history.
-- **Workspace Profiles (Phase 4)**: `.zdsprofile` ZIP+JSON backup/import/diff/compatibility/rollback with `flock` concurrency lock and `WatcherPauseController` coordination.
-- **Packaging & CI (Phase 5)**: Bundled MIT `zorin_ui` (`core` + `gtk3` + `_tokens`) in `build_deb.sh`, added `.github/workflows/ci.yml`, and added `--page` / `--integration-capabilities` CLI flags.
+- **Zorin UI Kit Shell & Vendoring**: Vendored MIT `zorin_ui` (`core`, `gtk3`, `_tokens`) into `vendor/zorin_ui/` for deterministic `.deb` and CI builds; collapsible sidebar navigation and `90%`–`125%` scaling.
+- **New Core & System Modules (with GTK3 UI)**:
+  - **GNOME Extensions (`studio/extensions/`, `extensions_page.py`)**: Installed user/system management, compatibility & conflict warnings, atomic staging install with per-UUID lock and HTTPS redirect validation.
+  - **System & Hardware Info (`studio/system_info/`, `system_information_page.py`)**: Read-only hardware overview and anonymized Text/Markdown/JSON report export.
+  - **Advanced Desktop Settings (`studio/desktop_settings/`, `desktop_settings_page.py`)**: Capability-gated GSettings controls with pre/post validation and revert.
+  - **Flatpak App Permissions (`studio/permissions/`, `permissions_page.py`)**: Manifest vs `--user` override management and `--app-id` deep-linking.
+  - **System Maintenance (`studio/maintenance/`, `maintenance_page.py`)**: Factual health checks and confirmation-gated cache cleanup.
+  - **Power Management (`studio/power/`, `power_page.py`)**: Power profiles (`power-profiles-daemon` / TLP guard), sleep timers, and 5-state hibernation readiness diagnostics *(privileged GRUB/initramfs writes disabled in RC)*.
+- **Workspace Profiles & Recovery**: Write-ahead rollback snapshots, `.pending_restore.json` crash recovery under `flock`, and GNOME extension state restore.
+- **SourceDock Integration (`contract_version: 2`)**: Versioned CLI/JSON contract (`--page`, `--app-id`, `--integration-capabilities`) with 1 MiB / schema-1 JSON validation.
 
 ## 2.1.0
 
