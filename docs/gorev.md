@@ -6,19 +6,19 @@
 - [x] **Faz 1** — Çekirdek mimari (`studio/core/commands.py`, `studio/core/capabilities.py`)
 - [x] **Faz 2** — Deterministik UI Kit paketleme (`vendor/zorin_ui`, `build_deb.sh`, Flatpak)
 - [x] **Faz 3** — P0 güvenlik sıkılaştırmaları (Power rollback allowlist, Extension zip sınırları, Profile pre-apply rollback & crash recovery)
-- [x] **Faz 4** — Genel GNOME Eklenti Yöneticisi
-- [x] **Faz 5** — Sistem ve Donanım Bilgisi modülü
-- [x] **Faz 6** — Gelişmiş Masaüstü Ayarları
-- [x] **Faz 7** — Güç Yönetimi tamamlama (profiller, uyku/ekran zamanlayıcıları)
-- [x] **Faz 8** — Çalışma Alanı Profilleri iyileştirmeleri
-- [x] **Faz 9** — SourceDock entegrasyonu
-- [x] **Faz 10** — Flatpak İzin Yöneticisi
-- [x] **Faz 11** — Sistem Bakım & Temizlik (güvenli cache/journal/trash)
-- [x] **Faz 12** — Gelişmiş Tanılama
-- [x] **Faz 13** — Performans & Önbellek iyileştirmeleri
-- [x] **Faz 14–15** — i18n eksiksizliği & Kapsamlı Test Süiti
-- [x] **Faz 16–18** — CI/CD, Paketleme & Açık Kaynak Dokümantasyonu (`README`, `CONTRIBUTING`, `THIRD_PARTY_NOTICES`)
-- [x] **Faz 19–21** — Ekran Görüntüleri & Sürüm Hazırlığı (`v3.0.0`)
+- [ ] **Faz 4** — Genel GNOME Eklenti Yöneticisi (Backend tamam; GTK3 UI entegrasyonu bekliyor)
+- [ ] **Faz 5** — Sistem ve Donanım Bilgisi modülü (Backend tamam; GTK3 UI entegrasyonu bekliyor)
+- [ ] **Faz 6** — Gelişmiş Masaüstü Ayarları (Backend tamam; GTK3 UI entegrasyonu bekliyor)
+- [ ] **Faz 7** — Güç Yönetimi tamamlama (Backend tamam; `power_page.py` entegrasyonu bekliyor)
+- [ ] **Faz 8** — Çalışma Alanı Profilleri iyileştirmeleri (Backend tamam; `profiles_page.py` kurtarma/eklenti UI entegrasyonu bekliyor)
+- [ ] **Faz 9** — SourceDock entegrasyonu (CLI/JSON v2 tamam; UI deep-link doğrulaması bekliyor)
+- [ ] **Faz 10** — Flatpak İzin Yöneticisi (Backend tamam; GTK3 UI entegrasyonu bekliyor)
+- [ ] **Faz 11** — Sistem Bakım & Temizlik (Backend tamam; GTK3 UI entegrasyonu bekliyor)
+- [ ] **Faz 12** — Gelişmiş Tanılama (UI & genel entegrasyon doğrulaması bekliyor)
+- [ ] **Faz 13** — Performans & Önbellek iyileştirmeleri (UI asenkron worker doğrulaması bekliyor)
+- [ ] **Faz 14–15** — i18n eksiksizliği & Kapsamlı UI/Backend Test Süiti
+- [ ] **Faz 16–18** — CI/CD, Temiz Ortam Paketleme & Açık Kaynak Dokümantasyonu (`README`, `AGENTS.md`, `SECURITY.md`, `CONTRIBUTING`, `THIRD_PARTY_NOTICES`)
+- [ ] **Faz 19–21** — Görsel QA Ekran Görüntüleri & Sürüm Hazırlığı (`v3.0.0`)
 
 ## 1. Proje bağlamı ve temel hedef
 

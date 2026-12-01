@@ -120,6 +120,7 @@ def main() -> int:
         preferences_store,
         backend_error=backend_error,
         initial_page=normalize_page_name(args.page),
+        initial_app_id=args.app_id,
     )
     window.connect("destroy", Gtk.main_quit)
     window.show_all()

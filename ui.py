@@ -36,13 +36,18 @@ from studio.ui.pages.diagnostics_page import DiagnosticsPageController
 from studio.ui.pages.history_page import HistoryPageController
 from studio.ui.pages.profiles_page import ProfilesPageController
 from studio.ui.pages.applications_page import ApplicationsPageController
+from studio.ui.pages.desktop_settings_page import DesktopSettingsPageController
+from studio.ui.pages.extensions_page import ExtensionsPageController
 from studio.ui.pages.icon_settings_page import IconSettingsPageController
 from studio.ui.pages.layouts_page import LayoutsPageController
+from studio.ui.pages.maintenance_page import MaintenancePageController
 from studio.ui.pages.overview_page import OverviewPageController
+from studio.ui.pages.permissions_page import PermissionsPageController
 from studio.ui.pages.power_page import PowerPageController
 from studio.ui.pages.services_page import ServicesPageController
 from studio.ui.pages.shortcuts_page import ShortcutsPageController
 from studio.ui.pages.startup_page import StartupPageController
+from studio.ui.pages.system_information_page import SystemInformationPageController
 from studio.ui.theme_bridge import apply_studio_theme, build_studio_css
 from backend import AuthRequiredError, BackendError, IconSettingsBackend, SessionState
 from autostart import AutostartManager, WatcherAutostartManager
@@ -387,6 +392,7 @@ class IconSettingsWindow(Gtk.Window):
         preferences_store: PreferencesStore,
         backend_error: str = "",
         initial_page: str = "overview",
+        initial_app_id: str = "",
     ):
         self.preferences_store = preferences_store
         self.preferences = self.preferences_store.load()
@@ -426,6 +432,9 @@ class IconSettingsWindow(Gtk.Window):
         self._nav_buttons: dict[str, Gtk.ToggleButton] = {}
         self._nav_labels: dict[str, Gtk.Label] = {}
         self._nav_group_labels: dict[str, Gtk.Label] = {}
+        self._nav_group_buttons: dict[str, Gtk.Button] = {}
+        self._nav_group_boxes: dict[str, Gtk.Box] = {}
+        self._initial_app_id = initial_app_id
         self._current_page_key = initial_page if initial_page in PAGE_ORDER else "overview"
 
         self.set_default_size(1040, 680)
@@ -551,15 +560,26 @@ class IconSettingsWindow(Gtk.Window):
         self.sidebar_scroller.add(self.sidebar)
 
         for group_key, items in NAV_GROUPS:
+            group_btn = Gtk.Button()
+            group_btn.set_relief(Gtk.ReliefStyle.NONE)
+            group_btn.get_style_context().add_class("flat")
             group_lbl = Gtk.Label(xalign=0)
             group_lbl.get_style_context().add_class("kit-caption")
             group_lbl.get_style_context().add_class("kit-sidebar-group")
-            self.sidebar.pack_start(group_lbl, False, False, 0)
+            group_btn.add(group_lbl)
+            self.sidebar.pack_start(group_btn, False, False, 0)
             self._nav_group_labels[group_key] = group_lbl
+            self._nav_group_buttons[group_key] = group_btn
+
+            group_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            self.sidebar.pack_start(group_box, False, False, 0)
+            self._nav_group_boxes[group_key] = group_box
+            group_btn.connect("clicked", self._on_toggle_nav_group, group_key)
+
             for item in items:
                 btn, lbl = self._make_nav_button(item.icon_name, is_toggle=True)
                 btn.connect("clicked", self._on_nav_clicked, item.key)
-                self.sidebar.pack_start(btn, False, False, 0)
+                group_box.pack_start(btn, False, False, 0)
                 self._nav_buttons[item.key] = btn
                 self._nav_labels[item.key] = lbl
 
@@ -601,13 +621,23 @@ class IconSettingsWindow(Gtk.Window):
             self._page_builders[page_key] = page_box
 
         self._build_overview_page(self._page_builders["overview"])
+        self.system_information_page = SystemInformationPageController(self, self._page_builders["system_information"])
+        self.desktop_settings_page = DesktopSettingsPageController(self, self._page_builders["desktop_settings"], self.history_store)
         self._build_settings_page(self._page_builders["icon_settings"])
         self._build_desktop_entries_page(self._page_builders["launchers"])
         self._build_layouts_page(self._page_builders["layouts"])
+        self.extensions_page = ExtensionsPageController(self, self._page_builders["extensions"], self.history_store)
         self._build_applications_page(self._page_builders["applications"])
         self.startup_page = StartupPageController(self, self._page_builders["startup"], self.history_store)
         self.services_page = ServicesPageController(self, self._page_builders["services"], self.history_store)
+        self.permissions_page = PermissionsPageController(
+            self,
+            self._page_builders["permissions"],
+            self.history_store,
+            initial_app_id=self._initial_app_id if self._current_page_key == "permissions" else "",
+        )
         self.power_page = PowerPageController(self, self._page_builders["power"], self.history_store)
+        self.maintenance_page = MaintenancePageController(self, self._page_builders["maintenance"], self.history_store)
         self.diagnostics_page = DiagnosticsPageController(self, self._page_builders["diagnostics"])
         self.profiles_page = ProfilesPageController(self, self._page_builders["profiles"], self.history_store)
         self.history_page = HistoryPageController(self, self._page_builders["history"], self.history_store)
@@ -641,6 +671,16 @@ class IconSettingsWindow(Gtk.Window):
             btn.handler_unblock_by_func(self._on_nav_clicked)
         if page_key == "services" and hasattr(self, "services_page") and not self.services_page.user_units:
             self.services_page.reload_async()
+        elif page_key == "system_information" and hasattr(self, "system_information_page") and not self.system_information_page._has_loaded:
+            self.system_information_page.reload_async()
+        elif page_key == "desktop_settings" and hasattr(self, "desktop_settings_page") and not self.desktop_settings_page._has_loaded:
+            self.desktop_settings_page.reload_async()
+        elif page_key == "extensions" and hasattr(self, "extensions_page") and not self.extensions_page._has_loaded:
+            self.extensions_page.reload_async()
+        elif page_key == "permissions" and hasattr(self, "permissions_page") and not self.permissions_page._has_loaded:
+            self.permissions_page.reload_async()
+        elif page_key == "maintenance" and hasattr(self, "maintenance_page") and not self.maintenance_page._has_loaded:
+            self.maintenance_page.reload_async()
         elif page_key == "power" and hasattr(self, "power_page") and not self.power_page._has_loaded:
             self.power_page.reload_async()
         elif page_key == "diagnostics" and hasattr(self, "diagnostics_page"):
@@ -709,10 +749,19 @@ class IconSettingsWindow(Gtk.Window):
             self.brand_label,
             *self._nav_labels.values(),
             *self._nav_group_labels.values(),
+            *self._nav_group_buttons.values(),
         ):
             widget.set_no_show_all(compact)
             widget.set_visible(not compact)
+        if compact:
+            for gbox in self._nav_group_boxes.values():
+                gbox.set_visible(True)
         GLib.idle_add(self._queue_sidebar_reflow)
+
+    def _on_toggle_nav_group(self, _button: Gtk.Button, group_key: str) -> None:
+        gbox = self._nav_group_boxes.get(group_key)
+        if gbox is not None:
+            gbox.set_visible(not gbox.get_visible())
 
     def _queue_sidebar_reflow(self) -> bool:
         if hasattr(self, "sidebar") and self.sidebar.get_visible():
@@ -1149,6 +1198,16 @@ class IconSettingsWindow(Gtk.Window):
             self.services_page.refresh_texts()
         if hasattr(self, "power_page"):
             self.power_page.refresh_texts()
+        if hasattr(self, "system_information_page"):
+            self.system_information_page.refresh_texts()
+        if hasattr(self, "desktop_settings_page"):
+            self.desktop_settings_page.refresh_texts()
+        if hasattr(self, "extensions_page"):
+            self.extensions_page.refresh_texts()
+        if hasattr(self, "permissions_page"):
+            self.permissions_page.refresh_texts()
+        if hasattr(self, "maintenance_page"):
+            self.maintenance_page.refresh_texts()
         if hasattr(self, "diagnostics_page"):
             self.diagnostics_page.refresh_texts()
         if hasattr(self, "profiles_page"):
@@ -2113,6 +2172,16 @@ class IconSettingsWindow(Gtk.Window):
         self.desktop_watcher.stop()
         if hasattr(self, "startup_page"):
             self.startup_page.stop_monitor()
+        for attr in (
+            "system_information_page",
+            "desktop_settings_page",
+            "extensions_page",
+            "permissions_page",
+            "maintenance_page",
+        ):
+            ctrl = getattr(self, attr, None)
+            if ctrl is not None and hasattr(ctrl, "cleanup"):
+                ctrl.cleanup()
         if self.preview_source_id is not None:
             GLib.source_remove(self.preview_source_id)
             self.preview_source_id = None

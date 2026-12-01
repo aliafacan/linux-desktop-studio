@@ -10,13 +10,18 @@ def test_navigation_structure_complete():
     nav_keys = [item.key for _grp, items in NAV_GROUPS for item in items]
     assert nav_keys == [
         "overview",
+        "system_information",
+        "desktop_settings",
         "icon_settings",
         "launchers",
         "layouts",
+        "extensions",
         "applications",
         "startup",
         "services",
+        "permissions",
         "power",
+        "maintenance",
         "diagnostics",
         "profiles",
         "history",
