@@ -95,6 +95,9 @@ class ProfilesPageController:
         self.status_lbl = status_label("", role="info", language=self._lang())
         self.container.pack_start(self.status_lbl, False, False, 0)
 
+        self.recovery_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.container.pack_start(self.recovery_slot, False, False, 0)
+
         self.stack = Gtk.Stack()
         self.stack.set_vexpand(True)
         self.container.pack_start(self.stack, True, True, 0)
@@ -152,6 +155,7 @@ class ProfilesPageController:
         self.reload()
 
     def reload(self) -> None:
+        self._refresh_recovery_banner()
         self.profiles = self.profile_store.list_profiles()
         for child in self.listbox.get_children():
             self.listbox.remove(child)
@@ -525,3 +529,45 @@ class ProfilesPageController:
         dialog.show_all()
         dialog.run()
         dialog.destroy()
+
+    def _refresh_recovery_banner(self) -> None:
+        for child in self.recovery_slot.get_children():
+            self.recovery_slot.remove(child)
+        pending = self.restore_service.detect_incomplete_restore()
+        if not pending:
+            return
+        pname = str(pending.get("profile_name") or pending.get("profile_id") or "")
+        banner = inline_banner(
+            self._tr(
+                f"Önceki profil uygulaması ('{pname}') yarıda kalmış görünüyor. Güvenli geri alma önerilir.",
+                f"A previous profile apply ('{pname}') appears interrupted. Safe rollback is recommended.",
+            ),
+            role="warning",
+        )
+        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        rec_btn = Gtk.Button(label=self._tr("Kurtar ve Geri Al", "Recover & Rollback"))
+        rec_btn.get_style_context().add_class("suggested-action")
+        rec_btn.connect("clicked", self._on_recover_pending)
+        dis_btn = Gtk.Button(label=self._tr("Yoksay", "Dismiss"))
+        dis_btn.connect("clicked", self._on_dismiss_pending)
+        btn_row.pack_start(rec_btn, False, False, 0)
+        btn_row.pack_start(dis_btn, False, False, 0)
+        self.recovery_slot.pack_start(banner, False, False, 0)
+        self.recovery_slot.pack_start(btn_row, False, False, 0)
+        self.recovery_slot.show_all()
+
+    def _on_recover_pending(self, _btn: Gtk.Button) -> None:
+        res = self.restore_service.recover_incomplete_restore()
+        if res is not None:
+            rb_ok, rb_non = res
+            self.status_lbl.set_text(
+                self._tr(
+                    f"Kurtarma tamamlandı ({len(rb_ok)} geri alındı, {len(rb_non)} atlandı).",
+                    f"Recovery complete ({len(rb_ok)} rolled back, {len(rb_non)} skipped).",
+                )
+            )
+        self._refresh_recovery_banner()
+
+    def _on_dismiss_pending(self, _btn: Gtk.Button) -> None:
+        self.rollback_store.clear_pending_restore()
+        self._refresh_recovery_banner()

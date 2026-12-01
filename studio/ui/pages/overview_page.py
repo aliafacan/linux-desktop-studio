@@ -237,7 +237,10 @@ class OverviewPageController:
             self.quick_flow.remove(child)
         for tr_l, en_l, target in (
             ("Yeni Profil", "New Profile", "profiles"),
-            ("Başlangıç Yöneticisi", "Startup Manager", "startup"),
+            ("Sistem Bilgileri", "System Info", "system_information"),
+            ("GNOME Eklentileri", "GNOME Extensions", "extensions"),
+            ("Uygulama İzinleri", "App Permissions", "permissions"),
+            ("Sistem Bakımı", "Maintenance", "maintenance"),
             ("Tanılama", "Diagnostics", "diagnostics"),
         ):
             b = Gtk.Button(label=self._tr(tr_l, en_l))
