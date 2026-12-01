@@ -13,7 +13,7 @@ import gi
 gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango  # pyright: ignore[reportMissingModuleSource]
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango  # type: ignore  # pyright: ignore[reportMissingModuleSource]
 
 from zorin_ui.gtk3 import (
     empty_state,
@@ -491,6 +491,8 @@ class IconSettingsWindow(Gtk.Window):
         return password
 
     def _run_with_auth_retry(self, action: Callable[[], None]) -> bool:
+        if self.backend is None:
+            return False
         retry = False
         while True:
             try:
@@ -665,7 +667,7 @@ class IconSettingsWindow(Gtk.Window):
         self._set_sidebar_compact(self._sidebar_collapsed_override)
 
     def _expanded_sidebar_width(self) -> int:
-        scale_str = str(getattr(self.preferences, "scale", "100"))
+        scale_str = getattr(self.preferences, "scale", "100")
         if scale_str == "125":
             return 288
         if scale_str == "110":
@@ -1385,7 +1387,10 @@ class IconSettingsWindow(Gtk.Window):
             self._set_status(t(self.preferences.language, "status_saved_state"), "#666666")
             return False
 
-        if not self._run_with_auth_retry(lambda: self.backend.preview(values)):
+        backend = self.backend
+        if backend is None:
+            return False
+        if not self._run_with_auth_retry(lambda: backend.preview(values)):
             return False
 
         self.last_preview_state = SessionState(
@@ -1404,7 +1409,7 @@ class IconSettingsWindow(Gtk.Window):
             self._run_live_preview()
 
     def _preview_matches_revert_state(self, values: IconValues) -> bool:
-        if self.revert_state.active_setting != CUSTOM_SETTING:
+        if self.revert_state is None or self.revert_state.active_setting != CUSTOM_SETTING:
             return False
         return values == self.revert_state.custom_values
 
@@ -1415,6 +1420,9 @@ class IconSettingsWindow(Gtk.Window):
         self._schedule_preview()
 
     def on_apply(self, _button: Gtk.Button) -> None:
+        backend = self.backend
+        if backend is None:
+            return
         self._flush_preview()
         values = self._current_values()
 
@@ -1422,7 +1430,7 @@ class IconSettingsWindow(Gtk.Window):
 
         def commit_action() -> None:
             nonlocal committed_state
-            committed_state = self.backend.commit(values)
+            committed_state = backend.commit(values)
 
         if not self._run_with_auth_retry(commit_action):
             return
