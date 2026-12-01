@@ -33,3 +33,7 @@
 - [x] Created `studio/extensions/{__init__.py,models.py,manager.py}` (installed user/system discovery, enable/disable/prefs/uninstall, hardened zip install, `extensions.gnome.org` search, advisory conflict rules)
 - [x] Refactored `studio/power/extension_manager.py` to delegate archive validation & download to `studio.extensions.manager`
 - [x] Verified `tests/test_extensions_manager.py` + full suite (`63/63` pytest passing)
+
+### Faz 5 — System & Hardware Information
+- [x] Created `studio/system_info/{__init__.py,models.py,collector.py,exporter.py}` (general, CPU, RAM/swap/zram, GPU with safe `nvidia-smi` fallback, read-only storage mounts, battery/AC/power-profile, anonymized Text/JSON/Markdown export)
+- [x] Verified `tests/test_system_info.py` + full suite (`67/67` pytest passing)
