@@ -296,7 +296,13 @@ def finish_page(state: str) -> bool:
         "content_allocation": {"width": widget.get_allocated_width(), "height": widget.get_allocated_height()},
         "readiness": reason,
         "loading": False,
-        "fixture": bool(args.application_fixture or args.disk_history_fixture),
+        "fixture": (pages[index] == "applications" and args.application_fixture)
+                   or (pages[index] == "disk_health" and args.disk_history_fixture),
+        "data_source": (
+            "deterministic application fixture" if pages[index] == "applications" and args.application_fixture else
+            "deterministic disk history fixture" if pages[index] == "disk_health" and args.disk_history_fixture else
+            "isolated session / host data"
+        ),
     }
     path.with_suffix(".json").write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if args.layout_report:

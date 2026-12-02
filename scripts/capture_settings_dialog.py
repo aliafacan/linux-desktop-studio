@@ -62,6 +62,7 @@ def capture_dialog() -> bool:
         "actual_window": {"width": width, "height": height}, "root": {"width": root.get_width(), "height": root.get_height()},
         "content_allocation": {"width": dialog.get_allocated_width(), "height": dialog.get_allocated_height()},
         "readiness": "mapped settings dialog", "loading": False, "fixture": False,
+        "data_source": "isolated session / host data",
     }, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     captured = True
     if hasattr(dialog, "response"):
