@@ -115,7 +115,7 @@ class StartupPageController:
         self.container.pack_start(self.banner_box, False, False, 0)
 
         toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        toolbar.get_style_context().add_class("studio-search-surface")
+        toolbar.get_style_context().add_class("ds-surface")
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Başlangıç girdisi ara...", "Search startup entries..."))
         self.search_entry.set_hexpand(True)
@@ -154,6 +154,7 @@ class StartupPageController:
         self.listbox = Gtk.ListBox()
         self.listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.listbox.get_style_context().add_class("kit-list-card")
+        self.listbox.get_style_context().add_class("ds-surface")
         self.listbox.connect("row-selected", self._on_row_selected)
         scroller.add(self.listbox)
         self.list_stack.add_named(scroller, "list")
@@ -163,12 +164,13 @@ class StartupPageController:
 
         # Selected entry detail card (hidden until selected on wide windows)
         self.detail_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        self.detail_card.get_style_context().add_class("kit-card")
+        self.detail_card.get_style_context().add_class("ds-surface")
+        self.detail_card.get_style_context().add_class("ds-surface")
         self.detail_card.set_no_show_all(True)
         self.detail_card.set_visible(False)
 
         self.detail_title = Gtk.Label(xalign=0)
-        self.detail_title.get_style_context().add_class("kit-section-title")
+        self.detail_title.get_style_context().add_class("ds-section-title")
         self.detail_card.pack_start(self.detail_title, False, False, 0)
 
         self.detail_meta = Gtk.Label(xalign=0)

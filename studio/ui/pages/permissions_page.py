@@ -20,6 +20,7 @@ from studio.permissions.flatpak import (
 )
 from studio.permissions.models import FlatpakAppEntry, FlatpakPermissionsSnapshot
 from studio.ui.components import detail_panel, information_row, settings_group, status_badge
+from studio.ui.presentation import EmptyState
 
 
 class PermissionsPageController:
@@ -48,7 +49,14 @@ class PermissionsPageController:
         self._draft_category: Gtk.ComboBoxText | None = None
         self._draft_value: Gtk.Entry | None = None
         self._manifest: Gtk.Expander | None = None
+        self._pending_retry_count = 0
+        self._pending_retry_source = 0
         self._build_ui()
+        if self.pending_app_id:
+            # A deep link can be constructed before the shell's map signal
+            # starts the first provider scan.  Keep a short, bounded retry
+            # window so the selected app is never lost to that race.
+            self._pending_retry_source = GLib.timeout_add(100, self._retry_pending_deep_link)
 
     def _lang(self) -> str:
         return self.window.preferences.language
@@ -58,6 +66,21 @@ class PermissionsPageController:
 
     def cleanup(self) -> None:
         self._destroyed = True
+        if self._pending_retry_source:
+            GLib.source_remove(self._pending_retry_source)
+            self._pending_retry_source = 0
+
+    def _retry_pending_deep_link(self) -> bool:
+        if self._destroyed or not self.pending_app_id or self.selected_snapshot is not None:
+            self._pending_retry_source = 0
+            return False
+        self._pending_retry_count += 1
+        if not self._busy and not self._has_loaded:
+            self.reload_async()
+        if self._pending_retry_count >= 30:
+            self._pending_retry_source = 0
+            return False
+        return True
 
     def _build_ui(self) -> None:
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -85,8 +108,8 @@ class PermissionsPageController:
 
         # Left pane: apps list
         left = self.app_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        left.set_size_request(260, -1)
-        left.get_style_context().add_class("studio-search-surface")
+        left.set_size_request(280, -1)
+        left.get_style_context().add_class("ds-surface")
         left.set_margin_end(4)
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Flatpak uygulaması ara...", "Search Flatpak app..."))
@@ -115,6 +138,8 @@ class PermissionsPageController:
 
         # Right pane: permissions details
         self.detail_box = detail_panel()
+        self.detail_box.get_style_context().remove_class("ds-surface")
+        self.detail_box.get_style_context().add_class("ds-surface")
         self.detail_box.set_margin_start(12)
         self.detail_box.set_margin_top(2)
         split.pack2(self.detail_box, True, False)
@@ -124,9 +149,11 @@ class PermissionsPageController:
         orientation = Gtk.Orientation.VERTICAL if width < 900 else Gtk.Orientation.HORIZONTAL
         if self.split.get_orientation() != orientation:
             self.split.set_orientation(orientation)
-            self.split.set_position(225 if orientation == Gtk.Orientation.VERTICAL else 260)
-            self.app_pane.set_size_request(-1 if orientation == Gtk.Orientation.VERTICAL else 260, -1)
+            self.split.set_position(0 if orientation == Gtk.Orientation.VERTICAL else max(280, int(width * 0.60)))
+            self.app_pane.set_size_request(-1 if orientation == Gtk.Orientation.VERTICAL else 280, -1)
             self.detail_box.set_margin_start(0 if orientation == Gtk.Orientation.VERTICAL else 12)
+        elif orientation == Gtk.Orientation.HORIZONTAL and self.split.get_position() <= 0:
+            self.split.set_position(max(280, int(width * 0.60)))
 
     def _clear_box(self, box: Gtk.Box) -> None:
         for child in box.get_children():
@@ -219,6 +246,7 @@ class PermissionsPageController:
 
         for app in filtered:
             row = Gtk.ListBoxRow()
+            row.get_style_context().add_class("ds-management-row")
             row._app_entry = app  # type: ignore[attr-defined]
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             box.set_margin_top(6)
@@ -226,11 +254,13 @@ class PermissionsPageController:
             box.set_margin_start(8)
             box.set_margin_end(8)
             title = Gtk.Label(label=app.name, xalign=0)
+            title.get_style_context().add_class("ds-card-title")
             title.set_ellipsize(Pango.EllipsizeMode.END)
             scope = self.filter_btns.get(app.installation)
             sub = Gtk.Label(label=scope.get_label() if scope else app.installation, xalign=0)
             sub.set_tooltip_text(app.app_id)
             sub.get_style_context().add_class("kit-caption")
+            sub.get_style_context().add_class("ds-secondary-text")
             sub.set_ellipsize(Pango.EllipsizeMode.END)
             box.pack_start(title, False, False, 0)
             box.pack_start(sub, False, False, 0)
@@ -247,6 +277,8 @@ class PermissionsPageController:
                 self.app_listbox.select_row(row)
                 self.app_listbox.handler_unblock_by_func(self._on_app_row_selected)
         self.app_listbox.show_all()
+        if self.selected_app is None and self.app_listbox.get_children():
+            self.app_listbox.select_row(self.app_listbox.get_children()[0])
 
     def _on_app_row_selected(self, _listbox: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         entry = getattr(row, "_app_entry", None) if row is not None else None
@@ -294,7 +326,7 @@ class PermissionsPageController:
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         title = Gtk.Label(label=app.name, xalign=0)
         title.set_tooltip_text(snap.app_id)
-        title.get_style_context().add_class("kit-section-title")
+        title.get_style_context().add_class("ds-section-title")
         title.set_line_wrap(True)
         title.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         head.pack_start(title, True, True, 0)
@@ -339,9 +371,9 @@ class PermissionsPageController:
 
         # User override editor
         edit_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        edit_card.get_style_context().add_class("studio-detail-panel")
+        edit_card.get_style_context().add_class("ds-surface")
         elbl = Gtk.Label(label=self._tr("Kullanıcı İzinlerini Düzenle", "Edit User Permissions"), xalign=0, wrap=True)
-        elbl.get_style_context().add_class("kit-card-title")
+        elbl.get_style_context().add_class("ds-card-title")
         edit_card.pack_start(elbl, False, False, 0)
 
         form = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)

@@ -52,6 +52,7 @@ from studio.power.readiness import (
     trigger_power_action,
 )
 from studio.ui.components import compact_toolbar, information_row, responsive_flowbox, section_title, settings_group, status_badge
+from studio.ui.presentation import SelectableProfileCard
 
 
 def localize_dbus_capability(value: str, lang: str = "tr") -> tuple[str, str]:
@@ -136,9 +137,9 @@ class PowerPageController:
 
         # Section 1: Readiness Checks Card
         self.readiness_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.readiness_card.get_style_context().add_class("studio-detail-panel")
+        self.readiness_card.get_style_context().add_class("ds-surface")
         self.readiness_title = Gtk.Label(xalign=0)
-        self.readiness_title.get_style_context().add_class("kit-section-title")
+        self.readiness_title.get_style_context().add_class("ds-section-title")
         self.readiness_card.pack_start(self.readiness_title, False, False, 0)
         self.readiness_grid = Gtk.Grid(column_spacing=16, row_spacing=8)
         self.readiness_card.pack_start(self.readiness_grid, False, False, 0)
@@ -147,9 +148,9 @@ class PowerPageController:
 
         # Section 2: Hibernate Status Button GNOME Extension Card
         self.ext_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.ext_card.get_style_context().add_class("studio-detail-panel")
+        self.ext_card.get_style_context().add_class("ds-surface")
         self.ext_title = Gtk.Label(xalign=0)
-        self.ext_title.get_style_context().add_class("kit-section-title")
+        self.ext_title.get_style_context().add_class("ds-section-title")
         self.ext_card.pack_start(self.ext_title, False, False, 0)
 
         self.ext_desc = Gtk.Label(xalign=0)
@@ -181,12 +182,12 @@ class PowerPageController:
 
         # Section 2.5: Power Profiles & Sleep Timers
         self.profiles_sleep_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.profiles_sleep_card.get_style_context().add_class("studio-detail-panel")
+        self.profiles_sleep_card.get_style_context().add_class("ds-surface")
         self.profiles_sleep_title = Gtk.Label(
             label=self._tr("Güç Profilleri ve Uyku Ayarları", "Power Profiles & Sleep Timers"),
             xalign=0,
         )
-        self.profiles_sleep_title.get_style_context().add_class("kit-section-title")
+        self.profiles_sleep_title.get_style_context().add_class("ds-section-title")
         self.profiles_sleep_card.pack_start(self.profiles_sleep_title, False, False, 0)
         self.profiles_sleep_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.profiles_sleep_card.pack_start(self.profiles_sleep_body, False, False, 0)
@@ -195,9 +196,9 @@ class PowerPageController:
 
         # Section 3: Power Actions & Polkit Permissions
         self.actions_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.actions_card.get_style_context().add_class("studio-detail-panel")
+        self.actions_card.get_style_context().add_class("ds-surface")
         self.actions_title = Gtk.Label(xalign=0)
-        self.actions_title.get_style_context().add_class("kit-section-title")
+        self.actions_title.get_style_context().add_class("ds-section-title")
         self.actions_card.pack_start(self.actions_title, False, False, 0)
 
         power_row = responsive_flowbox(spacing=8, max_per_line=3)
@@ -229,9 +230,9 @@ class PowerPageController:
 
         # Section 4: Advanced Configuration (Never auto-applied!) & Rollback
         self.adv_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.adv_card.get_style_context().add_class("studio-detail-panel")
+        self.adv_card.get_style_context().add_class("ds-surface")
         self.adv_title = Gtk.Label(xalign=0)
-        self.adv_title.get_style_context().add_class("kit-section-title")
+        self.adv_title.get_style_context().add_class("ds-section-title")
         self.adv_card.pack_start(self.adv_title, False, False, 0)
 
         self.adv_desc = Gtk.Label(xalign=0)
@@ -512,11 +513,6 @@ class PowerPageController:
                     "performance": ("Performans", "Performance"),
                     "power-saver": ("Güç Tasarrufu", "Power Saver"),
                 }
-                btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-                btn_row.get_style_context().add_class("linked")
-                btn_row.set_halign(Gtk.Align.START)
-                group = None
-                buttons = []
                 active_label = Gtk.Label(
                     label=self._tr("Etkin profil:", "Active profile:"), xalign=0,
                 )
@@ -529,17 +525,33 @@ class PowerPageController:
                 active_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
                 active_row.pack_start(active_badge, False, False, 0)
                 self.profiles_sleep_body.pack_start(active_row, False, False, 0)
+                profile_grid = Gtk.Grid(column_spacing=10, row_spacing=10)
+                profile_grid.set_column_homogeneous(True)
+                profile_grid.set_hexpand(True)
+                group = None
+                buttons = []
+                icons = {
+                    "balanced": "power-profile-balanced-symbolic",
+                    "performance": "power-profile-performance-symbolic",
+                    "power-saver": "power-profile-power-saver-symbolic",
+                }
                 for profile in p.available_profiles:
-                    button = Gtk.RadioButton.new_with_label_from_widget(group, self._tr(*profiles.get(profile, (profile, profile))))
-                    button.set_mode(False)
-                    button.get_style_context().add_class('filter-chip')
+                    title = self._tr(*profiles.get(profile, (profile, profile)))
+                    descriptions = {
+                        "balanced": ("Günlük kullanım", "Everyday use"),
+                        "performance": ("En yüksek performans", "Maximum performance"),
+                        "power-saver": ("Daha düşük tüketim", "Lower power use"),
+                    }
+                    detail = self._tr(*descriptions.get(profile, ("", "")))
+                    button = SelectableProfileCard(group, title, detail, icons.get(profile, "power-symbolic"))
                     button.set_active(profile == p.active_profile)
-                    btn_row.pack_start(button, False, False, 0)
+                    button.set_hexpand(True)
+                    profile_grid.attach(button, len(buttons), 0, 1, 1)
                     buttons.append(button)
                     group = button
                 for button, profile in zip(buttons, p.available_profiles):
                     button.connect("clicked", self._on_select_power_profile, profile)
-                self.profiles_sleep_body.pack_start(btn_row, False, False, 0)
+                self.profiles_sleep_body.pack_start(profile_grid, False, False, 0)
             else:
                 self.profiles_sleep_body.pack_start(
                     Gtk.Label(label=self._tr("Güç profilleri kullanılamıyor.", "Power profiles are unavailable."), xalign=0, wrap=True),

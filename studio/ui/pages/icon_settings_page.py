@@ -48,7 +48,7 @@ class IconSettingsPageController:
 
         # Passive Visual Preview Card
         self.preview_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.preview_card.get_style_context().add_class("kit-card")
+        self.preview_card.get_style_context().add_class("ds-surface")
         self.preview_title = section_title(
             self._tr("Masaüstü Düzen Önizlemesi (Pasif)", "Desktop Grid Preview (Passive)")
         )
@@ -63,7 +63,7 @@ class IconSettingsPageController:
         # Grouped Settings Card
         self.settings_card = settings_group()
         self.settings_card.set_spacing(14)
-        self.settings_card.get_style_context().add_class("kit-card")
+        self.settings_card.get_style_context().add_class("ds-surface")
         self.settings_group_title = section_title(
             self._tr("Boyut ve Aralık Ayarları", "Size & Spacing")
         )

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import subprocess
 import threading
+import os
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -25,6 +27,7 @@ from studio.extensions.manager import (
 )
 from studio.extensions.models import ExtensionCatalogItem, ExtensionInfo
 from studio.ui.components import compact_toolbar, status_badge
+from studio.ui.presentation import EmptyState, StudioPageHeader
 
 
 class ExtensionsPageController:
@@ -44,6 +47,11 @@ class ExtensionsPageController:
         self._has_loaded = False
         self._busy = False
         self._destroyed = False
+        self._selected_extension: ExtensionInfo | None = None
+        self._detail_open = False
+        self._programmatic_selection = False
+        self._extension_rows = {}
+        self._extension_by_row = {}
         self._build_ui()
 
     def _lang(self) -> str:
@@ -56,13 +64,16 @@ class ExtensionsPageController:
         self._destroyed = True
 
     def _build_ui(self) -> None:
-        actions = compact_toolbar()
-        self.refresh_btn = Gtk.Button(label=self._tr("Yenile", "Refresh"))
+        self.container.set_spacing(8)
+        self.refresh_btn = Gtk.Button()
+        self.refresh_btn.add(Gtk.Image.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON))
+        self.refresh_btn.set_tooltip_text(self._tr("Yenile", "Refresh"))
+        self.refresh_btn.get_accessible().set_name(self._tr("Yenile", "Refresh"))
         self.refresh_btn.get_style_context().add_class("kit-secondary-action")
         self.refresh_btn.connect("clicked", lambda _b: self.reload_async())
-        actions.pack_start(self.refresh_btn, False, False, 0)
+        actions = (self.refresh_btn,)
 
-        self.header = page_header(
+        self.header = StudioPageHeader(
             self._tr("GNOME Eklentileri", "GNOME Extensions"),
             self._tr(
                 "Kurulu kullanıcı ve sistem eklentilerini yönetin, uyumluluk ve çakışmaları inceleyin.",
@@ -73,22 +84,27 @@ class ExtensionsPageController:
         self.container.pack_start(self.header, False, False, 0)
 
         self.banner_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.banner_slot.set_no_show_all(True)
+        self.banner_slot.hide()
         self.container.pack_start(self.banner_slot, False, False, 0)
 
         self.notebook = Gtk.Notebook(scrollable=True)
+        self.notebook.get_style_context().add_class("ds-extensions-notebook")
         self.notebook.set_vexpand(True)
         self.container.pack_start(self.notebook, True, True, 0)
 
         # Tab 1: Installed
-        installed_tab = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        installed_tab.set_margin_top(10)
+        installed_tab = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        installed_tab.set_margin_top(4)
+        self.installed_tab = installed_tab
 
-        toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        toolbar.get_style_context().add_class("studio-search-surface")
+        toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.installed_toolbar = toolbar
+        toolbar.get_style_context().add_class("ds-surface")
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Eklenti adı veya UUID ara...", "Search extension name or UUID..."))
         self.search_entry.connect("search-changed", self._on_search_changed)
-        toolbar.pack_start(self.search_entry, False, False, 0)
+        toolbar.pack_start(self.search_entry, True, True, 0)
         filters = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
 
         self.filter_btns: dict[str, Gtk.ToggleButton] = {}
@@ -106,8 +122,41 @@ class ExtensionsPageController:
         toolbar.pack_start(filters, False, False, 0)
         installed_tab.pack_start(toolbar, False, False, 0)
 
-        self.installed_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        installed_tab.pack_start(self.installed_list, True, True, 0)
+        self.installed_workspace = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self.installed_workspace.set_wide_handle(True)
+        self._paned_positioned = False
+        self._narrow_mode = False
+        self.installed_list = Gtk.ListBox()
+        self.installed_list.get_style_context().add_class("kit-list-card")
+        self.installed_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.installed_list.connect("row-selected", self._on_extension_selected)
+        self.installed_scroll = Gtk.ScrolledWindow()
+        self.installed_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.installed_scroll.set_propagate_natural_height(False)
+        self.installed_scroll.set_propagate_natural_width(False)
+        self.installed_scroll.set_min_content_width(1)
+        self.installed_scroll.set_min_content_height(1)
+        self.installed_scroll.add(self.installed_list)
+        self.installed_workspace.pack1(self.installed_scroll, resize=True, shrink=True)
+        self.extension_detail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.extension_detail.set_margin_start(20)
+        self.extension_detail.set_margin_top(12)
+        self.extension_detail.set_margin_end(8)
+        self.back_to_extensions = Gtk.Button(label=self._tr("‹ Geri", "‹ Back"), halign=Gtk.Align.START)
+        self.back_to_extensions.connect("clicked", lambda _button: self._show_extension_list())
+        self.extension_detail.pack_start(self.back_to_extensions, False, False, 0)
+        self.extension_detail_scroll = Gtk.ScrolledWindow()
+        self.extension_detail_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.extension_detail_scroll.set_propagate_natural_height(False)
+        self.extension_detail_scroll.set_propagate_natural_width(False)
+        self.extension_detail_scroll.set_min_content_width(1)
+        self.extension_detail_scroll.set_min_content_height(1)
+        self.extension_detail_scroll.add(self.extension_detail)
+        self.extension_workspace = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
+        self.extension_workspace.pack_start(self.extension_detail_scroll, True, True, 0)
+        self.installed_workspace.pack2(self.extension_workspace, resize=True, shrink=True)
+        installed_tab.pack_start(self.installed_workspace, True, True, 0)
+        installed_tab.connect("size-allocate", self._on_installed_resize)
         self.installed_tab_lbl = Gtk.Label(label=self._tr("Kurulu", "Installed"))
         self.notebook.append_page(installed_tab, self.installed_tab_lbl)
 
@@ -115,7 +164,7 @@ class ExtensionsPageController:
         discover_tab = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         discover_tab.set_margin_top(10)
         disc_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        disc_bar.get_style_context().add_class("studio-search-surface")
+        disc_bar.get_style_context().add_class("ds-surface")
         self.discover_entry = Gtk.SearchEntry()
         self.discover_entry.set_placeholder_text(self._tr("extensions.gnome.org üzerinde ara...", "Search extensions.gnome.org..."))
         self.discover_entry.connect("activate", lambda _e: self._run_discover_search())
@@ -127,7 +176,12 @@ class ExtensionsPageController:
         discover_tab.pack_start(disc_bar, False, False, 0)
 
         self.discover_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        discover_tab.pack_start(self.discover_list, True, True, 0)
+        self.discover_scroll = Gtk.ScrolledWindow()
+        self.discover_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.discover_scroll.set_propagate_natural_height(False)
+        self.discover_scroll.set_min_content_height(1)
+        self.discover_scroll.add(self.discover_list)
+        discover_tab.pack_start(self.discover_scroll, True, True, 0)
         self.discover_tab_lbl = Gtk.Label(label=self._tr("Keşfet", "Discover"))
         self.notebook.append_page(discover_tab, self.discover_tab_lbl)
 
@@ -136,7 +190,12 @@ class ExtensionsPageController:
         updates_tab.set_margin_top(10)
         self.updates_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.updates_list.set_margin_top(6)
-        updates_tab.pack_start(self.updates_list, True, True, 0)
+        self.updates_scroll = Gtk.ScrolledWindow()
+        self.updates_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.updates_scroll.set_propagate_natural_height(False)
+        self.updates_scroll.set_min_content_height(1)
+        self.updates_scroll.add(self.updates_list)
+        updates_tab.pack_start(self.updates_scroll, True, True, 0)
         self.updates_tab_lbl = Gtk.Label(label=self._tr("Uyumluluk", "Compatibility"))
         self.notebook.append_page(updates_tab, self.updates_tab_lbl)
         self._render_catalog()
@@ -148,8 +207,12 @@ class ExtensionsPageController:
     def _show_banner(self, text: str, level: str = "info") -> None:
         self._clear_box(self.banner_slot)
         if text:
-            self.banner_slot.pack_start(inline_banner(text, role=level, language=self._lang()), False, False, 0)
-            self.banner_slot.show_all()
+            banner = inline_banner(text, role=level, language=self._lang())
+            self.banner_slot.pack_start(banner, False, False, 0)
+            banner.show_all()
+            self.banner_slot.show()
+        else:
+            self.banner_slot.hide()
 
     def reload_async(self) -> None:
         if self._busy:
@@ -194,42 +257,36 @@ class ExtensionsPageController:
         self._render_installed(self._supported)
 
     def _render_installed(self, supported: bool) -> None:
-        self._clear_box(self.installed_list)
+        scroll_value = self.installed_scroll.get_vadjustment().get_value()
+        for row in self.installed_list.get_children():
+            self.installed_list.remove(row)
+        self._extension_rows.clear()
+        self._extension_by_row.clear()
+
+        def add_empty(title: str, detail: str, icon: str = "application-x-addon-symbolic") -> None:
+            row = Gtk.ListBoxRow()
+            row.add(EmptyState(title, detail, icon))
+            self.installed_list.add(row)
+
         if self._busy and not self._has_loaded:
-            self.installed_list.pack_start(
-                empty_state(
-                    self._tr("Eklentiler yükleniyor…", "Loading extensions…"),
-                    self._tr("GNOME Shell eklentileri taranıyor.", "Scanning installed GNOME Shell extensions."),
-                    icon_name="emblem-synchronizing-symbolic",
-                ), False, False, 0,
-            )
+            add_empty(self._tr("Eklentiler yükleniyor…", "Loading extensions…"),
+                      self._tr("GNOME Shell eklentileri taranıyor.", "Scanning installed GNOME Shell extensions."),
+                      "emblem-synchronizing-symbolic")
             self.installed_list.show_all()
             return
         if not supported and not self.extensions:
-            self.installed_list.pack_start(
-                empty_state(
-                    self._tr("GNOME Eklentileri Kullanılamıyor", "GNOME Extensions Unavailable"),
-                    self._tr(
-                        "Bu oturumda GNOME Shell veya gnome-extensions aracı algılanmadı.",
-                        "GNOME Shell or gnome-extensions CLI was not detected in this session.",
-                    ),
-                    icon_name="dialog-information-symbolic",
-                ),
-                False,
-                False,
-                0,
-            )
+            add_empty(self._tr("GNOME Eklentileri Kullanılamıyor", "GNOME Extensions Unavailable"),
+                      self._tr("Bu oturumda GNOME Shell veya gnome-extensions aracı algılanmadı.",
+                               "GNOME Shell or gnome-extensions CLI was not detected in this session."),
+                      "dialog-information-symbolic")
             self.installed_list.show_all()
             return
 
         conflicts = detect_extension_conflicts(self.extensions)
         for cw in conflicts:
-            self.installed_list.pack_start(
-                inline_banner(f"{cw.message} ({', '.join(cw.uuids)})", role="warning"),
-                False,
-                False,
-                0,
-            )
+            row = Gtk.ListBoxRow()
+            row.add(inline_banner(f"{cw.message} ({', '.join(cw.uuids)})", role="warning"))
+            self.installed_list.add(row)
 
         filtered = [
             e
@@ -238,102 +295,228 @@ class ExtensionsPageController:
             and (not self.search_query or self.search_query in e.name.lower() or self.search_query in e.uuid.lower())
         ]
         if not filtered:
-            self.installed_list.pack_start(
-                empty_state(
-                    self._tr("Eşleşen eklenti yok", "No matching extensions") if self.extensions else
-                    self._tr("Kurulu eklenti yok", "No installed extensions"),
-                    self._tr("Arama veya kapsam filtresini temizleyin.", "Clear the search or scope filter.") if self.extensions else "",
-                    icon_name="application-x-addon-symbolic",
-                ),
-                False,
-                False,
-                0,
-            )
+            add_empty(self._tr("Eşleşen eklenti yok", "No matching extensions") if self.extensions else
+                      self._tr("Kurulu eklenti yok", "No installed extensions"),
+                      self._tr("Arama veya kapsam filtresini temizleyin.", "Clear the search or scope filter.") if self.extensions else "")
             self.installed_list.show_all()
             return
 
         for ext in filtered:
-            self.installed_list.pack_start(self._build_extension_row(ext), False, False, 0)
+            row = self._build_extension_row(ext)
+            self._extension_rows[ext.uuid] = row
+            self._extension_by_row[row] = ext
+            self.installed_list.add(row)
+        selected = next((row for ext in filtered if self._selected_extension and ext.uuid == self._selected_extension.uuid
+                         for row in (self._extension_rows[ext.uuid],)), None)
+        self._programmatic_selection = True
+        self.installed_list.select_row(selected or self._extension_rows[filtered[0].uuid])
+        self._programmatic_selection = False
         self.installed_list.show_all()
+        self._render_extension_detail(self._selected_extension or filtered[0])
+        GLib.idle_add(lambda: (self.installed_scroll.get_vadjustment().set_value(scroll_value), False)[1])
+
+    def _on_installed_resize(self, _widget, allocation) -> None:
+        narrow = allocation.width < 780
+        if not narrow and not self._paned_positioned and allocation.width > 0:
+            self.installed_workspace.set_position(min(650, max(600, int(allocation.width * .60))))
+            self._paned_positioned = True
+        if narrow != self._narrow_mode:
+            self._narrow_mode = narrow
+            GLib.idle_add(self._sync_detail_layout)
+
+    def _sync_detail_layout(self) -> bool:
+        if not self._narrow_mode:
+            self.installed_scroll.show()
+            self.extension_workspace.show_all()
+        elif self._detail_open and self._selected_extension is not None:
+            self.installed_scroll.hide()
+            self.extension_workspace.show_all()
+        else:
+            self.extension_workspace.hide()
+            self.installed_scroll.show()
+        self.installed_toolbar.set_visible(not (self._narrow_mode and self._detail_open))
+        self.back_to_extensions.set_visible(self._narrow_mode and self._detail_open)
+        return GLib.SOURCE_REMOVE
+
+    def _show_extension_list(self) -> None:
+        self._detail_open = False
+        self._sync_detail_layout()
+
+    def _on_extension_selected(self, _list, row) -> None:
+        ext = self._extension_by_row.get(row) if row else None
+        if ext is None:
+            return
+        self._selected_extension = ext
+        self._render_extension_detail(ext)
+        if not self._programmatic_selection:
+            self._detail_open = self._narrow_mode
+        self._sync_detail_layout()
+
+    def _render_extension_detail(self, ext: ExtensionInfo) -> None:
+        for child in self.extension_detail.get_children():
+            if child is not self.back_to_extensions:
+                self.extension_detail.remove(child)
+        self.extension_detail.reorder_child(self.back_to_extensions, 0)
+        title = Gtk.Label(label=ext.name, xalign=0, wrap=True)
+        title.get_style_context().add_class("ds-device-name")
+        self.extension_detail.pack_start(title, False, False, 0)
+        description = Gtk.Label(label=ext.description or self._tr("Açıklama yok.", "No description provided."), xalign=0, wrap=True)
+        description.get_style_context().add_class("ds-secondary-text")
+        self.extension_detail.pack_start(description, False, False, 0)
+        metadata = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        for label, value in ((self._tr("Durum", "Status"), self._tr("Etkin", "Enabled") if ext.enabled else self._tr("Devre dışı", "Disabled")),
+                             (self._tr("Kapsam", "Scope"), self._tr("Kullanıcı", "User") if ext.scope == "user" else self._tr("Sistem", "System")),
+                             (self._tr("Uyumluluk", "Compatibility"), self._tr("Uyumlu", "Compatible") if ext.compatible else self._tr("Uyumsuz", "Incompatible")),
+                             (self._tr("Sürüm", "Version"), str(ext.version or "—"))):
+            line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            key = Gtk.Label(label=label, xalign=0)
+            key.get_style_context().add_class("ds-secondary-text")
+            key.set_size_request(104, -1)
+            val = Gtk.Label(label=value, xalign=0, wrap=True, selectable=True)
+            line.pack_start(key, False, False, 0)
+            line.pack_start(val, True, True, 0)
+            metadata.pack_start(line, False, False, 0)
+        self.extension_detail.pack_start(metadata, False, False, 0)
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        if ext.has_prefs:
+            button = Gtk.Button(label=self._tr("Ayarlar", "Settings"))
+            button.connect("clicked", lambda _b, u=ext.uuid: self._on_open_prefs(u))
+            actions.pack_start(button, False, False, 0)
+        if ext.path and os.path.isdir(ext.path):
+            folder = Gtk.Button(label=self._tr("Klasörü aç", "Open folder"))
+            folder.connect("clicked", lambda _b, p=ext.path: subprocess.Popen(["xdg-open", p]))
+            actions.pack_start(folder, False, False, 0)
+        if ext.scope == "user":
+            remove = Gtk.Button(label=self._tr("Kaldır", "Remove"))
+            remove.get_style_context().add_class("destructive-action")
+            remove.connect("clicked", lambda _b, e=ext: self._on_uninstall_clicked(e))
+            actions.pack_start(remove, False, False, 0)
+        self.extension_detail.pack_start(actions, False, False, 0)
+        technical = Gtk.Expander(label=self._tr("Teknik ayrıntılar", "Technical details"))
+        technical_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=6)
+        for label, value in (("UUID", ext.uuid), (self._tr("Konum", "Location"), ext.path)):
+            if not value:
+                continue
+            key = Gtk.Label(label=label, xalign=0)
+            key.get_style_context().add_class("ds-secondary-text")
+            val = Gtk.Label(label=value, xalign=0, wrap=True, selectable=True)
+            technical_box.pack_start(key, False, False, 0)
+            technical_box.pack_start(val, False, False, 0)
+        technical.add(technical_box)
+        self.extension_detail.pack_start(technical, False, False, 0)
+        self.extension_detail.show_all()
+        self.back_to_extensions.set_visible(self._narrow_mode and self._detail_open)
 
     def _build_extension_row(self, ext: ExtensionInfo) -> Gtk.Widget:
-        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        card.get_style_context().add_class("studio-detail-panel")
-        card.set_margin_top(2)
-        card.set_margin_bottom(2)
-
-        info_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        title_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        row = Gtk.ListBoxRow()
+        row.get_style_context().add_class("ds-management-row")
+        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        icon = Gtk.Image.new_from_icon_name("application-x-addon-symbolic", Gtk.IconSize.DIALOG)
+        icon.set_pixel_size(26)
+        icon.get_style_context().add_class("ds-icon")
+        info_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        info_box.set_hexpand(True)
         name_lbl = Gtk.Label(label=ext.name, xalign=0)
-        name_lbl.get_style_context().add_class("kit-card-title")
+        name_lbl.get_style_context().add_class("ds-card-title")
         name_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        title_row.pack_start(name_lbl, False, False, 0)
-
-        scope_lbl = self._tr("Kullanıcı", "User") if ext.scope == "user" else self._tr("Sistem", "System")
-        title_row.pack_start(status_badge(scope_lbl, "info" if ext.scope == "user" else "neutral"), False, False, 0)
-        if not ext.compatible:
-            title_row.pack_start(status_badge(self._tr("Uyumsuz", "Incompatible"), "warning"), False, False, 0)
-        if ext.error:
-            title_row.pack_start(status_badge(self._tr("Hata", "Error"), "error"), False, False, 0)
-        info_box.pack_start(title_row, False, False, 0)
-
-        if ext.description:
-            desc_lbl = Gtk.Label(label=ext.description, xalign=0)
-            desc_lbl.get_style_context().add_class("kit-muted")
-            desc_lbl.set_line_wrap(True)
-            desc_lbl.set_lines(2)
-            desc_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-            info_box.pack_start(desc_lbl, False, False, 0)
-
-        # Keep the installed list scannable: UUID/path and secondary actions
-        # are technical details, available without competing with the toggle.
-        detail_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        meta_lbl = Gtk.Label(label=f"{ext.uuid}  •  v{ext.version or '?'}", xalign=0)
-        meta_lbl.get_style_context().add_class("kit-caption")
-        meta_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        detail_box.pack_start(meta_lbl, False, False, 0)
-
-        ctrl_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        if ext.has_prefs:
-            prefs_btn = Gtk.Button(label=self._tr("Ayarlar", "Preferences"))
-            prefs_btn.connect("clicked", lambda _b, u=ext.uuid: self._on_open_prefs(u))
-            ctrl_box.pack_start(prefs_btn, False, False, 0)
-        folder_btn = Gtk.Button(label=self._tr("Klasör", "Folder"))
-        folder_btn.connect("clicked", lambda _b, p=ext.path: subprocess.Popen(["xdg-open", p]))
-        ctrl_box.pack_start(folder_btn, False, False, 0)
-        if ext.scope == "user":
-            rm_btn = Gtk.Button(label=self._tr("Kaldır", "Remove"))
-            rm_btn.get_style_context().add_class("destructive-action")
-            rm_btn.connect("clicked", lambda _b, e=ext: self._on_uninstall_clicked(e))
-            ctrl_box.pack_start(rm_btn, False, False, 0)
-        detail_box.pack_start(ctrl_box, False, False, 0)
-        details = Gtk.Expander(label=self._tr("Teknik ayrıntılar", "Technical details"))
-        details.set_expanded(False)
-        details.add(detail_box)
-        info_box.pack_start(details, False, False, 0)
-
+        short_description = " ".join((ext.description or self._tr("Açıklama yok", "No description")).split())
+        desc_lbl = Gtk.Label(label=short_description, xalign=0)
+        desc_lbl.get_style_context().add_class("ds-secondary-text")
+        desc_lbl.set_line_wrap(True)
+        desc_lbl.set_lines(1)
+        desc_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        desc_lbl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        scope = self._tr("Kullanıcı", "User") if ext.scope == "user" else self._tr("Sistem", "System")
+        compatibility = self._tr("Uyumlu", "Compatible") if ext.compatible else self._tr("Uyumsuz", "Incompatible")
+        metadata = Gtk.Label(label=f"{scope} · {compatibility}", xalign=0)
+        metadata.get_style_context().add_class("ds-technical-text")
+        info_box.pack_start(name_lbl, False, False, 0)
+        info_box.pack_start(desc_lbl, False, False, 0)
+        info_box.pack_start(metadata, False, False, 0)
+        card.pack_start(icon, False, False, 0)
         card.pack_start(info_box, True, True, 0)
-
         sw = Gtk.Switch(valign=Gtk.Align.CENTER)
         sw.get_accessible().set_name(self._tr(f'{ext.name} eklentisi', f'{ext.name} extension'))
         sw.set_tooltip_text(self._tr("Eklentiyi etkinleştir veya devre dışı bırak", "Enable or disable extension"))
         sw.set_active(ext.enabled)
-        sw.connect("state-set", self._on_switch_toggled, ext.uuid)
+        sw._ds_state_handler = sw.connect("state-set", self._on_switch_toggled, ext.uuid)
         card.pack_end(sw, False, False, 0)
-        return card
+        menu = Gtk.MenuButton()
+        menu.set_image(Gtk.Image.new_from_icon_name("view-more-symbolic", Gtk.IconSize.BUTTON))
+        menu.set_valign(Gtk.Align.CENTER)
+        menu.set_tooltip_text(self._tr("Diğer eylemler", "More actions"))
+        menu.get_accessible().set_name(self._tr(f"{ext.name} eylemleri", f"Actions for {ext.name}"))
+        popover = Gtk.Popover.new(menu)
+        menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin=6)
+        if ext.has_prefs:
+            prefs = Gtk.ModelButton(label=self._tr("Ayarlar", "Settings"))
+            prefs.connect("clicked", lambda _b, u=ext.uuid: self._on_open_prefs(u))
+            menu_box.pack_start(prefs, False, False, 0)
+        details_btn = Gtk.ModelButton(label=self._tr("Ayrıntılar", "Details"))
+        details_btn.connect("clicked", lambda _b, e=ext: self._select_extension_by_uuid(e.uuid))
+        menu_box.pack_start(details_btn, False, False, 0)
+        if ext.path and os.path.isdir(ext.path):
+            folder = Gtk.ModelButton(label=self._tr("Klasörü aç", "Open folder"))
+            folder.connect("clicked", lambda _b, p=ext.path: subprocess.Popen(["xdg-open", p]))
+            menu_box.pack_start(folder, False, False, 0)
+        if ext.scope == "user":
+            remove = Gtk.ModelButton(label=self._tr("Kaldır", "Remove"))
+            remove.connect("clicked", lambda _b, e=ext: self._on_uninstall_clicked(e))
+            menu_box.pack_start(remove, False, False, 0)
+        popover.add(menu_box)
+        menu.set_popover(popover)
+        card.pack_end(menu, False, False, 0)
+        row.add(card)
+        return row
+
+    def _select_extension_by_uuid(self, uuid: str) -> None:
+        row = self._extension_rows.get(uuid)
+        if row is not None:
+            self.installed_list.select_row(row)
+            if self._narrow_mode:
+                self._detail_open = True
+                self._sync_detail_layout()
 
     def _on_switch_toggled(self, _sw: Gtk.Switch, state: bool, uuid: str) -> bool:
-        ok, msg = enable_extension(uuid) if state else disable_extension(uuid)
-        self.history_store.record(
-            category="extensions",
-            action="enable" if state else "disable",
-            target=uuid,
-            status="success" if ok else "failed",
-            detail=msg,
-        )
-        if not ok:
-            self._show_banner(msg, "error")
-        return False
+        switch = _sw
+        switch.set_sensitive(False)
+
+        def worker() -> None:
+            try:
+                ok, msg = enable_extension(uuid) if state else disable_extension(uuid)
+            except Exception as exc:
+                ok, msg = False, str(exc)
+            GLib.idle_add(finish, ok, msg)
+
+        def finish(ok: bool, msg: str) -> bool:
+            switch.set_sensitive(True)
+            handler = getattr(switch, "_ds_state_handler", None)
+            if handler is not None:
+                switch.handler_block(handler)
+            switch.set_active(state if ok else not state)
+            switch.set_state(state if ok else not state)
+            if handler is not None:
+                switch.handler_unblock(handler)
+            if not ok:
+                self._show_banner(msg, "error")
+            else:
+                for index, extension in enumerate(self.extensions):
+                    if extension.uuid == uuid:
+                        updated = replace(extension, enabled=state, state="ENABLED" if state else "DISABLED")
+                        self.extensions[index] = updated
+                        row = self._extension_rows.get(uuid)
+                        if row is not None:
+                            self._extension_by_row[row] = updated
+                        if self._selected_extension and self._selected_extension.uuid == uuid:
+                            self._selected_extension = updated
+                            self._render_extension_detail(updated)
+                        break
+            self.history_store.record(category="extensions", action="enable" if state else "disable",
+                                      target=uuid, status="success" if ok else "failed", detail=msg)
+            return GLib.SOURCE_REMOVE
+
+        threading.Thread(target=worker, daemon=True).start()
+        return True
 
     def _on_open_prefs(self, uuid: str) -> None:
         ok, msg = open_extension_prefs(uuid)
@@ -430,15 +613,15 @@ class ExtensionsPageController:
             )
         for item in items[:20]:
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-            row.get_style_context().add_class("kit-card")
+            row.get_style_context().add_class("ds-surface")
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             lbl = Gtk.Label(label=item.name, xalign=0, wrap=True)
             lbl.set_tooltip_text(item.uuid)
-            lbl.get_style_context().add_class("kit-card-title")
+            lbl.get_style_context().add_class("ds-card-title")
             box.pack_start(lbl, False, False, 0)
             if item.description:
                 dlbl = Gtk.Label(label=item.description, xalign=0)
-                dlbl.get_style_context().add_class("kit-muted")
+                dlbl.get_style_context().add_class("ds-secondary-text")
                 dlbl.set_line_wrap(True)
                 dlbl.set_lines(2)
                 box.pack_start(dlbl, False, False, 0)
@@ -524,7 +707,9 @@ class ExtensionsPageController:
         self.updates_list.show_all()
 
     def refresh_texts(self) -> None:
-        self.refresh_btn.set_label(self._tr("Yenile", "Refresh"))
+        self.refresh_btn.set_tooltip_text(self._tr("Yenile", "Refresh"))
+        self.refresh_btn.get_accessible().set_name(self._tr("Yenile", "Refresh"))
+        self.back_to_extensions.set_label(self._tr("‹ Geri", "‹ Back"))
         self.search_entry.set_placeholder_text(self._tr("Eklenti ara…", "Search extensions…"))
         self.discover_entry.set_placeholder_text(self._tr("GNOME kataloğunda ara…", "Search the GNOME catalog…"))
         self.discover_btn.set_label(self._tr("Ara", "Search"))

@@ -15,6 +15,7 @@ from studio.system_info.exporter import export_system_report
 from studio.system_info.models import SystemSnapshot
 from studio.system_info.presentation import desktop_name, device_model, session_name
 from studio.ui.components import information_row, section_title, settings_group
+from studio.ui.presentation import HardwareCard, SectionGroup
 
 
 def _fmt_gib(num_bytes: int) -> str:
@@ -84,12 +85,12 @@ class SystemInformationPageController:
             ("battery", self._tr("Batarya", "Battery")),
         ):
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-            card.get_style_context().add_class("kit-card")
+            card.get_style_context().add_class("ds-surface")
             card.set_margin_bottom(4)
             caption = Gtk.Label(label=label, xalign=0)
             caption.get_style_context().add_class("dim-label")
             value = Gtk.Label(label="—", xalign=0)
-            value.get_style_context().add_class("kit-card-title")
+            value.get_style_context().add_class("ds-card-title")
             value.set_ellipsize(3)  # Pango.EllipsizeMode.END without another import
             card.pack_start(caption, False, False, 0)
             card.pack_start(value, False, False, 0)
@@ -190,7 +191,7 @@ class SystemInformationPageController:
             else (self._tr("Algılanmadı", "Not detected") if not battery.present else unavailable)
         )
         identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
-        identity.get_style_context().add_class("kit-card")
+        identity.get_style_context().add_class("ds-surface")
         icon = Gtk.Image.new_from_icon_name("computer-symbolic", Gtk.IconSize.DIALOG)
         icon.set_pixel_size(38)
         identity.pack_start(icon, False, False, 0)
@@ -204,34 +205,65 @@ class SystemInformationPageController:
         identity.pack_start(labels, True, True, 0)
         self.content_box.pack_start(identity, False, False, 0)
 
-        cpu_rows = [
-            (tr("Model", "Model"), cpu.model or unknown),
-            (tr("Fiziksel / mantıksal çekirdek", "Physical / logical cores"), f"{cpu.physical_cores} / {cpu.logical_cores}"),
-        ]
+        battery_status = {
+            "charging": tr("Şarj oluyor", "Charging"),
+            "discharging": tr("Pille çalışıyor", "Discharging"),
+            "full": tr("Dolu", "Full"),
+            "not charging": tr("Şarj olmuyor", "Not charging"),
+        }.get(battery.status.lower(), unknown)
+        if not battery.present:
+            battery_status = tr("Batarya algılanmadı", "No battery detected")
+
+        # Device-specific cards keep the wide report scannable.  Each card has
+        # its own hierarchy and fact grid instead of four identical tables.
+        device_grid = Gtk.Grid(column_spacing=12, row_spacing=12)
+        device_grid.set_column_homogeneous(True)
+        device_grid.set_hexpand(True)
+
+        cpu_card = HardwareCard(tr("İşlemci", "Processor"), "cpu-symbolic", cpu.model or unknown,
+                                 tr("Gerçek donanım modeli", "Physical device model"))
+        cpu_card.add_fact(tr("Çekirdekler", "Cores"), f"{cpu.physical_cores} / {cpu.logical_cores}")
         if cpu.freq_mhz is not None:
-            cpu_rows.append((tr("Frekans", "Frequency"), f"{cpu.freq_mhz:.0f} MHz"))
+            cpu_card.add_fact(tr("Frekans", "Frequency"), f"{cpu.freq_mhz:.0f} MHz")
         if cpu.temperature_c is not None:
-            cpu_rows.append((tr("Sıcaklık", "Temperature"), f"{cpu.temperature_c:.1f} °C"))
-        self._group(tr("İşlemci", "Processor"), cpu_rows)
+            cpu_card.add_fact(tr("Sıcaklık", "Temperature"), f"{cpu.temperature_c:.1f} °C")
 
-        memory_section = self._group(tr("Bellek", "Memory"), [
-            (tr("Kullanılabilir", "Available"), _fmt_gib(memory.available_bytes) if memory.total_bytes else unavailable),
-        ])
-        if memory.total_bytes > 0:
-            memory_section.pack_start(self._usage_row(
-                tr("Kullanılan bellek", "Memory used"), memory.used_bytes, memory.total_bytes,
-            ), False, False, 0)
+        memory_card = HardwareCard(tr("Bellek", "Memory"), "memory-symbolic",
+                                   _fmt_gib(memory.total_bytes) if memory.total_bytes else unavailable,
+                                   tr("Toplam kapasite", "Total capacity"))
+        if memory.total_bytes:
+            memory_card.add_fact(tr("Kullanılan", "Used"), _fmt_gib(memory.used_bytes))
+            memory_card.add_fact(tr("Kullanılabilir", "Available"), _fmt_gib(memory.available_bytes))
+        memory_card.add_fact(tr("Takas", "Swap"), _fmt_gib(memory.swap_total_bytes) if memory.swap_total_bytes else unavailable)
 
-        graphics = []
-        for idx, gpu in enumerate(snap.gpus, start=1):
-            graphics.append((f"GPU {idx}", gpu.name))
+        gpu = snap.gpus[0] if snap.gpus else None
+        gpu_card = HardwareCard(tr("Grafik", "Graphics"), "video-display-symbolic",
+                                gpu.name if gpu else unavailable,
+                                tr("Algılanan GPU", "Detected GPU"))
+        if gpu:
             if gpu.driver:
-                graphics.append((tr("Sürücü", "Driver"), f"{gpu.driver} {gpu.driver_version}".strip()))
+                gpu_card.add_fact(tr("Sürücü", "Driver"), f"{gpu.driver} {gpu.driver_version}".strip())
             if gpu.vram_mb is not None:
-                graphics.append(("VRAM", f"{gpu.vram_mb} MiB"))
+                gpu_card.add_fact("VRAM", f"{gpu.vram_mb} MiB")
             if gpu.temperature_c is not None:
-                graphics.append((tr("Sıcaklık", "Temperature"), f"{gpu.temperature_c:.0f} °C"))
-        self._group(tr("Grafik", "Graphics"), graphics or [("GPU", unavailable)])
+                gpu_card.add_fact(tr("Sıcaklık", "Temperature"), f"{gpu.temperature_c:.0f} °C")
+        else:
+            gpu_card.add_fact(tr("Durum", "Status"), unavailable)
+
+        battery_card = HardwareCard(tr("Batarya", "Battery"), "battery-symbolic",
+                                    battery_status,
+                                    tr("Güç durumu", "Power status"))
+        if battery.present and battery.percentage is not None:
+            battery_card.add_fact(tr("Şarj", "Charge"), f"{battery.percentage:.0f}%")
+        if battery.health_pct is not None:
+            battery_card.add_fact(tr("Sağlık", "Health"), f"{battery.health_pct:.1f}%")
+
+        for index, card in enumerate((cpu_card, memory_card, gpu_card, battery_card)):
+            card.set_hexpand(True)
+            card.set_vexpand(True)
+            device_grid.attach(card, index % 2, index // 2, 1, 1)
+        self.content_box.pack_start(SectionGroup(tr("Donanım", "Hardware")), False, False, 0)
+        self.content_box.pack_start(device_grid, False, False, 0)
 
         if snap.storage:
             storage = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)

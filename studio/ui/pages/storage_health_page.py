@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import re
@@ -24,6 +25,7 @@ from studio.storage_health.models import HealthSnapshot, PhysicalDevice
 from studio.storage_health.service import StorageHealthService
 from studio.storage_health.smartctl import ATA_METRICS
 from studio.ui.components import compact_button, compact_toolbar, detail_panel, information_row, section_title, setting_row, settings_group, status_badge
+from studio.ui.presentation import HistoryChart, MetricCard, SelectableDriveCard, StatusRow, StudioPageHeader, UsageRing
 from zorin_ui.gtk3 import inline_banner, page_header
 
 _LOG = logging.getLogger(__name__)
@@ -135,6 +137,8 @@ class StorageHealthPageController:
         self._tab_key = "summary"
         self._history_metric = "temperature_c"
         self._history_days = "7"
+        self._drive_columns = 2
+        self._drive_layout_pending = False
         self._build()
 
     def _tr(self, turkish: str, english: str) -> str:
@@ -148,11 +152,11 @@ class StorageHealthPageController:
         self.export_button.connect("clicked", lambda _button: self._export_dialog())
         self.settings_button = compact_button("", "emblem-system-symbolic")
         self.settings_button.connect("clicked", lambda _button: self._monitor_dialog())
-        self.header = page_header(actions=compact_toolbar(self.refresh_button, self.export_button, self.settings_button))
+        self.header = StudioPageHeader(actions=(self.refresh_button, self.export_button, self.settings_button))
         self.container.pack_start(self.header, False, False, 0)
 
-        self.drive_choices = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
-                                         column_spacing=8, row_spacing=8, max_children_per_line=4)
+        self.drive_choices = Gtk.Grid(column_homogeneous=True, column_spacing=12, row_spacing=12)
+        self.drive_choices.set_hexpand(True)
         self.container.pack_start(self.drive_choices, False, False, 0)
         self.container.connect("size-allocate", self._on_resize)
 
@@ -168,7 +172,12 @@ class StorageHealthPageController:
         self.feedback.pack_start(self.feedback_label, True, True, 0)
         self.container.pack_start(self.feedback, False, False, 0)
         self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        self.container.pack_start(self.body, True, True, 0)
+        self.body_scroll = Gtk.ScrolledWindow()
+        self.body_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.body_scroll.set_propagate_natural_height(False)
+        self.body_scroll.set_min_content_height(1)
+        self.body_scroll.add(self.body)
+        self.container.pack_start(self.body_scroll, True, True, 0)
         self.refresh_texts()
 
     def _selected(self) -> PhysicalDevice | None:
@@ -426,48 +435,47 @@ class StorageHealthPageController:
 
     def _on_resize(self, _widget, allocation):
         if self.devices:
-            width = max(self.window.get_size().width, self.window.get_allocated_width()) if hasattr(self.window, "get_size") else 1024
-            compact = width < 700 or len(self.devices) > 4
-            self.drive_choices.set_visible(not compact)
-            self.selector.set_visible(compact)
-            if not compact and not self.drive_choices.get_children():
-                self._render_drive_choices()
+            width = allocation.width if allocation.width > 0 else self.container.get_allocated_width()
+            compact = width < 650 or len(self.devices) > 4
+            self.drive_choices.set_visible(len(self.devices) > 1 and not compact)
+            self.selector.set_visible(len(self.devices) > 1 and compact)
+            columns = 3 if width >= 1050 and len(self.devices) >= 3 else 2
+            if not compact and (columns != self._drive_columns or not self.drive_choices.get_children()) and not self._drive_layout_pending:
+                self._drive_layout_pending = True
+                GLib.idle_add(self._reflow_drive_choices)
+
+    def _reflow_drive_choices(self):
+        self._drive_layout_pending = False
+        self._render_drive_choices()
+        return GLib.SOURCE_REMOVE
 
     def _render_drive_choices(self):
         for child in self.drive_choices.get_children():
             self.drive_choices.remove(child)
-        for device in self.devices:
+        width = self.container.get_allocated_width()
+        columns = 3 if width >= 1050 and len(self.devices) >= 3 else 2
+        self._drive_columns = columns
+        for index, device in enumerate(self.devices if len(self.devices) > 1 else ()):
             snapshot = self.snapshots.get(device.identity)
-            card = Gtk.Button(relief=Gtk.ReliefStyle.NONE, can_focus=True)
-            card.get_style_context().add_class("studio-drive-choice")
-            if device.identity == self.selected_id:
-                card.get_style_context().add_class("selected")
-            content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, margin=8)
-            content.pack_start(Gtk.Image.new_from_icon_name("drive-harddisk-symbolic", Gtk.IconSize.DIALOG), False, False, 0)
-            labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-            labels.pack_start(Gtk.Label(label=device.model or device.name, xalign=0, ellipsize=3), False, False, 0)
             detail = f"{self._format(device.size_bytes, 'bytes')} · {self._drive_kind(device)}"
             if device.system_disk:
                 detail += " · " + self._tr("Sistem", "System")
-            labels.pack_start(Gtk.Label(label=detail, xalign=0), False, False, 0)
             status, role = self._state(snapshot)
-            status_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            icon = "emblem-ok-symbolic" if role == "success" else "dialog-warning-symbolic" if role in {"warning", "error"} else "dialog-question-symbolic"
-            status_row.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU), False, False, 0)
-            status_row.pack_start(Gtk.Label(label=status), False, False, 0)
             if snapshot and snapshot.temperature_c is not None:
-                status_row.pack_start(Gtk.Label(label=f"{snapshot.temperature_c:.0f} °C"), False, False, 0)
-            labels.pack_start(status_row, False, False, 0)
-            content.pack_start(labels, True, True, 0)
-            card.add(content)
+                detail += f" · {snapshot.temperature_c:.0f} °C"
+            card = SelectableDriveCard(device.model or device.name, detail, status,
+                                       selected=device.identity == self.selected_id,
+                                       on_select=lambda ident=device.identity: self._choose_drive(None, ident),
+                                       icon_name="drive-harddisk-solidstate-symbolic" if device.kind.casefold() in {"ssd", "nvme"} else "drive-harddisk-symbolic")
             card.set_tooltip_text(device.model or device.name)
-            card.connect("clicked", self._choose_drive, device.identity)
-            self.drive_choices.add(card)
+            card.set_hexpand(True)
+            self.drive_choices.attach(card, index % columns, index // columns, 1, 1)
         self.drive_choices.show_all()
-        width = max(self.window.get_size().width, self.window.get_allocated_width()) if hasattr(self.window, "get_size") else 1024
-        compact = width < 700 or len(self.devices) > 4
-        self.drive_choices.set_visible(bool(self.devices) and not compact)
-        self.selector.set_visible(bool(self.devices) and compact)
+        width = self.container.get_allocated_width()
+        compact = width < 650 or len(self.devices) > 4
+        multiple = len(self.devices) > 1
+        self.drive_choices.set_visible(multiple and not compact)
+        self.selector.set_visible(multiple and compact)
 
     def _populate_selector(self) -> None:
         self.selector.handler_block_by_func(self._select_drive)
@@ -495,21 +503,52 @@ class StorageHealthPageController:
         if value is None:
             return "—"
         if unit == "temperature":
-            return f"{value:.0f} °C"
+            return f"{self._number(value)} °C"
         if unit == "percent":
-            return self._tr(f"%{value:g}", f"{value:g}%")
+            number = self._number(value, 0 if float(value).is_integer() else 1)
+            return self._tr(f"%{number}", f"{number}%")
         if unit == "hours":
-            return f"{value:,} {self._tr('saat', 'h')}"
+            return f"{self._number(value)} {self._tr('saat', 'h')}"
         if unit == "seconds":
-            return f"{value:,} {self._tr('sn', 's')}"
+            return f"{self._number(value)} {self._tr('sn', 's')}"
         if unit == "minutes":
-            return f"{value:,} {self._tr('dk', 'min')}"
+            return f"{self._number(value)} {self._tr('dk', 'min')}"
         if unit == "bytes":
             for size, label in ((10**15, "PB"), (10**12, "TB"), (10**9, "GB"), (10**6, "MB")):
                 if value >= size:
-                    return f"{value / size:.2f} {label}"
-            return f"{value:,} B"
-        return f"{value:,}" if isinstance(value, (float, int)) else str(value)
+                    return f"{self._number(value / size, 2)} {label}"
+            return f"{self._number(value)} B"
+        return self._number(value) if isinstance(value, (float, int)) else str(value)
+
+    def _number(self, value: float | int, decimals: int = 0) -> str:
+        rendered = f"{value:,.{decimals}f}"
+        return rendered.translate(str.maketrans({",": "·", ".": ",", "·": "."})) if self.window.preferences.language == "tr" else rendered
+
+    def _axis_value(self, value: float, step: float, unit: str) -> str:
+        decimals = 0 if step >= 1 else min(4, max(1, math.ceil(-math.log10(step))))
+        if unit == "bytes":
+            for size, label in ((10**15, "PB"), (10**12, "TB"), (10**9, "GB"), (10**6, "MB")):
+                if max(abs(value), step) >= size:
+                    scaled_step = step / size
+                    digits = 0 if scaled_step >= 1 else min(4, max(1, math.ceil(-math.log10(scaled_step))))
+                    return f"{self._number(value / size, digits)} {label}"
+            return f"{self._number(value, decimals)} B"
+        suffix = {"temperature": " °C", "percent": "%", "hours": self._tr(" saat", " h")}.get(unit, "")
+        return f"{self._number(value, decimals)}{suffix}"
+
+    def _average_value(self, value: float, unit: str) -> str:
+        if unit == "temperature":
+            return f"{self._number(value, 1)} °C"
+        if unit == "percent":
+            number = self._number(value, 1)
+            return self._tr(f"%{number}", f"{number}%")
+        if unit in {"hours", "minutes", "seconds"}:
+            suffix = {"hours": self._tr("saat", "h"), "minutes": self._tr("dk", "min"),
+                      "seconds": self._tr("sn", "s")}[unit]
+            return f"{self._number(value, 1)} {suffix}"
+        if unit == "count":
+            return self._number(value, 1)
+        return self._format(value, unit)
 
     def _warning_text(self, code: str) -> str:
         if code in _WARNINGS:
@@ -563,7 +602,12 @@ class StorageHealthPageController:
 
     def _append_tab(self, notebook, keys, key, label, child):
         keys.append(key)
-        notebook.append_page(child, Gtk.Label(label=label))
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_propagate_natural_height(False)
+        scroller.set_min_content_height(1)
+        scroller.add(child)
+        notebook.append_page(scroller, Gtk.Label(label=label))
 
     def _render_details(self) -> None:
         for child in self.body.get_children():
@@ -572,12 +616,13 @@ class StorageHealthPageController:
         if drive is None:
             return
         snapshot = self.snapshots.get(drive.identity)
-        identity = detail_panel()
-        identity.set_orientation(Gtk.Orientation.HORIZONTAL)
-        icon = Gtk.Image.new_from_icon_name("drive-harddisk-symbolic", Gtk.IconSize.DIALOG)
+        identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        icon = Gtk.Image.new_from_icon_name("drive-harddisk-solidstate-symbolic" if drive.kind.casefold() in {"ssd", "nvme"} else "drive-harddisk-symbolic", Gtk.IconSize.DIALOG)
         identity.pack_start(icon, False, False, 0)
         identity_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        identity_text.pack_start(section_title(drive.model or drive.name), False, False, 0)
+        title = Gtk.Label(label=drive.model or drive.name, xalign=0)
+        title.get_style_context().add_class("ds-page-title")
+        identity_text.pack_start(title, False, False, 0)
         connection = f"{self._format(drive.size_bytes, 'bytes')} · {self._drive_kind(drive)}"
         if drive.transport:
             connection += " · " + drive.transport.upper()
@@ -588,7 +633,8 @@ class StorageHealthPageController:
             badge.set_halign(Gtk.Align.START)
             identity_text.pack_start(badge, False, False, 0)
         identity.pack_start(identity_text, True, True, 0)
-        self.body.pack_start(identity, False, False, 0)
+        if len(self.devices) == 1:
+            self.body.pack_start(identity, False, False, 0)
         notebook = Gtk.Notebook(scrollable=True)
         notebook.set_show_border(False)
         self.body.pack_start(notebook, True, True, 0)
@@ -624,28 +670,54 @@ class StorageHealthPageController:
         page = self._content_box()
         if snapshot is not None:
             state, role = self._state(snapshot)
-            metrics = [(self._tr("Genel sağlık", "Overall health"), state, role)]
+            page.pack_start(StatusRow(self._tr("Sürücü durumu", "Drive status"), state,
+                                      "danger" if role == "error" else role), False, False, 0)
             used = self._metric(snapshot, "percentage_used")
+            cards: list[Gtk.Widget] = []
             if used is not None:
-                metrics.append((self._tr("Tahmini kalan dayanıklılık", "Estimated remaining endurance"),
-                                self._format(max(0, 100 - used), "percent"), None))
-            for key in ("temperature_c", "data_written_bytes"):
+                remaining = max(0, 100 - used)
+                ring_text = self._format(remaining, "percent")
+                endurance = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+                endurance.get_style_context().add_class("ds-metric-card")
+                endurance.set_hexpand(True)
+                ring = UsageRing(remaining, ring_text, 96)
+                ring.set_valign(Gtk.Align.CENTER)
+                ring.get_style_context().add_class("ds-chart")
+                ring_labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+                ring_labels.set_valign(Gtk.Align.CENTER)
+                heading = Gtk.Label(label=self._tr("Tahmini dayanıklılık", "Estimated endurance"), xalign=0, wrap=True)
+                heading.get_style_context().add_class("ds-card-title")
+                ring_labels.pack_start(heading, False, False, 0)
+                consumed = self._format(used, "percent")
+                note = Gtk.Label(label=self._tr(f"Üretici tahmini · {consumed} tüketildi",
+                                                f"Manufacturer estimate · {consumed} consumed"), xalign=0, wrap=True)
+                note.get_style_context().add_class("ds-secondary-text")
+                ring_labels.pack_start(note, False, False, 0)
+                endurance.pack_start(ring, False, False, 0)
+                endurance.pack_start(ring_labels, True, True, 0)
+                cards.append(endurance)
+            temperature = self._metric(snapshot, "temperature_c")
+            if temperature is not None:
+                temperature_card = MetricCard(self._tr("Sıcaklık", "Temperature"), "sensors-temperature-symbolic",
+                                               self._format(temperature, "temperature"),
+                                               self._tr("Sürücü ölçümü", "Drive measurement"))
+                cards.append(temperature_card)
+            for key, icon in (("data_written_bytes", "document-save-symbolic"), ("power_on_hours", "preferences-system-time-symbolic")):
                 value = self._metric(snapshot, key)
                 if value is not None:
                     label, unit = self._label(key)
-                    metrics.append((label, self._format(value, unit), None))
-            flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
-                               column_spacing=8, row_spacing=8, max_children_per_line=4)
-            for label, value, role in metrics:
-                card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-                card.set_size_request(135, -1)
-                card.get_style_context().add_class("kit-card")
-                card.pack_start(Gtk.Label(label=label, xalign=0, wrap=True, max_width_chars=18), False, False, 0)
-                value_widget = status_badge(value, role) if role else section_title(value)
-                value_widget.set_halign(Gtk.Align.START)
-                card.pack_start(value_widget, False, False, 0)
-                flow.add(card)
-            page.pack_start(flow, False, False, 0)
+                    cards.append(MetricCard(label, icon, self._format(value, unit)))
+            if cards:
+                grid = Gtk.Grid(column_homogeneous=True, column_spacing=14, row_spacing=14)
+                grid.set_hexpand(True)
+                for index, card in enumerate(cards):
+                    card.set_hexpand(True)
+                    card.set_valign(Gtk.Align.FILL)
+                    grid.attach(card, index % 2, index // 2, 1, 1)
+                grid._ds_columns = 2
+                grid._ds_pending = False
+                grid.connect("size-allocate", self._reflow_metric_grid, cards)
+                page.pack_start(grid, False, False, 0)
             warnings = list(dict.fromkeys(self._warning_text(code) for code in snapshot.warnings))
             if warnings:
                 content = "\n".join(warnings)
@@ -676,29 +748,37 @@ class StorageHealthPageController:
             page.pack_start(Gtk.Label(label=self._tr("Bu disk henüz ölçülmedi.", "This drive has not been measured."),
                                       wrap=True, xalign=0), False, False, 0)
 
-        details = settings_group()
         kind = self._drive_kind(drive)
         interface = drive.transport.upper()
         type_label = f"{kind} · {interface}" if interface and interface.casefold() != kind.casefold() else kind
-        rows = [
+        device_rows = [
             (self._tr("Model", "Model"), drive.model or drive.name),
             (self._tr("Üretici", "Manufacturer"), drive.vendor),
             (self._tr("Kapasite", "Capacity"), self._format(drive.size_bytes, "bytes")),
             (self._tr("Tür ve arayüz", "Type and interface"), type_label),
-            (self._tr("Donanım yazılımı", "Firmware"), drive.firmware),
-            (self._tr("Aygıt yolu", "Device path"), drive.path),
             (self._tr("Sistem diski", "System drive"), self._tr("Evet", "Yes") if drive.system_disk else ""),
             (self._tr("Çıkarılabilir", "Removable"), self._tr("Evet", "Yes") if drive.removable else ""),
         ]
+        reliability_rows = []
         if snapshot is not None:
             if snapshot.status.value in {"healthy", "attention", "critical", "unsupported"}:
                 support = self._tr("Desteklenmiyor", "Unsupported") if snapshot.status.value == "unsupported" else self._tr("Destekleniyor", "Supported")
-                rows.append((self._tr("SMART desteği", "SMART support"), support))
-        for label, value in rows:
-            if value:
-                details.pack_start(information_row(label, value), False, False, 0)
-        page.pack_start(section_title(self._tr("Disk bilgileri", "Drive information")), False, False, 0)
-        page.pack_start(details, False, False, 0)
+                reliability_rows.append((self._tr("SMART desteği", "SMART support"), support))
+            for key in ("available_spare", "power_cycles", "media_errors"):
+                value = self._metric(snapshot, key)
+                if value is not None:
+                    label, unit = self._label(key)
+                    reliability_rows.append((label, self._format(value, unit)))
+        groups = Gtk.Grid(column_homogeneous=True, column_spacing=24, row_spacing=16)
+        groups.set_hexpand(True)
+        group_cards = [self._fact_group(self._tr("Cihaz bilgileri", "Device information"), device_rows),
+                       self._fact_group(self._tr("Kullanım ve güvenilirlik", "Usage and reliability"), reliability_rows)]
+        for column, group in enumerate(group_cards):
+            groups.attach(group, column, 0, 1, 1)
+        groups._ds_columns = 2
+        groups._ds_pending = False
+        groups.connect("size-allocate", self._reflow_metric_grid, group_cards)
+        page.pack_start(groups, False, False, 0)
         if snapshot and self._metric(snapshot, "percentage_used") is not None:
             page.pack_start(Gtk.Label(xalign=0, wrap=True, label=self._tr(
                 "Dayanıklılık üreticinin tahminidir. %100 tüketim, tek başına anlık arıza anlamına gelmez.",
@@ -709,6 +789,47 @@ class StorageHealthPageController:
             "SMART cannot predict every drive failure.",
         )), False, False, 0)
         return page
+
+    def _reflow_metric_grid(self, grid: Gtk.Grid, allocation, cards: list[Gtk.Widget],
+                            wide_columns: int = 2, narrow_columns: int = 1, breakpoint: int = 650) -> None:
+        columns = narrow_columns if allocation.width < breakpoint else wide_columns
+        if columns == grid._ds_columns or grid._ds_pending:
+            return
+        grid._ds_pending = True
+
+        def apply() -> bool:
+            grid._ds_pending = False
+            if columns == grid._ds_columns:
+                return GLib.SOURCE_REMOVE
+            for card in cards:
+                grid.remove(card)
+            for index, card in enumerate(cards):
+                grid.attach(card, index % columns, index // columns, 1, 1)
+            grid._ds_columns = columns
+            grid.show_all()
+            return GLib.SOURCE_REMOVE
+
+        GLib.idle_add(apply)
+
+    def _fact_group(self, title: str, rows: list[tuple[str, str]]) -> Gtk.Box:
+        group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
+        heading = Gtk.Label(label=title, xalign=0)
+        heading.get_style_context().add_class("ds-section-title")
+        group.pack_start(heading, False, False, 0)
+        for label, value in rows:
+            if not value:
+                continue
+            line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            key = Gtk.Label(label=label, xalign=0)
+            key.get_style_context().add_class("ds-secondary-text")
+            key.set_size_request(130, -1)
+            fact = Gtk.Label(label=value, xalign=0, wrap=True, selectable=True)
+            line.pack_start(key, False, False, 0)
+            line.pack_start(fact, True, True, 0)
+            group.pack_start(line, False, False, 0)
+        if not any(value for _, value in rows):
+            group.pack_start(Gtk.Label(label=self._tr("Ölçüm yok", "No measurement"), xalign=0), False, False, 0)
+        return group
 
     def _metric_page(self, snapshot):
         page = self._content_box()
@@ -793,10 +914,13 @@ class StorageHealthPageController:
     def _technical(self, drive, snapshot):
         page = self._content_box()
         serial = snapshot.raw.get("serial_number") or drive.serial
-        if isinstance(serial, str):
-            group = settings_group()
-            group.pack_start(information_row(self._tr("Seri numarası", "Serial number"), serial), False, False, 0)
-            page.pack_start(group, False, False, 0)
+        technical_group = settings_group()
+        technical_group.pack_start(information_row(self._tr("Aygıt yolu", "Device path"), drive.path), False, False, 0)
+        if drive.firmware:
+            technical_group.pack_start(information_row(self._tr("Donanım yazılımı", "Firmware"), drive.firmware), False, False, 0)
+        if isinstance(serial, str) and serial:
+            technical_group.pack_start(information_row(self._tr("Seri numarası", "Serial number"), serial), False, False, 0)
+        page.pack_start(technical_group, False, False, 0)
         text = Gtk.TextView(monospace=True, editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
         text.get_buffer().set_text(json.dumps(snapshot.raw, ensure_ascii=False, indent=2))
         scroll = Gtk.ScrolledWindow(min_content_height=300)
@@ -828,18 +952,61 @@ class StorageHealthPageController:
         period.set_active_id(self._history_days)
         metric.get_accessible().set_name(self._tr("Ölçüm türü", "Metric"))
         period.get_accessible().set_name(self._tr("Zaman aralığı", "Time range"))
-        page.pack_start(compact_toolbar(metric, period), False, False, 0)
-        chart = Gtk.DrawingArea(height_request=190)
-        label = Gtk.Label(xalign=0, wrap=True)
-        chart.get_accessible().set_name(self._tr("Ölçüm grafiği", "Measurement chart"))
-        page.pack_start(chart, False, False, 0)
-        page.pack_start(label, False, False, 0)
+        toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        metric.set_size_request(210, -1)
+        toolbar.pack_start(metric, False, False, 0)
+        toolbar.pack_start(period, False, False, 0)
+        delete_menu = Gtk.MenuButton()
+        delete_menu.set_image(Gtk.Image.new_from_icon_name("view-more-symbolic", Gtk.IconSize.BUTTON))
+        delete_menu.set_tooltip_text(self._tr("Geçmiş işlemleri", "History actions"))
+        delete_menu.get_accessible().set_name(self._tr("Geçmiş işlemleri", "History actions"))
+        popover = Gtk.Popover.new(delete_menu)
+        delete_action = Gtk.ModelButton(label=self._tr("Bu diskin geçmişini sil", "Delete this drive’s history"))
+        delete_action.connect("clicked", lambda _button: self._delete_history(drive))
+        popover.add(delete_action)
+        delete_action.show()
+        delete_menu.set_popover(popover)
+        toolbar.pack_end(delete_menu, False, False, 0)
+        page.pack_start(toolbar, False, False, 0)
+        chart_title = Gtk.Label(xalign=0)
+        chart_title.get_style_context().add_class("ds-section-title")
+        chart_title.set_no_show_all(True)
+        page.pack_start(chart_title, False, False, 0)
+        coverage = Gtk.Label(xalign=0, wrap=True)
+        coverage.get_style_context().add_class("ds-secondary-text")
+        coverage.set_no_show_all(True)
+        page.pack_start(coverage, False, False, 0)
+        chart_slot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        chart_slot.set_no_show_all(True)
+        page.pack_start(chart_slot, False, False, 0)
+        stats = Gtk.Grid(column_homogeneous=True, column_spacing=12, row_spacing=10)
+        stats.set_no_show_all(True)
+        stat_values = []
+        for index, (tr_label, en_label) in enumerate((("En düşük", "Low"), ("Ortalama", "Average"),
+                                                       ("En yüksek", "High"), ("Son ölçüm", "Latest"))):
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            heading = Gtk.Label(label=self._tr(tr_label, en_label), xalign=0)
+            heading.get_style_context().add_class("ds-secondary-text")
+            value = Gtk.Label(xalign=0)
+            value.get_style_context().add_class("ds-card-title")
+            box.pack_start(heading, False, False, 0)
+            box.pack_start(value, False, False, 0)
+            stats.attach(box, index, 0, 1, 1)
+            stat_values.append((box, value))
+        stats._ds_columns = 4
+        stats._ds_pending = False
+        stats.connect("size-allocate", self._reflow_metric_grid, [box for box, _ in stat_values], 4, 2, 650)
+        page.pack_start(stats, False, False, 0)
         points = []
+        point_state = Gtk.Label(xalign=0, wrap=True)
+        point_state.set_no_show_all(True)
+        page.pack_start(point_state, False, False, 0)
 
         def update(_control=None):
             key = self._history_metric = metric.get_active_id() or "temperature_c"
             days = self._history_days = period.get_active_id() or "7"
-            cutoff = datetime.now(timezone.utc) - timedelta(days=int(days)) if days != "0" else None
+            now = datetime.now(timezone.utc)
+            cutoff = now - timedelta(days=int(days)) if days != "0" else None
             points.clear()
             for record in rows:
                 value = record.get(key, (record.get("metrics") or {}).get(key))
@@ -850,70 +1017,55 @@ class StorageHealthPageController:
                 if type(value) in {int, float} and (cutoff is None or timestamp >= cutoff):
                     points.append((timestamp.timestamp(), value))
             points.sort()
-            chart.set_no_show_all(len(points) < 2)
-            chart.set_visible(len(points) >= 2)
-            if len(points) < 2:
-                label.set_text(self._tr("Grafik için en az iki ölçüm gerekir.", "At least two measurements are needed to draw a chart."))
+            for child in chart_slot.get_children():
+                chart_slot.remove(child)
+            chart_slot.set_visible(len(points) >= 2)
+            stats.set_visible(len(points) >= 2)
+            chart_title.set_visible(len(points) >= 2)
+            coverage.set_visible(len(points) >= 2)
+            point_state.set_visible(len(points) < 2)
+            if len(points) == 0:
+                point_state.set_text(self._tr("Bu aralıkta ölçüm yok.", "No measurements in this period."))
+            elif len(points) == 1:
+                point_state.set_text(self._tr("Tek ölçüm noktası · çizgi oluşturmak için ikinci ölçüm gerekir.",
+                                              "One measurement point · a second measurement is needed to draw a line."))
             else:
                 caption, unit = self._label(key)
                 values = [value for _, value in points]
-                first = datetime.fromtimestamp(points[0][0]).strftime("%Y-%m-%d %H:%M")
-                last = datetime.fromtimestamp(points[-1][0]).strftime("%Y-%m-%d %H:%M")
                 average = sum(values) / len(values)
-                label.set_text(self._tr(
-                    f"En düşük {self._format(min(values), unit)} · Ortalama {self._format(average, unit)} · En yüksek {self._format(max(values), unit)} · Son {self._format(values[-1], unit)}",
-                    f"Low {self._format(min(values), unit)} · Average {self._format(average, unit)} · High {self._format(max(values), unit)} · Latest {self._format(values[-1], unit)}",
-                ))
-                chart.queue_draw()
-
-        def draw(widget, cr):
-            if len(points) < 2:
-                return False
-            width, height = widget.get_allocated_width(), widget.get_allocated_height()
-            color = widget.get_style_context().get_color(Gtk.StateFlags.NORMAL)
-            values = [value for _, value in points]
-            minimum, maximum = min(values), max(values)
-            start, end = points[0][0], points[-1][0]
-            left, right, top, bottom = 72, width - 14, 12, height - 38
-            spread = maximum - minimum
-            padding = spread * 0.12 if spread else max(abs(maximum) * 0.06, 1)
-            low, high = minimum - padding, maximum + padding
-            cr.set_font_size(10)
-            cr.set_source_rgba(color.red, color.green, color.blue, 0.48)
-            for index in range(5):
-                ratio = index / 4
-                y = top + (bottom - top) * ratio
-                value = high - (high - low) * ratio
-                cr.move_to(left, y)
-                cr.line_to(right, y)
-                cr.stroke()
-                cr.move_to(2, y + 3)
-                cr.show_text(self._format(value, self._label(key)[1]))
-            cr.move_to(left, bottom + 18)
-            cr.show_text(datetime.fromtimestamp(start).strftime("%m-%d %H:%M"))
-            cr.move_to(max(left + 4, right - 90), bottom + 18)
-            cr.show_text(datetime.fromtimestamp(end).strftime("%m-%d %H:%M"))
-            cr.set_source_rgba(color.red, color.green, color.blue, 0.9)
-            cr.set_line_width(2)
-            for index, (timestamp, value) in enumerate(points):
-                x = left + (right - left) * (timestamp - start) / max(1e-6, end - start)
-                y = bottom - (bottom - top) * (value - low) / (high - low)
-                (cr.move_to if index == 0 else cr.line_to)(x, y)
-            cr.stroke()
-            for timestamp, value in points:
-                x = left + (right - left) * (timestamp - start) / max(1e-6, end - start)
-                y = bottom - (bottom - top) * (value - low) / (high - low)
-                cr.arc(x, y, 3, 0, 6.2832)
-                cr.fill()
-            return False
+                unit_label = {"temperature": "°C", "percent": "%", "bytes": self._format(max(values), unit).split()[-1],
+                              "count": self._tr("adet", "count")}.get(unit, self._tr("saat", "h") if unit == "hours" else unit)
+                chart_title.set_text(f"{caption} · {unit_label}")
+                domain_start = cutoff.timestamp() if cutoff is not None else points[0][0]
+                domain_end = now.timestamp() if cutoff is not None else points[-1][0]
+                if domain_end <= domain_start:
+                    domain_end = domain_start + 3600
+                date_fmt = "%d.%m %H:%M" if self.window.preferences.language == "tr" else "%m/%d %H:%M"
+                first_date = datetime.fromtimestamp(points[0][0]).astimezone().strftime(date_fmt)
+                last_date = datetime.fromtimestamp(points[-1][0]).astimezone().strftime(date_fmt)
+                range_name = period.get_active_text() or ""
+                coverage.set_text(self._tr(f"Seçilen aralık: {range_name} · Ölçümler: {first_date}–{last_date}",
+                                           f"Selected range: {range_name} · Measurements: {first_date}–{last_date}"))
+                for index, ((_, display), value) in enumerate(zip(stat_values, (min(values), average, max(values), values[-1]))):
+                    display.set_text(self._average_value(value, unit) if index == 1 else self._format(value, unit))
+                chart = HistoryChart(points.copy(), lambda value, u=unit: self._format(value, u),
+                                     self._tr("Disk ölçüm geçmişi", "Drive measurement history"),
+                                     lambda value: datetime.fromtimestamp(value).astimezone().strftime(
+                                         date_fmt), domain=(domain_start, domain_end),
+                                     axis_formatter=lambda value, step, u=unit: self._axis_value(value, step, u))
+                chart.get_style_context().add_class("ds-chart")
+                chart_slot.pack_start(chart, True, True, 0)
+                chart.show()
+                chart_slot.show()
+                for box, _value in stat_values:
+                    box.show_all()
+                stats.show()
+                chart_title.show()
+                coverage.show()
 
         metric.connect("changed", update)
         period.connect("changed", update)
-        chart.connect("draw", draw)
         update()
-        delete = Gtk.Button(label=self._tr("Bu diskin geçmişini sil", "Delete this drive’s history"), halign=Gtk.Align.START)
-        delete.connect("clicked", lambda _button: self._delete_history(drive))
-        page.pack_start(delete, False, False, 0)
         return page
 
     def _confirm(self, title: str, detail: str, action: str) -> bool:

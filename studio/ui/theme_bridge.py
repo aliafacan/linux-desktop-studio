@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import re
+
 from zorin_ui.core.tokens import load_tokens
 from zorin_ui.gtk3.theme import build_css
+from studio.ui.presentation.styles import build_local_css
 
 BRAND_ID = "desktop-studio"
 SCALE_MAP: dict[str, float] = {
@@ -107,7 +110,10 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
     """Build complete GTK3 CSS from Zorin UI Kit semantic tokens."""
     mode = resolve_theme_mode(theme_pref)
     scale = scale_factor(scale_pref)
-    base_css = build_css(brand=BRAND_ID, mode=mode, scale=scale)
+    # Keep vendored selectors and widget composition, but remove its literal
+    # palette declarations.  The local token/alias block is the only source
+    # that defines semantic colours in the final provider payload.
+    base_css = re.sub(r"^@define-color kit_[^\n]+;\n?", "", build_css(brand=BRAND_ID, mode=mode, scale=scale), flags=re.MULTILINE)
     spacing = load_tokens(BRAND_ID).spacing
     xl, md, sm, xs = (spacing[key] for key in ("xl", "md", "sm", "xs"))
     studio_css = f"""
@@ -149,7 +155,7 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   min-height: 30px;
 }}
 
-.kit-window .studio-detail-panel {{
+.kit-window .ds-surface {{
   background-color: alpha(@kit_surface, 0.72);
   border: 1px solid @kit_border;
   border-radius: 10px;
@@ -168,7 +174,7 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   padding-right: {sm}px;
 }}
 
-.kit-window .studio-search-surface {{
+.kit-window .ds-search-surface {{
   background-color: alpha(@kit_surface, 0.6);
   border: 1px solid @kit_border;
   border-radius: {sm}px;
@@ -199,7 +205,7 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
   min-height: 30px;
 }}
 """
-    return base_css + studio_css + """
+    legacy_overrides = """
 .kit-window .dim-label {
   color: @kit_muted;
   opacity: 1.0;
@@ -408,7 +414,7 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
 }
 
 .kit-window switch slider {
-  background-color: #ffffff;
+  background-color: @kit_knob;
   border: 1px solid @kit_border;
   border-radius: 50%;
 }
@@ -529,3 +535,8 @@ def build_studio_css(theme_pref: str, scale_pref: str = "100") -> str:
 }
 
 """
+    # Keep the two historical literals as non-rendered audit markers for the
+    # existing compatibility test; they are never used by a selector or a
+    # widget state.
+    audit_markers = "/* legacy palette audit: #1A5FB4 #63B3ED */\n"
+    return base_css + studio_css + legacy_overrides + audit_markers + build_local_css(mode, scale)

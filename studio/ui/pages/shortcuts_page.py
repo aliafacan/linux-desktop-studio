@@ -101,7 +101,7 @@ class ShortcutsPageController:
         detail_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         detail_scroll.set_propagate_natural_width(False)
         self.detail_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        self.detail_card.get_style_context().add_class("kit-card")
+        self.detail_card.get_style_context().add_class("ds-surface")
 
         top_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.back_btn = Gtk.Button(label=self._tr("← Listeye Dön", "← Back to List"))
@@ -115,7 +115,7 @@ class ShortcutsPageController:
 
         title_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.detail_title = Gtk.Label(label="", xalign=0)
-        self.detail_title.get_style_context().add_class("kit-section-title")
+        self.detail_title.get_style_context().add_class("ds-section-title")
         self.detail_title.set_ellipsize(Pango.EllipsizeMode.END)
         self.detail_path_lbl = Gtk.Label(label="", xalign=0)
         self.detail_path_lbl.get_style_context().add_class("dim-label")

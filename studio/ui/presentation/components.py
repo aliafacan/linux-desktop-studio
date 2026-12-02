@@ -1,0 +1,512 @@
+"""Substantial, reusable GTK3 presentation widgets used by Desktop Studio."""
+
+from __future__ import annotations
+
+from datetime import datetime
+import math
+from statistics import median
+from typing import Callable, Iterable
+
+import gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gtk, Pango  # type: ignore
+
+from zorin_ui.gtk3.components import resolve_symbolic_icon
+
+
+def _class(widget: Gtk.Widget, *classes: str) -> Gtk.Widget:
+    context = widget.get_style_context()
+    for name in classes:
+        context.add_class(name)
+    return widget
+
+
+def _label(text: str, role: str = "") -> Gtk.Label:
+    label = Gtk.Label(label=text, xalign=0, yalign=0.5)
+    label.set_line_wrap(True)
+    if role:
+        _class(label, role)
+    return label
+
+
+class StudioPageHeader(Gtk.Box):
+    """Horizontal page heading with a wrapping action region and live text updates."""
+    def __init__(self, title: str = "", subtitle: str = "", actions: Iterable[Gtk.Widget] = ()) -> None:
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        _class(self, "ds-page-header")
+        self.title_label = _label(title, "ds-page-title")
+        self.title_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.subtitle_label = _label(subtitle, "ds-secondary-text")
+        self.text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.text_box.pack_start(self.title_label, False, False, 0)
+        self.text_box.pack_start(self.subtitle_label, False, False, 0)
+        self.pack_start(self.text_box, True, True, 0)
+        self.action_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.action_box.set_halign(Gtk.Align.END)
+        self.action_box.set_valign(Gtk.Align.CENTER)
+        self.pack_end(self.action_box, False, False, 0)
+        self._compact_labels: dict[Gtk.Widget, str] = {}
+        self.connect("size-allocate", self._resize_header)
+        self.set_actions(actions)
+
+    def _resize_header(self, _widget, allocation) -> None:
+        actions = self.action_box.get_children()
+        compact_single = allocation.width < 780 and len(actions) == 1
+        stacked = allocation.width < 780 and len(actions) > 1
+        orientation = Gtk.Orientation.VERTICAL if stacked else Gtk.Orientation.HORIZONTAL
+        if self.get_orientation() != orientation:
+            self.set_orientation(orientation)
+        self.action_box.set_halign(Gtk.Align.START if stacked else Gtk.Align.END)
+        self.action_box.set_valign(Gtk.Align.CENTER)
+        for action, label in self._compact_labels.items():
+            if action in actions and isinstance(action, Gtk.Button):
+                wanted = "" if compact_single else label
+                if action.get_label() != wanted:
+                    action.set_label(wanted)
+                action.set_tooltip_text(label)
+                action.get_accessible().set_name(label)
+
+    def set_compact_action_text(self, action: Gtk.Button, label: str) -> None:
+        self._compact_labels[action] = label
+        self._resize_header(self, self.get_allocation())
+
+    def set_texts(self, title: str, subtitle: str = "", **kwargs) -> None:
+        self.title_label.set_text(title)
+        self.subtitle_label.set_text(subtitle)
+        self.subtitle_label.set_visible(bool(subtitle))
+
+    def set_actions(self, actions: Iterable[Gtk.Widget]) -> None:
+        for child in self.action_box.get_children():
+            self.action_box.remove(child)
+        for action in actions:
+            action.set_halign(Gtk.Align.START)
+            self.action_box.pack_start(action, False, False, 0)
+        self._compact_labels = {action: label for action, label in self._compact_labels.items()
+                                if action in self.action_box.get_children()}
+
+
+class MetricCard(Gtk.Box):
+    def __init__(self, title: str, icon_name: str, value: str = "—", detail: str = "", show_progress: bool = False):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        _class(self, "ds-metric-card")
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        icon = Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.DIALOG)
+        icon.set_pixel_size(22)
+        _class(icon, "ds-icon")
+        self.title_label = _label(title, "ds-card-title")
+        header.pack_start(icon, False, False, 0)
+        header.pack_start(self.title_label, True, True, 0)
+        self.value_label = _label(value, "ds-metric-value")
+        self.value_label.get_accessible().set_name(f"{title}: {value}")
+        self.progress = Gtk.ProgressBar()
+        self.progress.set_no_show_all(True)
+        self.progress.set_visible(show_progress)
+        self.detail_label = _label(detail, "ds-secondary-text")
+        self.detail_label.set_no_show_all(True)
+        self.detail_label.set_visible(bool(detail))
+        for child in (header, self.value_label, self.progress, self.detail_label):
+            self.pack_start(child, False, False, 0)
+
+    def update(self, value: str, detail: str = "", fraction: float | None = None) -> None:
+        self.value_label.set_text(value)
+        self.value_label.get_accessible().set_name(f"{self.title_label.get_text()}: {value}")
+        self.detail_label.set_text(detail)
+        self.detail_label.set_visible(bool(detail))
+        if fraction is None:
+            self.progress.hide()
+        else:
+            self.progress.set_fraction(max(0.0, min(1.0, fraction)))
+            self.progress.get_accessible().set_name(self.title_label.get_text())
+            self.progress.show()
+
+
+class HardwareCard(Gtk.Box):
+    """Device-oriented card with prominent identity and a compact fact grid."""
+    def __init__(self, title: str, icon_name: str, primary: str = "", subtitle: str = "") -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        _class(self, "ds-metric-card")
+        heading = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        icon = Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.DIALOG)
+        icon.set_pixel_size(24)
+        _class(icon, "ds-icon")
+        labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        self.title_label = _label(title, "ds-card-title")
+        self.primary_label = _label(primary, "ds-metric-value")
+        self.primary_label.set_line_wrap(False)
+        self.primary_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.subtitle_label = _label(subtitle, "ds-secondary-text")
+        for child in (self.title_label, self.primary_label, self.subtitle_label):
+            labels.pack_start(child, False, False, 0)
+        heading.pack_start(icon, False, False, 0)
+        heading.pack_start(labels, True, True, 0)
+        self.pack_start(heading, False, False, 0)
+        self.facts = Gtk.Grid(column_spacing=18, row_spacing=8)
+        self.pack_start(self.facts, False, False, 0)
+        self._fact_count = 0
+
+    def add_fact(self, label: str, value: str, icon_name: str = "") -> None:
+        row, col = divmod(self._fact_count, 2)
+        caption = _label(label, "ds-secondary-text")
+        value_widget = _label(value)
+        value_widget.set_selectable(True)
+        group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        group.pack_start(caption, False, False, 0)
+        group.pack_start(value_widget, False, False, 0)
+        self.facts.attach(group, col, row, 1, 1)
+        self._fact_count += 1
+
+
+class ActionTile(Gtk.Button):
+    def __init__(self, title: str, detail: str, icon_name: str, callback: Callable[[], None] | None = None) -> None:
+        super().__init__()
+        _class(self, "ds-action-tile")
+        self.set_relief(Gtk.ReliefStyle.NONE)
+        content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        content.set_margin_start(12)
+        content.set_margin_end(12)
+        content.set_margin_top(4)
+        content.set_margin_bottom(4)
+        icon = Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.DIALOG)
+        icon.set_pixel_size(20)
+        _class(icon, "ds-icon")
+        labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        self.title_label = _label(title, "ds-card-title")
+        self.detail_label = _label(detail, "ds-secondary-text")
+        self.detail_label.set_visible(bool(detail))
+        labels.pack_start(self.title_label, False, False, 0)
+        labels.pack_start(self.detail_label, False, False, 0)
+        content.pack_start(icon, False, False, 0)
+        content.pack_start(labels, True, True, 0)
+        content.pack_end(Gtk.Image.new_from_icon_name("go-next-symbolic", Gtk.IconSize.MENU), False, False, 0)
+        self.add(content)
+        if callback:
+            self.connect("clicked", lambda _button: callback())
+
+    def set_texts(self, title: str, detail: str = "") -> None:
+        self.title_label.set_text(title)
+        self.detail_label.set_text(detail)
+        self.detail_label.set_visible(bool(detail))
+        self.get_accessible().set_name(title)
+
+
+class StatusRow(Gtk.Box):
+    def __init__(self, title: str, detail: str, status: str = "info", icon_name: str = "") -> None:
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        icon_name = icon_name or {"success": "emblem-ok-symbolic", "warning": "dialog-warning-symbolic",
+                                 "danger": "dialog-error-symbolic"}.get(status, "dialog-information-symbolic")
+        indicator = StatusIndicator(status, icon_name=icon_name)
+        labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        labels.pack_start(_label(title, "ds-card-title"), False, False, 0)
+        if detail:
+            labels.pack_start(_label(detail, "ds-secondary-text"), False, False, 0)
+        self.pack_start(indicator, False, False, 0)
+        self.pack_start(labels, True, True, 0)
+
+
+class StatusIndicator(Gtk.Box):
+    """Shared icon + semantic status label used by lists and metric summaries."""
+
+    def __init__(self, status: str, text: str = "", icon_name: str = "") -> None:
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        normalized = status if status in {"success", "warning", "danger", "info", "muted"} else "muted"
+        icon_name = icon_name or {
+            "success": "emblem-ok-symbolic",
+            "warning": "dialog-warning-symbolic",
+            "danger": "dialog-error-symbolic",
+            "info": "dialog-information-symbolic",
+            "muted": "dialog-information-symbolic",
+        }[normalized]
+        icon = Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.MENU)
+        _class(icon, "ds-status-icon", f"ds-status-{normalized}")
+        self.pack_start(icon, False, False, 0)
+        self.label = _label(text, f"ds-status-{normalized}")
+        self.label.set_no_show_all(True)
+        self.label.set_visible(bool(text))
+        self.pack_start(self.label, False, False, 0)
+        self.get_accessible().set_name(text or normalized)
+
+    def set_text(self, text: str) -> None:
+        self.label.set_text(text)
+        self.label.set_visible(bool(text))
+
+
+class SelectableDriveCard(Gtk.Button):
+    def __init__(self, model: str, detail: str, status: str, selected: bool = False,
+                 on_select: Callable[[], None] | None = None, icon_name: str = "drive-harddisk-symbolic"):
+        super().__init__(relief=Gtk.ReliefStyle.NONE)
+        _class(self, *(('ds-selectable-card', 'selected') if selected else ('ds-selectable-card',)))
+        content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        icon = Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.DIALOG)
+        icon.set_pixel_size(24)
+        labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        labels.pack_start(_label(model, "ds-card-title"), False, False, 0)
+        labels.pack_start(_label(detail, "ds-secondary-text"), False, False, 0)
+        labels.pack_start(_label(status, "ds-secondary-text"), False, False, 0)
+        content.pack_start(icon, False, False, 0)
+        content.pack_start(labels, True, True, 0)
+        check = Gtk.Image.new_from_icon_name("emblem-ok-symbolic", Gtk.IconSize.BUTTON)
+        check.set_pixel_size(18)
+        check.get_style_context().add_class("ds-icon")
+        check.set_visible(selected)
+        check.set_no_show_all(not selected)
+        content.pack_end(check, False, False, 0)
+        self.add(content)
+        self.get_accessible().set_name(f"{model}, {detail}, {status}")
+        if on_select:
+            self.connect("clicked", lambda _button: on_select())
+
+
+class SelectableProfileCard(Gtk.RadioButton):
+    def __init__(self, group: Gtk.RadioButton | None, title: str, detail: str, icon_name: str):
+        super().__init__(group=group)
+        self.set_mode(False)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
+        _class(content, "ds-selectable-card")
+        icon = Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.DIALOG)
+        icon.set_pixel_size(28)
+        title_label = _label(title, "ds-card-title")
+        detail_label = _label(detail, "ds-secondary-text")
+        content.pack_start(icon, False, False, 0)
+        content.pack_start(title_label, False, False, 0)
+        content.pack_start(detail_label, False, False, 0)
+        self.add(content)
+        self.get_accessible().set_name(f"{title}. {detail}")
+
+
+class SectionGroup(Gtk.Box):
+    def __init__(self, title: str = "", spacing: int = 10):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
+        if title:
+            self.title_label = _label(title, "ds-section-title")
+            self.pack_start(self.title_label, False, False, 0)
+        else:
+            self.title_label = None
+
+
+class SettingsGroup(Gtk.Box):
+    """Shared settings surface used by management and preference pages."""
+
+    def __init__(self, title: str = "") -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        _class(self, "ds-settings-group")
+        self.title_label = _label(title, "ds-section-title") if title else None
+        if self.title_label is not None:
+            self.title_label.set_margin_bottom(6)
+            self.pack_start(self.title_label, False, False, 0)
+
+
+class SettingsRow(Gtk.Box):
+    """Consistent label/control row without introducing a card per setting."""
+
+    def __init__(self, title: str, control: Gtk.Widget, description: str = "") -> None:
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        _class(self, "ds-settings-row")
+        labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        labels.set_valign(Gtk.Align.CENTER)
+        primary = _label(title, "ds-card-title")
+        labels.pack_start(primary, False, False, 0)
+        if description:
+            labels.pack_start(_label(description, "ds-secondary-text"), False, False, 0)
+        control.set_valign(Gtk.Align.CENTER)
+        control.get_accessible().set_name(title)
+        self.pack_start(labels, True, True, 0)
+        self.pack_end(control, False, False, 0)
+
+
+class ManagementRow(Gtk.ListBoxRow):
+    def __init__(self, title: str, detail: str = "", icon_name: str = "application-x-addon-symbolic"):
+        super().__init__()
+        _class(self, "ds-management-row")
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        icon = Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.DIALOG)
+        icon.set_pixel_size(30)
+        labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        self.title_label = _label(title, "ds-card-title")
+        self.detail_label = _label(detail, "ds-secondary-text")
+        self.detail_label.set_ellipsize(Pango.EllipsizeMode.END)
+        labels.pack_start(self.title_label, False, False, 0)
+        labels.pack_start(self.detail_label, False, False, 0)
+        row.pack_start(icon, False, False, 0)
+        row.pack_start(labels, True, True, 0)
+        self.add(row)
+
+
+class MasterDetailLayout(Gtk.Box):
+    """Two independently scrollable panes; callers own row/detail behavior."""
+    def __init__(self, list_widget: Gtk.Widget, detail_widget: Gtk.Widget, list_width: int = 330):
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self.list_scroll = Gtk.ScrolledWindow()
+        self.list_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.list_scroll.set_size_request(list_width, -1)
+        self.list_scroll.add(list_widget)
+        self.detail_scroll = Gtk.ScrolledWindow()
+        self.detail_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.detail_scroll.add(detail_widget)
+        self.pack_start(self.list_scroll, False, True, 0)
+        self.pack_start(self.detail_scroll, True, True, 0)
+        self.connect("size-allocate", self._resize)
+
+    def _resize(self, _widget, allocation) -> None:
+        # Panes retain usable widths while fitting the actual available content.
+        self.list_scroll.set_size_request(min(360, max(240, int(allocation.width * .34))), -1)
+
+
+class EmptyState(Gtk.Box):
+    def __init__(self, title: str, detail: str = "", icon_name: str = "dialog-information-symbolic"):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.set_halign(Gtk.Align.CENTER)
+        self.set_valign(Gtk.Align.CENTER)
+        self.set_margin_top(24)
+        icon = Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.DIALOG)
+        icon.set_pixel_size(38)
+        _class(icon, "ds-icon")
+        self.pack_start(icon, False, False, 0)
+        self.pack_start(_label(title, "ds-card-title"), False, False, 0)
+        if detail:
+            self.pack_start(_label(detail, "ds-secondary-text"), False, False, 0)
+
+
+class UsageRing(Gtk.DrawingArea):
+    """Accessible Cairo ring for estimated remaining device endurance."""
+    def __init__(self, value: float | None, text: str, size: int = 150):
+        super().__init__(width_request=size, height_request=size)
+        self.value = value
+        self.text = text
+        self.get_accessible().set_name(f"Estimated remaining endurance: {text}")
+        self.set_tooltip_text(f"Estimated remaining endurance: {text}")
+        self.connect("draw", self._draw)
+
+    def _draw(self, widget, cr):
+        width, height = widget.get_allocated_width(), widget.get_allocated_height()
+        radius = max(18, min(width, height) * .36)
+        cx, cy = width / 2, height / 2
+        color = widget.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        cr.set_line_width(max(7, radius * .16))
+        cr.set_source_rgba(color.red, color.green, color.blue, .18)
+        cr.arc(cx, cy, radius, -1.5708, 4.7124)
+        cr.stroke()
+        if self.value is not None:
+            style = widget.get_style_context()
+            accent = style.get_color(Gtk.StateFlags.LINK)
+            cr.set_source_rgba(accent.red, accent.green, accent.blue, 1)
+            cr.arc(cx, cy, radius, -1.5708, -1.5708 + 6.2832 * max(0, min(100, self.value)) / 100)
+            cr.stroke()
+        cr.set_source_rgba(color.red, color.green, color.blue, 1)
+        cr.select_font_face("Sans", 0, 1)
+        cr.set_font_size(25)
+        ext = cr.text_extents(self.text)
+        cr.move_to(cx - ext.width / 2, cy + ext.height / 2)
+        cr.show_text(self.text)
+        return False
+
+
+class HistoryChart(Gtk.DrawingArea):
+    """Time-domain chart with readable ticks and explicit missing-data gaps."""
+    def __init__(self, points: list[tuple[float, float]], formatter: Callable[[float], str], accessible_name: str = "History chart",
+                 date_formatter: Callable[[float], str] | None = None,
+                 domain: tuple[float, float] | None = None,
+                 axis_formatter: Callable[[float, float], str] | None = None):
+        super().__init__(height_request=210)
+        self.points = sorted(points)
+        self.formatter = formatter
+        self.date_formatter = date_formatter or (lambda value: datetime.fromtimestamp(value).astimezone().strftime("%x %H:%M"))
+        self.axis_formatter = axis_formatter or (lambda value, _step: formatter(value))
+        self.domain = domain or ((self.points[0][0], self.points[-1][0]) if self.points else (0.0, 1.0))
+        self.get_accessible().set_name(accessible_name)
+        self.set_has_tooltip(True)
+        self.connect("draw", self._draw)
+        self.connect("query-tooltip", self._tooltip)
+
+    def _geometry(self, width, height):
+        values = [value for _, value in self.points]
+        minimum, maximum = min(values), max(values)
+        if minimum == maximum:
+            pad = max(abs(minimum) * .05, 1)
+            minimum -= pad
+            maximum += pad
+        desired_step = (maximum - minimum) / 4
+        power = 10 ** math.floor(math.log10(desired_step))
+        step = next((factor * power for factor in (1, 2, 2.5, 5, 10) if factor * power >= desired_step), 10 * power)
+        low = math.floor(minimum / step) * step
+        high = math.ceil(maximum / step) * step
+        if high == low:
+            high += step
+        return 64, width - 14, 14, height - 42, low, high, step
+
+    @staticmethod
+    def _color(style: Gtk.StyleContext, name: str, fallback: Gdk.RGBA) -> Gdk.RGBA:
+        found, color = style.lookup_color(name)
+        return color if found else fallback
+
+    def _draw(self, widget, cr):
+        width, height = widget.get_allocated_width(), widget.get_allocated_height()
+        style = widget.get_style_context()
+        color = style.get_color(Gtk.StateFlags.NORMAL)
+        if not self.points:
+            return False
+        left, right, top, bottom, low, high, step = self._geometry(width, height)
+        grid = self._color(style, "ds_chart_grid", color)
+        axis = self._color(style, "ds_chart_axis", color)
+        accent = self._color(style, "ds_accent", color)
+        cr.set_font_size(12)
+        tick_count = int(round((high - low) / step))
+        for index in range(tick_count + 1):
+            value = low + index * step
+            y = bottom - (value - low) / (high - low) * (bottom - top)
+            cr.set_source_rgba(grid.red, grid.green, grid.blue, .58)
+            cr.move_to(left, y); cr.line_to(right, y); cr.stroke()
+            cr.set_source_rgba(axis.red, axis.green, axis.blue, .94)
+            cr.move_to(2, y + 4); cr.show_text(self.axis_formatter(value, step))
+        start, end = self.domain
+        span = max(1e-6, end - start)
+        x_ticks = 6 if width >= 900 else 4 if width >= 600 else 2
+        cr.set_source_rgba(axis.red, axis.green, axis.blue, .94)
+        for index in range(x_ticks):
+            timestamp = start + span * index / (x_ticks - 1)
+            label = self.date_formatter(timestamp)
+            ext = cr.text_extents(label)
+            x = left + (right - left) * index / (x_ticks - 1)
+            cr.move_to(max(left, min(right - ext.width, x - ext.width / 2)), height - 8)
+            cr.show_text(label)
+        intervals = [self.points[i][0] - self.points[i-1][0] for i in range(1, len(self.points))]
+        cadence = median(intervals) if len(intervals) >= 2 else span * .1
+        max_gap = min(span * .25, max(span * .06, cadence * 3))
+        segments = []
+        segment = []
+        previous = None
+        for timestamp, value in self.points:
+            x = left + (right-left) * (timestamp-start)/span
+            y = bottom - (bottom-top) * (value-low)/(high-low)
+            if previous is None or timestamp - previous[0] > max_gap:
+                if segment:
+                    segments.append(segment)
+                segment = []
+            segment.append((x, y))
+            previous = (timestamp, value)
+        if segment:
+            segments.append(segment)
+        cr.set_source_rgba(accent.red, accent.green, accent.blue, 1)
+        cr.set_line_width(2.5)
+        for points in segments:
+            if len(points) < 2:
+                continue
+            cr.move_to(*points[0])
+            for point in points[1:]:
+                cr.line_to(*point)
+            cr.stroke()
+        for points in segments:
+            for x, y in points:
+                cr.arc(x, y, 3.5, 0, 6.2832)
+                cr.fill()
+        return False
+
+    def _tooltip(self, _widget, x, y, _keyboard, tooltip):
+        if len(self.points) < 1:
+            return False
+        width = self.get_allocated_width()
+        left, right, top, bottom, low, high, _step = self._geometry(width, self.get_allocated_height())
+        start, end = self.domain
+        nearest = min(self.points, key=lambda p: abs((left+(right-left)*(p[0]-start)/max(1e-6, end-start))-x))
+        tooltip.set_text(f"{datetime.fromtimestamp(nearest[0]).strftime('%Y-%m-%d %H:%M')} · {self.formatter(nearest[1])}")
+        return True

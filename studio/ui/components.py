@@ -63,45 +63,28 @@ def responsive_flowbox(*, spacing: int = 6, max_per_line: int = 8) -> Gtk.FlowBo
 
 def section_title(text: str) -> Gtk.Label:
     title = Gtk.Label(label=text, xalign=0, wrap=True)
-    title.get_style_context().add_class("kit-section-title")
+    title.get_style_context().add_class("ds-section-title")
     title.set_margin_top(4)
     title.set_margin_bottom(2)
     return title
 
 
 def settings_group() -> Gtk.Box:
-    group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-    group.get_style_context().add_class("studio-settings-group")
-    return group
+    # Compatibility helper: all settings pages now share the local Stage B
+    # presentation surface while retaining the historical import path.
+    from studio.ui.presentation import SettingsGroup
+    return SettingsGroup()
 
 
 def setting_row(title: str, control: Gtk.Widget, description: str = "") -> Gtk.Box:
-    row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-    row.get_style_context().add_class("studio-setting-row")
-
-    labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-    labels.set_valign(Gtk.Align.CENTER)
-    label = Gtk.Label.new_with_mnemonic(title)
-    label.set_xalign(0)
-    label.set_line_wrap(True)
-    label.set_mnemonic_widget(control)
-    labels.pack_start(label, False, False, 0)
-    if description:
-        detail = Gtk.Label(label=description, xalign=0, wrap=True)
-        detail.get_style_context().add_class("dim-label")
-        labels.pack_start(detail, False, False, 0)
-    control.set_valign(Gtk.Align.CENTER)
-    if control.get_can_focus():
-        control.get_accessible().set_name(label.get_text())
-    row.pack_start(labels, True, True, 0)
-    row.pack_end(control, False, False, 0)
-    return row
+    from studio.ui.presentation import SettingsRow
+    return SettingsRow(title, control, description)
 
 
 def detail_panel() -> Gtk.Box:
     """Quiet surface for the selected item's useful details and actions."""
     panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-    panel.get_style_context().add_class("studio-detail-panel")
+    panel.get_style_context().add_class("ds-surface")
     return panel
 
 
@@ -110,8 +93,9 @@ def information_row(title: str, value: str) -> Gtk.Box:
     row.get_style_context().add_class("studio-information-row")
     label = Gtk.Label(label=title, xalign=0, wrap=True)
     label.get_style_context().add_class("dim-label")
-    value_label = Gtk.Label(label=value, xalign=1, wrap=True, selectable=True)
+    value_label = Gtk.Label(label=value, xalign=0, wrap=True, selectable=True)
     value_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    label.set_size_request(160, -1)
     row.pack_start(label, False, False, 0)
-    row.pack_end(value_label, True, True, 0)
+    row.pack_start(value_label, True, True, 0)
     return row

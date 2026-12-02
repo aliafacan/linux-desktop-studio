@@ -388,9 +388,12 @@ class OperationProgressWindow(Gtk.Window):
         self._progress.set_fraction(1.0 if success else 0.0)
         self._progress.set_text(self._percent(100) if success else "")
         self._progress.set_show_text(success)
-        color = "#59d38c" if success else "#ff7f7f"
+        context = self._status_label.get_style_context()
+        context.remove_class("ds-status-success")
+        context.remove_class("ds-status-danger")
+        context.add_class("ds-status-success" if success else "ds-status-danger")
         self._status_label.set_markup(
-            f'<span foreground="{color}" weight="bold">{GLib.markup_escape_text(message)}</span>'
+            f'<b>{GLib.markup_escape_text(message)}</b>'
         )
         self._title_label.set_text(self._tr("Tamamlandı", "Complete") if success else self._tr("İşlem tamamlanamadı", "Operation failed"))
         self._close_btn.set_sensitive(True)
@@ -547,7 +550,7 @@ class IconSettingsWindow(Gtk.Window):
         self.header.get_style_context().add_class("kit-headerbar")
         self.header.set_show_close_button(True)
         self.header.set_decoration_layout(":minimize,maximize,close")
-        self.header.set_title("")
+        self.header.set_title("Desktop Studio")
         self.set_titlebar(self.header)
 
         root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -563,10 +566,11 @@ class IconSettingsWindow(Gtk.Window):
         brand_icon = Gtk.Image.new_from_icon_name(APP_ICON_NAME, Gtk.IconSize.DND)
         brand_icon.set_pixel_size(24)
         self._brand_box.pack_start(brand_icon, False, False, 0)
-        self.brand_label = Gtk.Label(label="Desktop Studio", xalign=0)
+        self.brand_label = Gtk.Label(label="Studio", xalign=0)
         self.brand_label.set_ellipsize(Pango.EllipsizeMode.END)
         self._brand_box.pack_start(self.brand_label, True, True, 0)
         self.sidebar_toggle.add(self._brand_box)
+        self.sidebar_toggle.get_accessible().set_name("Desktop Studio")
         self.sidebar_toggle.connect("clicked", self._on_sidebar_toggle)
         self.sidebar_outer.pack_start(self.sidebar_toggle, False, False, 0)
         self._nav_rows: list[Gtk.Box] = []
@@ -577,6 +581,7 @@ class IconSettingsWindow(Gtk.Window):
         self.sidebar_outer.pack_start(self.sidebar_scroller, True, True, 0)
 
         self.sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.sidebar.get_style_context().add_class("ds-sidebar-navigation")
         self.sidebar_scroller.add(self.sidebar)
         self.sidebar.set_focus_vadjustment(self.sidebar_scroller.get_vadjustment())
 
@@ -611,6 +616,7 @@ class IconSettingsWindow(Gtk.Window):
             self._nav_labels[item.key] = lbl
 
         main_area = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        main_area.get_style_context().add_class("ds-main-area")
         root.pack_start(main_area, True, True, 0)
         self.sourcedock_feedback = Gtk.InfoBar(show_close_button=True)
         self.sourcedock_feedback.set_no_show_all(True)
@@ -633,25 +639,44 @@ class IconSettingsWindow(Gtk.Window):
                 self._destination_tabs[item.key] = tabs
                 self.pages.add_named(tabs, item.key)
             for page_key in item.pages or (item.key,):
-                scroller = Gtk.ScrolledWindow()
-                scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-                self._page_scrollers[page_key] = scroller
                 page_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=_SPACING["lg"])
-                page_box.set_margin_top(_SPACING["lg"])
-                page_box.set_margin_bottom(_SPACING["xl"])
-                page_box.set_margin_start(_SPACING["xl"])
-                page_box.set_margin_end(_SPACING["xl"])
-                scroller.add(page_box)
-                if page_key in {"overview", "system_information", "desktop_settings", "power", "help"}:
-                    page_box.set_halign(Gtk.Align.CENTER)
-                    scroller.connect("size-allocate", self._fit_reading_page, page_box)
+                page_box.set_margin_top(0)
+                page_box.set_margin_bottom(0)
+                page_box.set_margin_start(0)
+                page_box.set_margin_end(0)
+                page_box.set_hexpand(True)
+                page_box.get_style_context().add_class("kit-content")
+                reading_page = page_key in {"overview", "system_information", "desktop_settings", "power", "help"}
+                if reading_page:
+                    page_widget = Gtk.ScrolledWindow()
+                    page_widget.get_style_context().add_class("ds-page-viewport")
+                    page_widget.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+                    page_widget.add(page_box)
+                    if page_widget.get_child() is not None:
+                        page_widget.get_child().get_style_context().add_class("ds-page-viewport-surface")
+                    page_box.set_halign(Gtk.Align.FILL)
+                    page_widget.connect("size-allocate", self._fit_reading_page, page_box)
+                else:
+                    # A non-scrolling viewport caps GTK's natural page request;
+                    # management controllers own their independent inner scroll areas.
+                    page_widget = Gtk.ScrolledWindow()
+                    page_widget.get_style_context().add_class("ds-page-viewport")
+                    page_widget.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.NEVER)
+                    page_widget.set_propagate_natural_width(False)
+                    page_widget.set_propagate_natural_height(False)
+                    page_widget.set_min_content_width(1)
+                    page_widget.set_min_content_height(1)
+                    page_widget.add(page_box)
+                    if page_widget.get_child() is not None:
+                        page_widget.get_child().get_style_context().add_class("ds-page-viewport-surface")
+                self._page_scrollers[page_key] = page_widget
                 self._page_builders[page_key] = page_box
                 if item.pages:
                     label = Gtk.Label()
                     self._tab_labels[page_key] = label
-                    tabs.append_page(scroller, label)
+                    tabs.append_page(page_widget, label)
                 else:
-                    self.pages.add_named(scroller, item.key)
+                    self.pages.add_named(page_widget, item.key)
             if item.pages:
                 tabs.connect("switch-page", self._on_destination_tab_changed, item.pages)
 
@@ -685,9 +710,10 @@ class IconSettingsWindow(Gtk.Window):
 
     @staticmethod
     def _fit_reading_page(_scroller: Gtk.ScrolledWindow, allocation: Gdk.Rectangle, page: Gtk.Box) -> None:
-        width = min(_READING_WIDTH, max(1, allocation.width - 2 * _SPACING["xl"] - 12))
-        if page.get_size_request()[0] != width:
-            page.set_size_request(width, -1)
+        # The child expands to the usable viewport; a width request here would
+        # become a window minimum after a previous, wider allocation.
+        if page.get_size_request()[0] != -1:
+            page.set_size_request(-1, -1)
 
     def _on_shell_mapped(self, _window: Gtk.Window) -> None:
         self._navigate_to(self._current_page_key)
@@ -699,10 +725,12 @@ class IconSettingsWindow(Gtk.Window):
         btn.set_relief(Gtk.ReliefStyle.NONE)
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         icon = Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.MENU)
+        icon.set_pixel_size(19)
         row.pack_start(icon, False, False, 0)
         lbl = Gtk.Label(xalign=0, wrap=True, max_width_chars=21)
         row.pack_start(lbl, True, True, 0)
         btn.add(row)
+        btn.set_size_request(-1, 38)
         self._nav_rows.append(row)
         return btn, lbl
 
@@ -728,7 +756,7 @@ class IconSettingsWindow(Gtk.Window):
         if page_key != "disk_health":
             self.disk_health_page.leave_page()
         self._current_page_key = page_key
-        self.header.set_title(self._nav_labels[destination_key].get_text())
+        self.header.set_title("Desktop Studio")
         for key, btn in self._nav_buttons.items():
             btn.handler_block_by_func(self._on_nav_clicked)
             btn.set_active(key == destination_key)
@@ -789,7 +817,7 @@ class IconSettingsWindow(Gtk.Window):
         return {"125": 280, "110": 252}.get(self.preferences.scale, 240)
 
     def _set_sidebar_compact(self, compact: bool) -> None:
-        target_width = 58 if compact else self._expanded_sidebar_width()
+        target_width = 20 if compact else self._expanded_sidebar_width()
         if self.sidebar_outer.get_size_request()[0] != target_width:
             self.sidebar_outer.set_size_request(target_width, -1)
         if compact == self._compact_sidebar:
@@ -805,10 +833,20 @@ class IconSettingsWindow(Gtk.Window):
         for widget in (self.brand_label, *self._nav_labels.values(), *self._nav_group_labels.values()):
             widget.set_no_show_all(compact)
             widget.set_visible(not compact)
+        for key, button in self._nav_buttons.items():
+            label = self._nav_labels.get(key)
+            accessible = label.get_text() if label is not None else key
+            button.set_tooltip_text(accessible if compact else None)
+            button.get_accessible().set_name(accessible)
+        if hasattr(self, "footer_settings_btn"):
+            label = self._nav_labels.get("settings")
+            accessible = label.get_text() if label is not None else t(self.preferences.language, "settings")
+            self.footer_settings_btn.set_tooltip_text(accessible)
+            self.footer_settings_btn.get_accessible().set_name(accessible)
 
     def _on_shell_size_allocate(self, _widget: Gtk.Widget, allocation: Gdk.Rectangle) -> None:
         width = allocation.width if allocation is not None and allocation.width > 0 else self.get_size()[0]
-        if width < _COMPACT_SIDEBAR_THRESHOLD:
+        if width < self._expanded_sidebar_width() + 650:
             self._set_sidebar_compact(True)
         elif self._sidebar_collapsed_override is not None:
             self._set_sidebar_compact(self._sidebar_collapsed_override)
@@ -817,7 +855,7 @@ class IconSettingsWindow(Gtk.Window):
         if hasattr(self, "shortcuts_page"):
             self.shortcuts_page.sync_responsive_mode()
         if hasattr(self, "permissions_page"):
-            self.permissions_page.sync_responsive_mode(width)
+            self.permissions_page.sync_responsive_mode(max(0, width - self.sidebar_outer.get_allocated_width()))
 
     def _on_header_search_changed(self, entry: Gtk.SearchEntry) -> None:
         query = entry.get_text().strip()
@@ -855,13 +893,13 @@ class IconSettingsWindow(Gtk.Window):
         self.help_header = page_header()
         container.pack_start(self.help_header, False, False, 0)
         identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
-        identity.get_style_context().add_class("kit-card")
+        identity.get_style_context().add_class("ds-surface")
         image = Gtk.Image.new_from_icon_name(APP_ICON_NAME, Gtk.IconSize.DIALOG)
         image.set_pixel_size(48)
         identity.pack_start(image, False, False, 0)
         product = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         title = Gtk.Label(label="Zorin Desktop Studio", xalign=0)
-        title.get_style_context().add_class("kit-section-title")
+        title.get_style_context().add_class("ds-section-title")
         product.pack_start(title, False, False, 0)
         product.pack_start(Gtk.Label(label=f"{APP_VERSION} · MIT", xalign=0), False, False, 0)
         identity.pack_start(product, True, True, 0)
@@ -1221,7 +1259,7 @@ class IconSettingsWindow(Gtk.Window):
         for link, label_key in self.help_links:
             link.set_label(t(language, label_key))
         destination = resolve_destination(self._current_page_key)
-        self.header.set_title(self._nav_labels[destination.key].get_text())
+        self.header.set_title("Desktop Studio")
 
         self.set_title("Desktop Studio")
         if hasattr(self, "icon_page_header"):

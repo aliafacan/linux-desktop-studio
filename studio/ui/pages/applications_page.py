@@ -77,7 +77,7 @@ class ApplicationsPageController:
         self.container.pack_start(self.error_box, False, False, 0)
 
         toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        toolbar.get_style_context().add_class("studio-search-surface")
+        toolbar.get_style_context().add_class("ds-surface")
         toolbar.set_margin_top(2)
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Uygulama veya paket kimliği ara...", "Search app or package ID..."))
@@ -105,9 +105,13 @@ class ApplicationsPageController:
         toolbar.pack_start(chip_flow, False, False, 0)
         self.container.pack_start(toolbar, False, False, 0)
 
+        self.split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self.split.set_vexpand(True)
+        self.split.connect("size-allocate", self._on_split_allocate)
+        self.container.pack_start(self.split, True, True, 0)
+
         self.stack = Gtk.Stack()
         self.stack.set_vexpand(True)
-        self.container.pack_start(self.stack, True, True, 0)
 
         scroller = Gtk.ScrolledWindow()
         scroller.set_min_content_height(240)
@@ -123,10 +127,14 @@ class ApplicationsPageController:
 
         # Detail Panel (shown only when an app is selected)
         self.detail_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.detail_card.get_style_context().add_class("studio-detail-panel")
+        self.detail_card.get_style_context().add_class("ds-surface")
+        self.detail_card.set_margin_start(12)
+        self.detail_card.set_margin_end(2)
+        self.detail_card.set_margin_top(2)
+        self.detail_card.set_margin_bottom(2)
 
         self.detail_title = Gtk.Label(xalign=0)
-        self.detail_title.get_style_context().add_class("kit-section-title")
+        self.detail_title.get_style_context().add_class("ds-section-title")
         self.detail_card.pack_start(self.detail_title, False, False, 0)
 
         self.detail_summary = Gtk.Label(xalign=0, wrap=True)
@@ -167,10 +175,23 @@ class ApplicationsPageController:
         detail_actions.add(self.sd_remove_btn)
 
         self.detail_card.pack_start(detail_actions, False, False, 0)
-        self.container.pack_start(self.detail_card, False, False, 0)
+        self.split.pack1(self.stack, True, False)
+        self.split.pack2(self.detail_card, True, False)
         self.detail_card.show_all()
         self.detail_card.set_no_show_all(True)
         self.detail_card.hide()
+
+    def _on_split_allocate(self, _widget: Gtk.Widget, allocation: Gtk.Allocation) -> None:
+        """Use the same master/detail proportions as Extensions at usable widths."""
+        narrow = allocation.width < 780
+        orientation = Gtk.Orientation.VERTICAL if narrow else Gtk.Orientation.HORIZONTAL
+        if self.split.get_orientation() != orientation:
+            self.split.set_orientation(orientation)
+            self.split.set_position(0 if narrow else int(allocation.width * 0.58))
+        elif not narrow and self.split.get_position() <= 0:
+            self.split.set_position(int(allocation.width * 0.58))
+        if narrow and self.selected_app is not None:
+            self.split.set_position(0)
 
     def refresh_texts(self) -> None:
         self.header.set_texts(
@@ -316,6 +337,7 @@ class ApplicationsPageController:
 
         for app, is_auto in filtered:
             row = Gtk.ListBoxRow()
+            row.get_style_context().add_class("ds-management-row")
             row._app_item = app  # type: ignore[attr-defined]
             hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
             icon = self._build_app_icon(app.icon)
@@ -323,6 +345,7 @@ class ApplicationsPageController:
 
             col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             name_lbl = Gtk.Label(label=self._name(app), xalign=0)
+            name_lbl.get_style_context().add_class("ds-card-title")
             name_lbl.set_ellipsize(Pango.EllipsizeMode.END)
             col.pack_start(name_lbl, False, False, 0)
 
@@ -332,6 +355,7 @@ class ApplicationsPageController:
             sub.set_tooltip_text(pkg_str)
             sub.set_ellipsize(Pango.EllipsizeMode.END)
             sub.get_style_context().add_class("dim-label")
+            sub.get_style_context().add_class("ds-secondary-text")
             col.pack_start(sub, False, False, 0)
             hbox.pack_start(col, True, True, 0)
 
@@ -354,6 +378,10 @@ class ApplicationsPageController:
         self.listbox.show_all()
         if selected_row is not None:
             self.listbox.select_row(selected_row)
+        elif self.listbox.get_children() and self.container.get_realized():
+            # Keep the detail pane useful on first load while preserving an
+            # explicit selection when filters or deep links are active.
+            self.listbox.select_row(self.listbox.get_children()[0])
         self.stack.set_visible_child_name("list")
 
     def _build_app_icon(self, icon_name: str) -> Gtk.Image:

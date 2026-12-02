@@ -141,6 +141,31 @@ class MaintenancePageController:
     def _render(self) -> None:
         self._clear_box(self.content_box)
 
+        # Keep the health summary factual: it is a count of collected checks,
+        # never a synthetic score.
+        counts = {"ok": 0, "warning": 0, "error": 0, "unchecked": 0}
+        for check in self.checks:
+            counts[check.status if check.status in counts else "unchecked"] += 1
+        summary = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        summary.set_homogeneous(True)
+        for key, tr_label, en_label, role in (
+            ("ok", "Başarılı", "Passed", "success"),
+            ("warning", "Dikkat", "Attention", "warning"),
+            ("error", "Başarısız", "Failed", "danger"),
+            ("unchecked", "Denetlenmedi", "Not checked", "muted"),
+        ):
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            card.get_style_context().add_class("ds-metric-card")
+            title = Gtk.Label(label=self._tr(tr_label, en_label), xalign=0)
+            title.get_style_context().add_class("ds-card-title")
+            value = Gtk.Label(label=str(counts[key]), xalign=0)
+            value.get_style_context().add_class("ds-metric-value")
+            value.get_style_context().add_class(f"ds-status-{role}")
+            card.pack_start(title, False, False, 0)
+            card.pack_start(value, False, False, 0)
+            summary.pack_start(card, True, True, 0)
+        self.content_box.pack_start(summary, False, False, 0)
+
         h_card = settings_group()
         self.content_box.pack_start(section_title(self._tr("Sistem Durumu", "System Health")), False, False, 0)
 

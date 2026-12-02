@@ -138,7 +138,7 @@ class ProfilesPageController:
             child.show_all()
 
         self.detail_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.detail_box.get_style_context().add_class("studio-detail-panel")
+        self.detail_box.get_style_context().add_class("ds-surface")
         self.container.pack_start(self.detail_box, False, False, 0)
 
     def refresh_texts(self) -> None:
