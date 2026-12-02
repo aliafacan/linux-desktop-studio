@@ -387,10 +387,12 @@ class ExtensionsPageController:
             folder.connect("clicked", lambda _b, p=ext.path: subprocess.Popen(["xdg-open", p]))
             actions.pack_start(folder, False, False, 0)
         if ext.scope == "user":
-            remove = Gtk.Button(label=self._tr("Kaldır", "Remove"))
-            remove.get_style_context().add_class("destructive-action")
-            remove.connect("clicked", lambda _b, e=ext: self._on_uninstall_clicked(e))
-            actions.pack_start(remove, False, False, 0)
+            detail_more = OverflowMenuButton(
+                [(self._tr("Kaldır", "Remove"), lambda e=ext: self._on_uninstall_clicked(e), True, True)],
+                tooltip=self._tr("Diğer eylemler", "More actions"),
+                accessible_name=self._tr(f"{ext.name} eylemleri", f"Actions for {ext.name}"),
+            )
+            actions.pack_start(detail_more, False, False, 0)
         self.extension_detail.pack_start(actions, False, False, 0)
         technical = Gtk.Expander(label=self._tr("Teknik ayrıntılar", "Technical details"))
         technical_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=6)
