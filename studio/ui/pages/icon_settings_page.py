@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+from studio.ui.presentation import StudioPageHeader
+
 import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gtk
-
-from zorin_ui.gtk3 import page_header
 
 from i18n import t
 from studio.ui.components import section_title, settings_group
@@ -30,7 +30,7 @@ class IconSettingsPageController:
         return tr_text if self._lang() == "tr" else en_text
 
     def _build_ui(self) -> None:
-        self.header = page_header(
+        self.header = StudioPageHeader(
             t(self._lang(), "nav_icon_settings"),
             t(self._lang(), "subtitle"),
         )

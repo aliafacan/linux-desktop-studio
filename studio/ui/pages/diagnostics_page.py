@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from studio.ui.presentation import StudioPageHeader
+
 from pathlib import Path
 import threading
 import gi
@@ -9,7 +11,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango
 
-from zorin_ui.gtk3 import empty_state, page_header
+from zorin_ui.gtk3 import empty_state
 
 from studio.core.app_inventory import detect_broken_desktop_entries, desktop_id_for_app
 from studio.core.atomic_io import atomic_write_text
@@ -70,7 +72,7 @@ class DiagnosticsPageController:
         self.scan_btn.connect("clicked", lambda _b: self.reload_async())
         actions.pack_start(self.scan_btn, False, False, 0)
 
-        self.header = page_header(
+        self.header = StudioPageHeader(
             self._tr("Tanılama ve Günlükler", "Diagnostics & Logs"),
             self._tr(
                 "Başlangıç, servis ve masaüstü sorunlarını yapılandırılmış olarak inceleyin; kullanıcı günlüklerini sorgulayın.",

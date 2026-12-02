@@ -8,7 +8,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk, Pango  # type: ignore
 
-from zorin_ui.gtk3 import inline_banner, page_header
+from zorin_ui.gtk3 import inline_banner
 
 from studio.core.history import ActionHistoryStore
 from studio.permissions.flatpak import (
@@ -20,7 +20,7 @@ from studio.permissions.flatpak import (
 )
 from studio.permissions.models import FlatpakAppEntry, FlatpakPermissionsSnapshot
 from studio.ui.components import detail_panel, information_row, settings_group, status_badge
-from studio.ui.presentation import EmptyState
+from studio.ui.presentation import EmptyState, StudioPageHeader
 
 
 class PermissionsPageController:
@@ -89,7 +89,7 @@ class PermissionsPageController:
         self.refresh_btn.connect("clicked", lambda _b: self.reload_async())
         actions.pack_start(self.refresh_btn, False, False, 0)
 
-        self.header = page_header(
+        self.header = StudioPageHeader(
             self._tr("Flatpak Uygulama İzinleri", "Flatpak Application Permissions"),
             self._tr(
                 "Kurulu Flatpak uygulamalarının izinlerini inceleyin ve kullanıcı izinlerini düzenleyin.",
@@ -104,7 +104,32 @@ class PermissionsPageController:
 
         split = self.split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         split.set_vexpand(True)
-        self.container.pack_start(split, True, True, 0)
+        self.responsive = Gtk.Stack()
+        self.responsive.set_homogeneous(False)
+        self.responsive.set_vhomogeneous(False)
+        self.container.pack_start(self.responsive, True, True, 0)
+        wide_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        wide_box.pack_start(split, True, True, 0)
+        self.responsive.add_named(wide_box, "wide")
+        self.mobile_stack = Gtk.Stack()
+        self.mobile_stack.set_homogeneous(False)
+        self.mobile_stack.set_vhomogeneous(False)
+        self.mobile_list_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.mobile_detail_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.mobile_detail_scroll = Gtk.ScrolledWindow()
+        self.mobile_detail_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.mobile_detail_scroll.set_min_content_height(1)
+        self.mobile_back = Gtk.Button(
+            label=self._tr("Uygulama listesine dön", "Back to applications"),
+            image=Gtk.Image.new_from_icon_name("go-previous-symbolic", Gtk.IconSize.BUTTON),
+        )
+        self.mobile_back.set_halign(Gtk.Align.START)
+        self.mobile_back.connect("clicked", lambda _button: self.mobile_stack.set_visible_child_name("list"))
+        self.mobile_detail_page.pack_start(self.mobile_back, False, False, 0)
+        self.mobile_detail_page.pack_start(self.mobile_detail_scroll, True, True, 0)
+        self.mobile_stack.add_named(self.mobile_list_page, "list")
+        self.mobile_stack.add_named(self.mobile_detail_page, "detail")
+        self.responsive.add_named(self.mobile_stack, "mobile")
 
         # Left pane: apps list
         left = self.app_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -144,15 +169,35 @@ class PermissionsPageController:
         self.detail_box.set_margin_top(2)
         split.pack2(self.detail_box, True, False)
         self._render_details()
+        self._mobile_mode = False
+        self._set_mobile_mode(False)
+
+    def _set_mobile_mode(self, narrow: bool) -> None:
+        if narrow == self._mobile_mode and self.responsive.get_visible_child_name() == ("mobile" if narrow else "wide"):
+            return
+        if narrow:
+            self.split.remove(self.app_pane)
+            self.split.remove(self.detail_box)
+            self.mobile_list_page.pack_start(self.app_pane, True, True, 0)
+            self.mobile_detail_scroll.add(self.detail_box)
+            self.responsive.set_visible_child_name("mobile")
+            self.mobile_stack.set_visible_child_name("detail" if self.selected_app is not None else "list")
+        else:
+            if self.app_pane.get_parent() is self.mobile_list_page:
+                self.mobile_list_page.remove(self.app_pane)
+            if self.detail_box.get_parent() is self.mobile_detail_scroll:
+                self.mobile_detail_scroll.remove(self.detail_box)
+            self.split.pack1(self.app_pane, False, False)
+            self.split.pack2(self.detail_box, True, False)
+            self.responsive.set_visible_child_name("wide")
+        self._mobile_mode = narrow
 
     def sync_responsive_mode(self, width: int) -> None:
-        orientation = Gtk.Orientation.VERTICAL if width < 900 else Gtk.Orientation.HORIZONTAL
-        if self.split.get_orientation() != orientation:
-            self.split.set_orientation(orientation)
-            self.split.set_position(0 if orientation == Gtk.Orientation.VERTICAL else max(280, int(width * 0.60)))
-            self.app_pane.set_size_request(-1 if orientation == Gtk.Orientation.VERTICAL else 280, -1)
-            self.detail_box.set_margin_start(0 if orientation == Gtk.Orientation.VERTICAL else 12)
-        elif orientation == Gtk.Orientation.HORIZONTAL and self.split.get_position() <= 0:
+        narrow = width < 780
+        self._set_mobile_mode(narrow)
+        self.app_pane.set_size_request(-1 if narrow else 280, -1)
+        self.detail_box.set_margin_start(0 if narrow else 12)
+        if not narrow and self.split.get_position() <= 0:
             self.split.set_position(max(280, int(width * 0.60)))
 
     def _clear_box(self, box: Gtk.Box) -> None:
@@ -288,6 +333,8 @@ class PermissionsPageController:
         self.selected_snapshot = None
         self._render_details()
         self._load_permissions_async(entry.app_id)
+        if self._mobile_mode:
+            self.mobile_stack.set_visible_child_name("detail")
 
     def _load_permissions_async(self, app_id: str) -> None:
         def worker() -> None:

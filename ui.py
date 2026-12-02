@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from studio.ui.presentation import StudioPageHeader
+
 from collections.abc import Callable
 from datetime import datetime
 import logging
@@ -627,6 +629,7 @@ class IconSettingsWindow(Gtk.Window):
         main_area.pack_start(self.sourcedock_feedback, False, False, 0)
         self.pages = Gtk.Stack()
         self.pages.set_homogeneous(False)
+        self.pages.set_vhomogeneous(False)
         main_area.pack_start(self.pages, True, True, 0)
 
         self._page_builders: dict[str, Gtk.Box] = {}
@@ -635,6 +638,7 @@ class IconSettingsWindow(Gtk.Window):
             if item.pages:
                 tabs = Gtk.Notebook(scrollable=True, name=item.key)
                 tabs.set_show_border(False)
+                tabs.set_size_request(1, 1)
                 tabs.get_style_context().add_class("studio-destination")
                 self._destination_tabs[item.key] = tabs
                 self.pages.add_named(tabs, item.key)
@@ -664,6 +668,10 @@ class IconSettingsWindow(Gtk.Window):
                     page_widget.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.NEVER)
                     page_widget.set_propagate_natural_width(False)
                     page_widget.set_propagate_natural_height(False)
+                    # Management pages own their scrolling.  Keep their
+                    # notebook tab's minimum request small so an inactive
+                    # tab cannot enlarge the application window.
+                    page_widget.set_size_request(1, 1)
                     page_widget.set_min_content_width(1)
                     page_widget.set_min_content_height(1)
                     page_widget.add(page_box)
@@ -856,6 +864,8 @@ class IconSettingsWindow(Gtk.Window):
             self.shortcuts_page.sync_responsive_mode()
         if hasattr(self, "permissions_page"):
             self.permissions_page.sync_responsive_mode(max(0, width - self.sidebar_outer.get_allocated_width()))
+        if hasattr(self, "applications_page"):
+            self.applications_page.sync_responsive_mode(max(0, width - self.sidebar_outer.get_allocated_width()))
 
     def _on_header_search_changed(self, entry: Gtk.SearchEntry) -> None:
         query = entry.get_text().strip()
@@ -881,7 +891,7 @@ class IconSettingsWindow(Gtk.Window):
 
     def _build_placeholder_page(self, page_key: str, icon_name: str) -> None:
         container = self._page_builders[page_key]
-        header = page_header()
+        header = StudioPageHeader()
         container.pack_start(header, False, False, 0)
         holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         container.pack_start(holder, True, True, 0)
@@ -890,7 +900,7 @@ class IconSettingsWindow(Gtk.Window):
         self._placeholder_widgets[page_key] = (header, holder, icon_name)
 
     def _build_help_page(self, container: Gtk.Box) -> None:
-        self.help_header = page_header()
+        self.help_header = StudioPageHeader()
         container.pack_start(self.help_header, False, False, 0)
         identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
         identity.get_style_context().add_class("ds-surface")

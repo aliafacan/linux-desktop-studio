@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from studio.ui.presentation import StudioPageHeader
+
 import threading
 from typing import Any
 import gi
@@ -9,7 +11,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # type: ignore
 
-from zorin_ui.gtk3 import empty_state, inline_banner, page_header, resolve_symbolic_icon
+from zorin_ui.gtk3 import empty_state, inline_banner, resolve_symbolic_icon
 
 from i18n import translate_desktop_settings_error
 from studio.core.history import ActionHistoryStore
@@ -127,7 +129,7 @@ class DesktopSettingsPageController:
         self.refresh_btn.connect("clicked", lambda _b: self.reload_async())
         actions.pack_start(self.refresh_btn, False, False, 0)
 
-        self.header = page_header(
+        self.header = StudioPageHeader(
             self._tr("Masaüstü Ayarları", "Desktop Settings"),
             self._tr(
                 "Görünümü, pencere davranışını ve giriş aygıtlarını yapılandırın.",

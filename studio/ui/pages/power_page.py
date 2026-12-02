@@ -8,7 +8,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk
 
-from zorin_ui.gtk3 import inline_banner, page_header
+from zorin_ui.gtk3 import inline_banner
 
 from studio.core.history import ActionHistoryStore
 from studio.power.advanced_config import (
@@ -52,7 +52,7 @@ from studio.power.readiness import (
     trigger_power_action,
 )
 from studio.ui.components import compact_toolbar, information_row, responsive_flowbox, section_title, settings_group, status_badge
-from studio.ui.presentation import SelectableProfileCard
+from studio.ui.presentation import SelectableProfileCard, StudioPageHeader
 
 
 def localize_dbus_capability(value: str, lang: str = "tr") -> tuple[str, str]:
@@ -112,7 +112,7 @@ class PowerPageController:
         self.refresh_btn.connect("clicked", lambda _b: self.reload_async())
         actions.pack_start(self.refresh_btn, False, False, 0)
 
-        self.header = page_header(
+        self.header = StudioPageHeader(
             self._tr("Güç Yönetimi", "Power Management"),
             self._tr(
                 "Güç profilini seçin, uyku sürelerini ve hazırda bekletme durumunu inceleyin.",

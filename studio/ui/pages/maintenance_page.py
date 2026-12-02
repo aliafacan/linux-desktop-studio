@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from studio.ui.presentation import StudioPageHeader
+
 import threading
 import gi
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # type: ignore
 
-from zorin_ui.gtk3 import inline_banner, page_header
+from zorin_ui.gtk3 import inline_banner
 
 from studio.core.history import ActionHistoryStore
 from studio.maintenance.models import CleanupCandidate, HealthCheckItem
@@ -58,7 +60,7 @@ class MaintenancePageController:
         self.refresh_btn.connect("clicked", lambda _b: self.reload_async())
         actions.pack_start(self.refresh_btn, False, False, 0)
 
-        self.header = page_header(
+        self.header = StudioPageHeader(
             self._tr("Sistem Bakımı ve Sağlık Merkezi", "System Maintenance & Health Center"),
             self._tr(
                 "Gerçek sistem sağlık kontrollerini inceleyin ve kullanıcı onaylı güvenli temizlik yapın.",

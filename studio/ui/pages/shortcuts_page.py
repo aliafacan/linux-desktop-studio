@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from studio.ui.presentation import StudioPageHeader
+
 from pathlib import Path
 import gi
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import GdkPixbuf, Gtk, Pango
 
-from zorin_ui.gtk3 import empty_state, page_header, resolve_symbolic_icon
+from zorin_ui.gtk3 import empty_state, resolve_symbolic_icon
 
 from desktop_entries import DesktopEntryInfo as DesktopEntry
 from i18n import t
@@ -44,7 +46,7 @@ class ShortcutsPageController:
         self.reload_btn.connect("clicked", lambda _b: self.reload(preserve_selection=True))
         actions.pack_start(self.reload_btn, False, False, 0)
 
-        self.header = page_header(
+        self.header = StudioPageHeader(
             t(self._lang(), "desktop_entries_title"),
             t(self._lang(), "desktop_entries_subtitle"),
             actions=actions,

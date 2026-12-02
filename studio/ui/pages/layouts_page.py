@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from studio.ui.presentation import StudioPageHeader
+
 import gi
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gtk, Pango
 
-from zorin_ui.gtk3 import empty_state, page_header
+from zorin_ui.gtk3 import empty_state
 
 from i18n import t
 from layout_store import LayoutRecord
@@ -59,7 +61,7 @@ class LayoutsPageController:
         self.reload_btn.connect("clicked", lambda _b: self.reload(preserve_selection=True))
         actions.pack_start(self.reload_btn, False, False, 0)
 
-        self.header = page_header(
+        self.header = StudioPageHeader(
             t(self._lang(), "layouts_title"),
             t(self._lang(), "layouts_subtitle"),
             actions=actions,

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from studio.ui.presentation import StudioPageHeader
+
 from functools import lru_cache
 from pathlib import Path
 import subprocess
@@ -10,7 +12,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GdkPixbuf, GLib, Gtk, Pango
 
-from zorin_ui.gtk3 import empty_state, inline_banner, page_header, resolve_symbolic_icon
+from zorin_ui.gtk3 import empty_state, inline_banner, resolve_symbolic_icon
 
 from applications import SOURCE_APPIMAGE, SOURCE_APT, SOURCE_FLATPAK, SOURCE_SNAP, UnifiedApplication
 from studio.core.app_inventory import (
@@ -63,7 +65,7 @@ class ApplicationsPageController:
         self.sd_updates_btn.connect("clicked", lambda _b: self.window.request_sourcedock("updates"))
         actions = compact_toolbar(self.refresh_btn, self.export_btn, self.sd_updates_btn)
 
-        self.header = page_header(
+        self.header = StudioPageHeader(
             self._tr("Uygulama Envanteri", "Application Inventory"),
             self._tr(
                 "Kurulu uygulamaları, kaynak türlerini ve başlangıç ilişkilerini inceleyin. Paket işlemleri SourceDock'a devredilir.",
@@ -85,7 +87,10 @@ class ApplicationsPageController:
         self.search_entry.connect("search-changed", self._on_search_changed)
         toolbar.pack_start(self.search_entry, False, False, 0)
 
-        chip_flow = responsive_flowbox(spacing=6, max_per_line=7)
+        # Keep source filters in one compact toolbar.  A wrapping FlowBox has
+        # an unconstrained natural height (one row per chip) and can enlarge
+        # the enclosing notebook before the viewport receives a width.
+        chip_flow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.filter_buttons: dict[str, Gtk.ToggleButton] = {}
         for key, tr_l, en_l in (
             ("all", "Tümü", "All"),
@@ -108,12 +113,38 @@ class ApplicationsPageController:
         self.split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         self.split.set_vexpand(True)
         self.split.connect("size-allocate", self._on_split_allocate)
-        self.container.pack_start(self.split, True, True, 0)
+        self.responsive = Gtk.Stack()
+        self.responsive.set_homogeneous(False)
+        self.responsive.set_vhomogeneous(False)
+        self.container.pack_start(self.responsive, True, True, 0)
+        wide_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        wide_box.pack_start(self.split, True, True, 0)
+        self.responsive.add_named(wide_box, "wide")
+        self.mobile_stack = Gtk.Stack()
+        self.mobile_stack.set_homogeneous(False)
+        self.mobile_stack.set_vhomogeneous(False)
+        self.mobile_list_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.mobile_detail_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.mobile_detail_scroll = Gtk.ScrolledWindow()
+        self.mobile_detail_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.mobile_detail_scroll.set_min_content_height(1)
+        self.mobile_back = Gtk.Button(
+            label=self._tr("Uygulama listesine dön", "Back to applications"),
+            image=Gtk.Image.new_from_icon_name("go-previous-symbolic", Gtk.IconSize.BUTTON),
+        )
+        self.mobile_back.set_halign(Gtk.Align.START)
+        self.mobile_back.connect("clicked", lambda _button: self.mobile_stack.set_visible_child_name("list"))
+        self.mobile_detail_page.pack_start(self.mobile_back, False, False, 0)
+        self.mobile_detail_page.pack_start(self.mobile_detail_scroll, True, True, 0)
+        self.mobile_stack.add_named(self.mobile_list_page, "list")
+        self.mobile_stack.add_named(self.mobile_detail_page, "detail")
+        self.responsive.add_named(self.mobile_stack, "mobile")
 
         self.stack = Gtk.Stack()
         self.stack.set_vexpand(True)
 
         scroller = Gtk.ScrolledWindow()
+        self.list_scroller = scroller
         scroller.set_min_content_height(240)
         self.listbox = Gtk.ListBox()
         self.listbox.get_style_context().add_class("kit-list-card")
@@ -147,7 +178,8 @@ class ApplicationsPageController:
         self.detail_technical.add(self.detail_meta)
         self.detail_card.pack_start(self.detail_technical, False, False, 0)
 
-        detail_actions = responsive_flowbox(spacing=8, max_per_line=4)
+        detail_actions = responsive_flowbox(spacing=6, max_per_line=5)
+        detail_actions.set_min_children_per_line(5)
         self.launch_btn = compact_button(self._tr("Başlat", "Launch"), "media-playback-start-symbolic")
         self.launch_btn.connect("clicked", self._on_launch_app)
         detail_actions.add(self.launch_btn)
@@ -175,23 +207,61 @@ class ApplicationsPageController:
         detail_actions.add(self.sd_remove_btn)
 
         self.detail_card.pack_start(detail_actions, False, False, 0)
+        self.detail_actions = detail_actions
+        self._detail_action_labels = {
+            self.launch_btn: self._tr("Başlat", "Launch"),
+            self.sd_details_btn: self._tr("SourceDock'ta Ayrıntılar", "Details in SourceDock"),
+            self.permissions_btn: self._tr("Flatpak İzinleri", "Flatpak Permissions"),
+            self.startup_btn: self._tr("Başlangıç ayarları", "Startup settings"),
+            self.sd_remove_btn: self._tr("SourceDock ile Kaldır", "Uninstall in SourceDock"),
+        }
         self.split.pack1(self.stack, True, False)
         self.split.pack2(self.detail_card, True, False)
         self.detail_card.show_all()
         self.detail_card.set_no_show_all(True)
         self.detail_card.hide()
+        self._mobile_mode = False
+        self._set_mobile_mode(False)
+
+    def _set_mobile_mode(self, narrow: bool) -> None:
+        if narrow == self._mobile_mode and self.responsive.get_visible_child_name() == ("mobile" if narrow else "wide"):
+            return
+        if narrow:
+            self.list_scroller.set_min_content_height(120)
+            self.list_scroller.set_min_content_height(120)
+            for button, label in self._detail_action_labels.items():
+                button.set_tooltip_text(label)
+                button.set_label("")
+            self.split.remove(self.stack)
+            self.split.remove(self.detail_card)
+            self.mobile_list_page.pack_start(self.stack, True, True, 0)
+            self.mobile_detail_scroll.add(self.detail_card)
+            self.responsive.set_visible_child_name("mobile")
+            self.mobile_stack.set_visible_child_name("detail" if self.selected_app is not None else "list")
+        else:
+            self.list_scroller.set_min_content_height(240)
+            self.list_scroller.set_min_content_height(240)
+            for button, label in self._detail_action_labels.items():
+                button.set_label(label)
+            if self.stack.get_parent() is self.mobile_list_page:
+                self.mobile_list_page.remove(self.stack)
+            if self.detail_card.get_parent() is self.mobile_detail_scroll:
+                self.mobile_detail_scroll.remove(self.detail_card)
+            self.split.pack1(self.stack, True, False)
+            self.split.pack2(self.detail_card, True, False)
+            self.responsive.set_visible_child_name("wide")
+        self._mobile_mode = narrow
+
+    def sync_responsive_mode(self, width: int) -> None:
+        """Switch list/detail without allowing the hidden wide pane to size the window."""
+        self._set_mobile_mode(width < 780)
 
     def _on_split_allocate(self, _widget: Gtk.Widget, allocation: Gtk.Allocation) -> None:
         """Use the same master/detail proportions as Extensions at usable widths."""
         narrow = allocation.width < 780
-        orientation = Gtk.Orientation.VERTICAL if narrow else Gtk.Orientation.HORIZONTAL
-        if self.split.get_orientation() != orientation:
-            self.split.set_orientation(orientation)
-            self.split.set_position(0 if narrow else int(allocation.width * 0.58))
-        elif not narrow and self.split.get_position() <= 0:
+        self._set_mobile_mode(narrow)
+        if not narrow and self.split.get_position() <= 0:
             self.split.set_position(int(allocation.width * 0.58))
-        if narrow and self.selected_app is not None:
-            self.split.set_position(0)
 
     def refresh_texts(self) -> None:
         self.header.set_texts(
@@ -434,6 +504,8 @@ class ApplicationsPageController:
         self.permissions_btn.set_visible(can_view_permissions)
         self.permissions_btn.get_parent().set_visible(can_view_permissions)
         self.detail_card.show()
+        if self._mobile_mode:
+            self.mobile_stack.set_visible_child_name("detail")
 
     def _on_view_permissions(self, _button: Gtk.Button) -> None:
         app = self.selected_app

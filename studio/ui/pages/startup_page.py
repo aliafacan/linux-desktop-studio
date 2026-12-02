@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from studio.ui.presentation import StudioPageHeader
+
 from pathlib import Path
 import subprocess
 import gi
@@ -9,7 +11,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GdkPixbuf, Gio, GLib, Gtk, Pango
 
-from zorin_ui.gtk3 import empty_state, inline_banner, page_header, resolve_symbolic_icon
+from zorin_ui.gtk3 import empty_state, inline_banner, resolve_symbolic_icon
 
 from studio.core.app_inventory import desktop_id_for_app
 from studio.core.history import ActionHistoryStore
@@ -94,7 +96,7 @@ class StartupPageController:
         self.refresh_btn.connect("clicked", lambda _b: self.reload())
         actions.pack_start(self.refresh_btn, False, False, 0)
 
-        self.header = page_header(
+        self.header = StudioPageHeader(
             self._tr("Başlangıç Uygulamaları", "Startup Applications"),
             self._tr(
                 "Oturum açtığınızda hangi uygulamaların başlayacağını seçin.",

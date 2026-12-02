@@ -26,7 +26,7 @@ from studio.storage_health.service import StorageHealthService
 from studio.storage_health.smartctl import ATA_METRICS
 from studio.ui.components import compact_button, compact_toolbar, detail_panel, information_row, section_title, setting_row, settings_group, status_badge
 from studio.ui.presentation import HistoryChart, MetricCard, SelectableDriveCard, StatusRow, StudioPageHeader, UsageRing
-from zorin_ui.gtk3 import inline_banner, page_header
+from zorin_ui.gtk3 import inline_banner
 
 _LOG = logging.getLogger(__name__)
 _BLOCK_NAME = re.compile(r"(?:sd[a-z]+|nvme\d+(?:n\d+)?|mmcblk\d+|vd[a-z]+|hd[a-z]+)")

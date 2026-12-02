@@ -119,8 +119,9 @@ def report_layout(page: str) -> None:
     page = "extensions" if page == "extensions_detail" else page
     def measure(name: str, widget: Gtk.Widget) -> None:
         minimum, natural = widget.get_preferred_width()
+        hmin, hnat = widget.get_preferred_height()
         print(f"LAYOUT {page} {name}: allocated={widget.get_allocated_width()}x{widget.get_allocated_height()} "
-              f"preferred={minimum}/{natural} hexpand={widget.get_hexpand()} vexpand={widget.get_vexpand()} "
+              f"preferred_width={minimum}/{natural} preferred_height={hmin}/{hnat} hexpand={widget.get_hexpand()} vexpand={widget.get_vexpand()} "
               f"halign={widget.get_halign().value_nick} valign={widget.get_valign().value_nick}")
 
     measure("page", window._page_builders[page])
@@ -145,6 +146,16 @@ def report_layout(page: str) -> None:
             measure(f"row_{index}", row)
         if isinstance(controller.installed_workspace, Gtk.Paned):
             print(f"LAYOUT {page} paned_position={controller.installed_workspace.get_position()}")
+    elif page == "applications":
+        controller = window.applications_page
+        for name, widget in (("header", controller.header), ("header_text", controller.header.text_box),
+                             ("header_title", controller.header.title_label), ("header_subtitle", controller.header.subtitle_label),
+                             ("header_actions", controller.header.action_box), ("search", controller.search_entry),
+                             ("responsive", controller.responsive), ("mobile_stack", controller.mobile_stack),
+                             ("mobile_list", controller.mobile_list_page), ("mobile_detail", controller.mobile_detail_page),
+                             ("detail", controller.detail_card), ("stack", controller.stack),
+                             ("listbox", controller.listbox)):
+            measure(name, widget)
 
 
 def finish_page(state: str) -> bool:

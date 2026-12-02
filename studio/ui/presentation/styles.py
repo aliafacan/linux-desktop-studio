@@ -67,6 +67,7 @@ def build_local_css(mode: str, scale: float) -> str:
 .kit-window .kit-sidebar.kit-sidebar-compact button.kit-nav-btn {{ padding: 5px 4px; min-width: 28px; }}
 .kit-window .ds-page-title {{ color: @ds_text; font-size: {pt('page_title')}pt; font-weight: 700; }}
 .kit-window .ds-metric-value {{ color: @ds_text; font-size: {pt('metric')}pt; font-weight: 700; }}
+.kit-window .ds-hardware-value {{ color: @ds_text; font-size: {pt('body')}pt; font-weight: 600; }}
 .kit-window .ds-card-title {{ color: @ds_text; font-size: {pt('card_title')}pt; font-weight: 600; }}
 .kit-window .ds-section-title {{ color: @ds_text; font-size: {pt('section')}pt; font-weight: 600; }}
 .kit-window .ds-secondary-text {{ color: @ds_secondary; font-size: {pt('secondary')}pt; }}

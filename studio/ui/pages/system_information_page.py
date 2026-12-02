@@ -8,14 +8,12 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # type: ignore
 
-from zorin_ui.gtk3 import page_header
-
 from studio.system_info.collector import collect_system_snapshot
 from studio.system_info.exporter import export_system_report
 from studio.system_info.models import SystemSnapshot
 from studio.system_info.presentation import desktop_name, device_model, session_name
 from studio.ui.components import information_row, section_title, settings_group
-from studio.ui.presentation import HardwareCard, SectionGroup
+from studio.ui.presentation import HardwareCard, SectionGroup, StudioPageHeader
 
 
 def _fmt_gib(num_bytes: int) -> str:
@@ -56,7 +54,7 @@ class SystemInformationPageController:
         self.report_btn.set_sensitive(False)
         actions.pack_start(self.report_btn, False, False, 0)
 
-        self.header = page_header(
+        self.header = StudioPageHeader(
             self._tr("Sistem Bilgileri", "System Information"),
             self._tr(
                 "İşletim sistemi, işlemci, bellek, GPU, depolama ve batarya durumunu inceleyin.",
@@ -96,7 +94,11 @@ class SystemInformationPageController:
             card.pack_start(value, False, False, 0)
             self.summary_row.pack_start(card, True, True, 0)
             self.summary_cards[key] = caption, value
-        self.container.pack_start(self.summary_row, False, False, 0)
+        # The hardware cards below are the authoritative visual summary.  Keep
+        # the legacy value cache for compatibility, but do not render a second
+        # row that repeats CPU, memory and battery information.
+        self.summary_row.set_no_show_all(True)
+        self.summary_row.hide()
 
         self.content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.container.pack_start(self.content_box, True, True, 0)
@@ -260,7 +262,7 @@ class SystemInformationPageController:
 
         for index, card in enumerate((cpu_card, memory_card, gpu_card, battery_card)):
             card.set_hexpand(True)
-            card.set_vexpand(True)
+            card.set_vexpand(False)
             device_grid.attach(card, index % 2, index // 2, 1, 1)
         self.content_box.pack_start(SectionGroup(tr("Donanım", "Hardware")), False, False, 0)
         self.content_box.pack_start(device_grid, False, False, 0)

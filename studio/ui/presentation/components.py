@@ -36,8 +36,15 @@ class StudioPageHeader(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
         _class(self, "ds-page-header")
         self.title_label = _label(title, "ds-page-title")
+        self.title_label.set_line_wrap(False)
         self.title_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.title_label.set_max_width_chars(64)
         self.subtitle_label = _label(subtitle, "ds-secondary-text")
+        # A single ellipsized subtitle keeps the shell's natural height bounded
+        # when GTK queries the header with an unconstrained width.
+        self.subtitle_label.set_line_wrap(False)
+        self.subtitle_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.subtitle_label.set_max_width_chars(96)
         self.text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.text_box.pack_start(self.title_label, False, False, 0)
         self.text_box.pack_start(self.subtitle_label, False, False, 0)
@@ -79,7 +86,10 @@ class StudioPageHeader(Gtk.Box):
     def set_actions(self, actions: Iterable[Gtk.Widget]) -> None:
         for child in self.action_box.get_children():
             self.action_box.remove(child)
-        for action in actions:
+        # Legacy callers pass a pre-composed toolbar Gtk.Box; treat it as one
+        # action container instead of iterating its already-parented children.
+        action_items = [actions] if isinstance(actions, Gtk.Widget) else list(actions)
+        for action in action_items:
             action.set_halign(Gtk.Align.START)
             self.action_box.pack_start(action, False, False, 0)
         self._compact_labels = {action: label for action, label in self._compact_labels.items()
@@ -132,9 +142,13 @@ class HardwareCard(Gtk.Box):
         _class(icon, "ds-icon")
         labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         self.title_label = _label(title, "ds-card-title")
-        self.primary_label = _label(primary, "ds-metric-value")
-        self.primary_label.set_line_wrap(False)
-        self.primary_label.set_ellipsize(Pango.EllipsizeMode.END)
+        # Hardware identities are descriptive text, not numerical metrics.
+        # Keep model names readable without promoting them to the 27pt metric role.
+        self.primary_label = _label(primary, "ds-hardware-value")
+        self.primary_label.set_line_wrap(True)
+        self.primary_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.primary_label.set_ellipsize(Pango.EllipsizeMode.NONE)
+        self.primary_label.set_max_width_chars(42)
         self.subtitle_label = _label(subtitle, "ds-secondary-text")
         for child in (self.title_label, self.primary_label, self.subtitle_label):
             labels.pack_start(child, False, False, 0)

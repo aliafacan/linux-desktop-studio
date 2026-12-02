@@ -11,7 +11,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk, Pango  # type: ignore
 
-from zorin_ui.gtk3 import empty_state, inline_banner, page_header
+from zorin_ui.gtk3 import empty_state, inline_banner
 
 from studio.core.capabilities import detect_capabilities
 from studio.core.history import ActionHistoryStore

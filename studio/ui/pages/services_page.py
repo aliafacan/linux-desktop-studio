@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from studio.ui.presentation import StudioPageHeader
+
 import shutil
 import subprocess
 import threading
@@ -10,8 +12,6 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk, Pango
-
-from zorin_ui.gtk3 import page_header
 
 from studio.core.history import ActionHistoryStore
 from studio.startup.journal_reader import export_journal_text, query_user_journal
@@ -127,7 +127,7 @@ class ServicesPageController:
         self.refresh_btn.connect("clicked", lambda *_: self.reload_async())
         actions.pack_start(self.refresh_btn, False, False, 0)
 
-        self.header = page_header(
+        self.header = StudioPageHeader(
             self._tr("Arka Plan Servisleri", "Background Services"),
             self._tr(
                 "Kullanıcı ve sistem systemd arka plan servislerini güvenli şekilde izleyin ve yönetin.",

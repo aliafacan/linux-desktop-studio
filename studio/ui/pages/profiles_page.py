@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from studio.ui.presentation import StudioPageHeader
+
 from pathlib import Path
 import threading
 import gi
@@ -9,7 +11,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk, Pango
 
-from zorin_ui.gtk3 import empty_state, info_row, inline_banner, page_header, status_label
+from zorin_ui.gtk3 import empty_state, info_row, inline_banner, status_label
 
 from studio.core.atomic_io import atomic_write_json
 from studio.core.history import ActionHistoryStore
@@ -82,7 +84,7 @@ class ProfilesPageController:
         self.rollbacks_btn.connect("clicked", self._on_open_rollbacks)
         actions.pack_start(self.rollbacks_btn, False, False, 0)
 
-        self.header = page_header(
+        self.header = StudioPageHeader(
             self._tr("Çalışma Ortamı Profilleri", "Workspace Profiles"),
             self._tr(
                 "Seçmeli .zdsprofile yedekleri oluşturun, karşılaştırın ve güvenli biçimde uygulayın.",

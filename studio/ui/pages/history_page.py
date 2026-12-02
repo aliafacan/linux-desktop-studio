@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from studio.ui.presentation import StudioPageHeader
+
 import json
 from pathlib import Path
 import gi
@@ -9,7 +11,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gtk, Pango
 
-from zorin_ui.gtk3 import empty_state, page_header
+from zorin_ui.gtk3 import empty_state
 
 from studio.core.atomic_io import atomic_write_text
 from studio.core.history import ActionHistoryStore, HistoryEntry
@@ -94,7 +96,7 @@ class HistoryPageController:
         self.more_btn.connect("clicked", self._on_more_menu)
         actions.pack_start(self.more_btn, False, False, 0)
 
-        self.header = page_header(
+        self.header = StudioPageHeader(
             self._tr("İşlem Geçmişi", "Action History"),
             self._tr(
                 "Başlangıç, servis, profil ve masaüstü işlemlerinin maskelenmiş kaydı.",
