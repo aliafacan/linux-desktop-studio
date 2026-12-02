@@ -115,14 +115,29 @@ def build_local_css(mode: str, scale: float) -> str:
 .kit-window .ds-icon {{ color: @ds_accent; }}
 .kit-window progressbar trough {{ background-color: alpha(@ds_text, 0.12); border: 0; border-radius: 5px; min-height: 7px; }}
 .kit-window progressbar progress {{ background-color: @ds_accent; background-image: none; border: 0; border-radius: 5px; min-height: 7px; }}
-.kit-window entry, .kit-window searchentry, .kit-window spinbutton, .kit-window combobox button.combo {{ background-color: @ds_surface; color: @ds_text; border-color: @ds_border; border-radius: 8px; min-height: 36px; }}
-.kit-window entry:focus, .kit-window searchentry:focus, .kit-window spinbutton:focus, .kit-window combobox button.combo:focus {{ border-color: @ds_accent; box-shadow: none; }}
+.kit-window entry, .kit-window searchentry, .kit-window combobox button.combo {{ background-color: @ds_surface; color: @ds_text; border-color: @ds_border; border-radius: 8px; min-height: 36px; }}
+.kit-window entry:focus, .kit-window searchentry:focus, .kit-window combobox button.combo:focus {{ border-color: @ds_accent; box-shadow: none; }}
+.kit-window spinbutton.horizontal {{ background-color: @ds_surface; color: @ds_text; border: 1px solid @ds_border; border-radius: 8px; min-height: 36px; padding: 0; box-shadow: none; }}
+.kit-window spinbutton.horizontal:focus, .kit-window spinbutton.horizontal:focus-within {{ border-color: @ds_accent; box-shadow: none; }}
+.kit-window spinbutton.horizontal:disabled {{ opacity: 0.55; }}
+.kit-window spinbutton.horizontal > entry,
+.kit-window spinbutton.horizontal > entry:focus {{ background-color: transparent; background-image: none; border: 0; border-radius: 0; box-shadow: none; min-height: 34px; padding: 0 8px; color: @ds_text; }}
+.kit-window spinbutton.horizontal > button.down,
+.kit-window spinbutton.horizontal > button.up {{ background-color: transparent; background-image: none; border: 0; border-left: 1px solid @ds_border; border-radius: 0; box-shadow: none; min-height: 34px; min-width: 30px; padding: 0 6px; color: @ds_text; }}
+.kit-window spinbutton.horizontal > button.up {{ border-radius: 0 7px 7px 0; }}
+.kit-window spinbutton.horizontal > button.down:hover,
+.kit-window spinbutton.horizontal > button.up:hover {{ background-color: @ds_raised; }}
+.kit-window button.ds-overflow-btn {{ background-color: transparent; background-image: none; border-color: transparent; min-height: 32px; min-width: 32px; padding: 4px; border-radius: 8px; }}
+.kit-window button.ds-overflow-btn:hover,
+.kit-window button.ds-overflow-btn:checked {{ background-color: @ds_raised; border-color: @ds_border; }}
 .kit-window entry placeholder, .kit-window searchentry placeholder {{ color: @ds_muted; opacity: 1; }}
 .kit-window switch {{ background-color: @ds_border; border: 1px solid @ds_border; border-radius: 14px; min-width: 46px; min-height: 26px; padding: 1px; }}
 .kit-window switch:checked {{ background-color: @ds_accent; border-color: @ds_accent; }}
 .kit-window switch slider {{ background-color: @ds_knob; border: 1px solid @ds_border; border-radius: 50%; min-width: 22px; min-height: 22px; }}
-.kit-window scale trough {{ background-color: @ds_border; border-radius: 4px; min-height: 6px; }}
-.kit-window scale highlight {{ background-color: @ds_accent; border-radius: 4px; }}
+.kit-window scale trough {{ background-color: alpha(@ds_text, 0.16); background-image: none; border: 0; border-radius: 4px; min-height: 6px; }}
+.kit-window scale highlight {{ background-color: @ds_accent; background-image: none; border: 0; border-radius: 4px; }}
+.kit-window scale slider {{ background-color: @ds_knob; background-image: none; border: 2px solid @ds_accent; border-radius: 50%; box-shadow: none; min-width: 16px; min-height: 16px; }}
+.kit-window scale marks, .kit-window scale indicator {{ color: @ds_muted; }}
 .kit-window checkbutton check, .kit-window radiobutton radio {{ background-color: @ds_surface; border: 1px solid @ds_border; }}
 .kit-window checkbutton check:checked, .kit-window radiobutton radio:checked {{ background-color: @ds_accent; border-color: @ds_accent; color: @ds_on_accent; }}
 .kit-window listbox, .kit-window list, .kit-window flowbox, .kit-window treeview, .kit-window treeview.view {{ color: @ds_text; }}
