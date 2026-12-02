@@ -531,10 +531,10 @@ class PowerPageController:
                 group = None
                 buttons = []
                 icons = {
-                    # Use distinct, widely available symbolic glyphs rather
-                    # than three theme aliases that collapse to one gauge.
-                    "balanced": "balance-symbolic",
-                    "performance": "rocket-symbolic",
+                    # Use guaranteed Adwaita/Freedesktop symbolic icons so cards never
+                    # collapse to dialog-information-symbolic.
+                    "balanced": "preferences-system-symbolic",
+                    "performance": "utilities-system-monitor-symbolic",
                     "power-saver": "battery-low-symbolic",
                 }
                 for profile in p.available_profiles:

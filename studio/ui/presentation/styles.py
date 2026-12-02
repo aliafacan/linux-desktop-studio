@@ -151,4 +151,5 @@ def build_local_css(mode: str, scale: float) -> str:
 .kit-window list.ds-drive-list row:hover {{ background-color: @ds_raised; }}
 .kit-window .ds-selected-drive {{ background-color: @ds_selected; border-color: @ds_accent; }}
 .kit-window button:focus, .kit-window row:focus {{ outline: 2px solid @ds_accent; outline-offset: 1px; }}
+.kit-window paned > separator {{ background-color: @ds_border; background-image: none; min-width: 1px; min-height: 1px; }}
 """

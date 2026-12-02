@@ -491,8 +491,8 @@ class ApplicationsPageController:
             self.listbox.select_row(self.listbox.get_children()[0])
         self.stack.set_visible_child_name("list")
 
-    def _build_app_icon(self, icon_name: str) -> Gtk.Image:
-        size = 32
+    def _build_app_icon(self, icon_name: str, size: int = 32) -> Gtk.Image:
+        theme = Gtk.IconTheme.get_default()
         if icon_name:
             if Path(icon_name).is_file():
                 try:
@@ -500,15 +500,24 @@ class ApplicationsPageController:
                     return Gtk.Image.new_from_pixbuf(pb)
                 except Exception:
                     pass
-            theme = Gtk.IconTheme.get_default()
             if theme is not None and theme.has_icon(icon_name):
                 img = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.DND)
                 img.set_pixel_size(size)
                 return img
-        img = Gtk.Image.new_from_icon_name(
-            resolve_symbolic_icon(icon_name or "application-x-executable"),
-            Gtk.IconSize.DND,
-        )
+            # Check Flatpak export icon directories when theme doesn't index them directly.
+            for exp_root in (
+                Path.home() / ".local" / "share" / "flatpak" / "exports" / "share" / "icons",
+                Path("/var/lib/flatpak/exports/share/icons"),
+            ):
+                if exp_root.is_dir():
+                    for ext in ("svg", "png"):
+                        for hit in exp_root.glob(f"hicolor/*/apps/{icon_name}.{ext}"):
+                            try:
+                                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(hit), size, size, True)
+                                return Gtk.Image.new_from_pixbuf(pb)
+                            except Exception:
+                                pass
+        img = Gtk.Image.new_from_icon_name("application-x-executable-symbolic", Gtk.IconSize.DND)
         img.set_pixel_size(size)
         return img
 
@@ -526,10 +535,12 @@ class ApplicationsPageController:
         )
         source = _SOURCE_LABELS.get(app.source, app.source)
         self.detail_title.set_text(self._name(app))
-        if app.icon and not Path(app.icon).is_file():
-            self.detail_icon.set_from_icon_name(app.icon, Gtk.IconSize.DIALOG)
+        resolved_img = self._build_app_icon(app.icon, size=48)
+        if resolved_img.get_storage_type() == Gtk.ImageType.PIXBUF and resolved_img.get_pixbuf() is not None:
+            self.detail_icon.set_from_pixbuf(resolved_img.get_pixbuf())
         else:
-            self.detail_icon.set_from_icon_name("application-x-executable-symbolic", Gtk.IconSize.DIALOG)
+            icon_n = resolved_img.get_icon_name()[0] if resolved_img.get_icon_name() else "application-x-executable-symbolic"
+            self.detail_icon.set_from_icon_name(icon_n or "application-x-executable-symbolic", Gtk.IconSize.DIALOG)
         scope = self._tr("Kullanıcı", "User") if install_scope(app) == "user" else self._tr("Sistem", "System")
         self.detail_summary.set_text(" · ".join(filter(None, (source, scope, app.version))))
         self.detail_meta.set_text(meta_text)
