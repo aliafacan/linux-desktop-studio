@@ -332,8 +332,8 @@ class SelectableProfileCard(Gtk.RadioButton):
     def __init__(self, group: Gtk.RadioButton | None, title: str, detail: str, icon_name: str):
         super().__init__(group=group)
         self.set_mode(False)
+        _class(self, "ds-selectable-card")
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
-        _class(content, "ds-selectable-card")
         icon = Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.DIALOG)
         icon.set_pixel_size(28)
         title_label = _label(title, "ds-card-title")
@@ -343,6 +343,15 @@ class SelectableProfileCard(Gtk.RadioButton):
         content.pack_start(detail_label, False, False, 0)
         self.add(content)
         self.get_accessible().set_name(f"{title}. {detail}")
+        self.connect("toggled", self._sync_selected_class)
+        self._sync_selected_class()
+
+    def _sync_selected_class(self, *_args) -> None:
+        ctx = self.get_style_context()
+        if self.get_active():
+            ctx.add_class("selected")
+        else:
+            ctx.remove_class("selected")
 
 
 class SectionGroup(Gtk.Box):
@@ -643,7 +652,7 @@ class OverflowMenuButton(Gtk.MenuButton):
         self.set_sensitive(any(sens for _l, _cb, sens, _d in self._items_data))
 
     def _on_item_clicked(self, _btn: Gtk.ModelButton, callback: Callable[[], None]) -> None:
-        self._menu_popover.popdown()
+        self.popdown()
         callback()
 
     def popup(self) -> None:
@@ -652,3 +661,4 @@ class OverflowMenuButton(Gtk.MenuButton):
 
     def popdown(self) -> None:
         self._menu_popover.popdown()
+        self._menu_popover.hide()
