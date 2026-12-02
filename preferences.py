@@ -25,6 +25,20 @@ class AppPreferences:
     startup_layout_key: str | None = None
     disk_health_interval: int = 0
     disk_health_notifications: bool = False
+    start_page: str = "overview"
+    remember_last_page: bool = False
+    last_page: str = "overview"
+    remember_window_size: bool = True
+    window_width: int = 1040
+    window_height: int = 680
+    list_density: str = "normal"
+    sidebar_mode: str = "auto"
+    notify_success: bool = True
+    notify_info: bool = True
+    notify_timeout_sec: int = 4
+    notify_dedupe: bool = True
+    disk_health_no_wakeup: bool = False
+    redact_diagnostic_reports: bool = True
 
 
 class PreferencesStore:
@@ -57,6 +71,19 @@ class PreferencesStore:
 
         interval = raw.get("disk_health_interval", 0)
         notifications = raw.get("disk_health_notifications", False)
+        start_page = str(raw.get("start_page", "overview") or "overview")
+        last_page = str(raw.get("last_page", "overview") or "overview")
+        list_density = raw.get("list_density", "normal")
+        if list_density not in {"compact", "normal"}:
+            list_density = "normal"
+        sidebar_mode = raw.get("sidebar_mode", "auto")
+        if sidebar_mode not in {"auto", "expanded", "compact"}:
+            sidebar_mode = "auto"
+        timeout_sec = raw.get("notify_timeout_sec", 4)
+        if not isinstance(timeout_sec, int) or not (2 <= timeout_sec <= 15):
+            timeout_sec = 4
+        win_w = raw.get("window_width", 1040)
+        win_h = raw.get("window_height", 680)
         return AppPreferences(
             language=language,
             theme=theme,
@@ -64,6 +91,20 @@ class PreferencesStore:
             startup_layout_key=startup_layout_key,
             disk_health_interval=interval if type(interval) is int and interval in DISK_HEALTH_INTERVALS else 0,
             disk_health_notifications=notifications is True,
+            start_page=start_page,
+            remember_last_page=bool(raw.get("remember_last_page", False)),
+            last_page=last_page,
+            remember_window_size=bool(raw.get("remember_window_size", True)),
+            window_width=win_w if isinstance(win_w, int) and win_w >= 640 else 1040,
+            window_height=win_h if isinstance(win_h, int) and win_h >= 480 else 680,
+            list_density=list_density,
+            sidebar_mode=sidebar_mode,
+            notify_success=bool(raw.get("notify_success", True)),
+            notify_info=bool(raw.get("notify_info", True)),
+            notify_timeout_sec=timeout_sec,
+            notify_dedupe=bool(raw.get("notify_dedupe", True)),
+            disk_health_no_wakeup=bool(raw.get("disk_health_no_wakeup", False)),
+            redact_diagnostic_reports=bool(raw.get("redact_diagnostic_reports", True)),
         )
 
     def save(self, preferences: AppPreferences) -> None:

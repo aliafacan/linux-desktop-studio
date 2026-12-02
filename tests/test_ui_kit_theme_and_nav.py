@@ -21,6 +21,7 @@ def test_navigation_structure_complete():
         "maintenance_diagnostics",
         "profiles",
         "history",
+        "settings",
         "help",
     ]
     assert [item.key for item in FOOTER_ITEMS] == ["settings", "help"]

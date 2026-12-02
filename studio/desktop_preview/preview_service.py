@@ -51,8 +51,10 @@ def _read_wallpaper_path() -> str | None:
         if source is None or source.lookup("org.gnome.desktop.background", True) is None:
             return None
         bg = Gio.Settings.new("org.gnome.desktop.background")
+        schema = bg.get_property("settings-schema")
+        keys = set(schema.list_keys()) if schema is not None else set()
         for key in ("picture-uri-dark", "picture-uri"):
-            if key in bg.list_keys():
+            if key in keys:
                 resolved = _resolve_uri_to_path(bg.get_string(key))
                 if resolved:
                     return resolved

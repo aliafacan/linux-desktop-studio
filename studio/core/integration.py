@@ -32,6 +32,7 @@ PAGE_ALIASES: dict[str, str] = {
     "diagnostics": "diagnostics",
     "profiles": "profiles",
     "history": "history",
+    "settings": "settings",
     "help": "help",
     "disk-health": "disk_health",
     "disk_health": "disk_health",

@@ -45,7 +45,7 @@ FOOTER_ITEMS = (
     NavItem("help", "nav_help", "help-about-symbolic"),
 )
 
-DESTINATIONS = tuple(item for _, items in NAV_GROUPS for item in items) + (FOOTER_ITEMS[1],)
+DESTINATIONS = tuple(item for _, items in NAV_GROUPS for item in items) + FOOTER_ITEMS
 TAB_LABEL_KEYS = {
     "icon_settings": "tab_icons",
     "launchers": "tab_shortcuts",

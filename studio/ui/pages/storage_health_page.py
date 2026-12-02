@@ -159,8 +159,12 @@ class StorageHealthPageController:
         self.export_button.connect("clicked", lambda _button: self._export_dialog())
         self.settings_button = compact_button("", "emblem-system-symbolic")
         self.settings_button.connect("clicked", lambda _button: self._monitor_dialog())
+        self.help_button = Gtk.Button()
+        self.help_button.set_image(Gtk.Image.new_from_icon_name("help-about-symbolic", Gtk.IconSize.BUTTON))
+        self.help_button.set_tooltip_text(self._tr("Disk Sağlığı yardımı", "Disk Health help"))
+        self.help_button.connect("clicked", lambda _b: self.window.open_help_topic("disk_health") if hasattr(self.window, "open_help_topic") else None)
         self.header = StudioPageHeader(
-            actions=(self.refresh_button, self.deep_diag_button, self.export_button, self.settings_button)
+            actions=(self.refresh_button, self.deep_diag_button, self.export_button, self.settings_button, self.help_button)
         )
         self.container.pack_start(self.header, False, False, 0)
 

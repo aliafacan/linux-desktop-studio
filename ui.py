@@ -43,6 +43,7 @@ from studio.ui.pages.profiles_page import ProfilesPageController
 from studio.ui.pages.applications_page import ApplicationsPageController
 from studio.ui.pages.desktop_settings_page import DesktopSettingsPageController
 from studio.ui.pages.extensions_page import ExtensionsPageController
+from studio.ui.pages.help_page import HelpPageController
 from studio.ui.pages.icon_settings_page import IconSettingsPageController
 from studio.ui.pages.layouts_page import LayoutsPageController
 from studio.ui.pages.maintenance_page import MaintenancePageController
@@ -50,6 +51,7 @@ from studio.ui.pages.overview_page import OverviewPageController
 from studio.ui.pages.permissions_page import PermissionsPageController
 from studio.ui.pages.power_page import PowerPageController
 from studio.ui.pages.services_page import ServicesPageController
+from studio.ui.pages.settings_page import SettingsPageController
 from studio.ui.pages.storage_health_page import StorageHealthPageController
 from studio.ui.pages.shortcuts_page import ShortcutsPageController
 from studio.ui.pages.startup_page import StartupPageController
@@ -607,14 +609,11 @@ class IconSettingsWindow(Gtk.Window):
         self.sidebar_outer.pack_end(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
 
         for item in FOOTER_ITEMS:
+            btn, lbl = self._make_nav_button(item.icon_name, is_toggle=True)
+            btn.connect("clicked", self._on_nav_clicked, item.key)
+            self._nav_buttons[item.key] = btn
             if item.key == "settings":
-                btn, lbl = self._make_nav_button(item.icon_name, is_toggle=False)
-                btn.connect("clicked", self.on_open_settings)
                 self.footer_settings_btn = btn
-            else:
-                btn, lbl = self._make_nav_button(item.icon_name, is_toggle=True)
-                btn.connect("clicked", self._on_nav_clicked, item.key)
-                self._nav_buttons[item.key] = btn
             self.sidebar_footer.pack_start(btn, False, False, 0)
             self._nav_labels[item.key] = lbl
 
@@ -661,6 +660,7 @@ class IconSettingsWindow(Gtk.Window):
                     "system_information",
                     "desktop_settings",
                     "power",
+                    "settings",
                     "help",
                     "icon_settings",
                     "disk_health",
@@ -715,7 +715,8 @@ class IconSettingsWindow(Gtk.Window):
         self.diagnostics_page = DiagnosticsPageController(self, self._page_builders["diagnostics"])
         self.profiles_page = ProfilesPageController(self, self._page_builders["profiles"], self.history_store)
         self.history_page = HistoryPageController(self, self._page_builders["history"], self.history_store)
-        self._build_help_page(self._page_builders["help"])
+        self.settings_page = SettingsPageController(self, self._page_builders["settings"])
+        self.help_page = HelpPageController(self, self._page_builders["help"])
         self.disk_health_page = StorageHealthPageController(self, self._page_builders["disk_health"])
 
         self.connect("size-allocate", self._on_shell_size_allocate)
@@ -1273,9 +1274,10 @@ class IconSettingsWindow(Gtk.Window):
             )
             holder.show_all()
 
-        self.help_header.set_texts(t(language, "help_title"), t(language, "help_subtitle"))
-        for link, label_key in self.help_links:
-            link.set_label(t(language, label_key))
+        if hasattr(self, "help_page"):
+            self.help_page.refresh_texts()
+        if hasattr(self, "settings_page"):
+            self.settings_page.refresh_texts()
         destination = resolve_destination(self._current_page_key)
         self.header.set_title("Desktop Studio")
 
@@ -2173,70 +2175,15 @@ class IconSettingsWindow(Gtk.Window):
             self.reload_applications_async()
         return False
 
-    def on_open_settings(self, _button: Gtk.Button) -> None:
-        dialog = Gtk.Dialog(
-            title=t(self.preferences.language, "settings_title"),
-            transient_for=self,
-            flags=Gtk.DialogFlags.MODAL,
-        )
-        dialog.add_button(t(self.preferences.language, "password_cancel"), Gtk.ResponseType.CANCEL)
-        dialog.add_button(t(self.preferences.language, "settings_save"), Gtk.ResponseType.OK)
-        dialog.set_default_response(Gtk.ResponseType.OK)
+    def open_help_topic(self, topic_id: str) -> None:
+        self._navigate_to("help")
+        if hasattr(self, "help_page"):
+            self.help_page.open_topic(topic_id)
 
-        content = dialog.get_content_area()
-        dialog.get_style_context().add_class("kit-window")
-        content.set_spacing(_SPACING["md"])
-        content.set_margin_top(14)
-        content.set_margin_bottom(14)
-        content.set_margin_start(14)
-        content.set_margin_end(14)
-
-        subtitle = Gtk.Label(label=t(self.preferences.language, "settings_subtitle"))
-        subtitle.set_xalign(0)
-        subtitle.set_line_wrap(True)
-        content.pack_start(subtitle, False, False, 0)
-
-        form = settings_group()
-        content.pack_start(form, False, False, 0)
-
-        language_combo = Gtk.ComboBoxText()
-        language_combo.append("tr", t(self.preferences.language, "language_tr"))
-        language_combo.append("en", t(self.preferences.language, "language_en"))
-        language_combo.set_active_id(self.preferences.language)
-
-        theme_combo = Gtk.ComboBoxText()
-        theme_combo.append("system", t(self.preferences.language, "theme_system"))
-        theme_combo.append("dark", t(self.preferences.language, "theme_dark"))
-        theme_combo.append("light", t(self.preferences.language, "theme_light"))
-        theme_combo.set_active_id(self.preferences.theme)
-
-        scale_combo = Gtk.ComboBoxText()
-        scale_combo.append("90", t(self.preferences.language, "scale_90"))
-        scale_combo.append("100", t(self.preferences.language, "scale_100"))
-        scale_combo.append("110", t(self.preferences.language, "scale_110"))
-        scale_combo.append("125", t(self.preferences.language, "scale_125"))
-        scale_combo.set_active_id(getattr(self.preferences, "scale", "100"))
-
-        for title, control in (
-            ("language", language_combo), ("theme", theme_combo), ("ui_scale", scale_combo),
-        ):
-            form.pack_start(setting_row(t(self.preferences.language, title), control), False, False, 0)
-
-        dialog.show_all()
-        response = dialog.run()
-        if response == Gtk.ResponseType.OK:
-            language = language_combo.get_active_id() or self.preferences.language
-            theme = theme_combo.get_active_id() or self.preferences.theme
-            scale = scale_combo.get_active_id() or getattr(self.preferences, "scale", "100")
-            self.preferences.language = language
-            self.preferences.theme = theme
-            self.preferences.scale = scale
-            self._apply_theme()
-            self._save_preferences()
-            self._refresh_texts()
-            if not self.has_unsaved_preview:
-                self._set_status(t(self.preferences.language, "settings_saved"), "success")
-        dialog.destroy()
+    def on_open_settings(self, _button: Gtk.Button | None = None) -> None:
+        self._navigate_to("settings")
+        if hasattr(self, "settings_page"):
+            self.settings_page.refresh_values()
 
     def on_export_applications_inventory(self, _btn: Gtk.Button) -> None:
         dialog = Gtk.FileChooserDialog(
