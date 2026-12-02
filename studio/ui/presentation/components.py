@@ -109,8 +109,8 @@ class StudioPageHeader(Gtk.Box):
     def _resize_header(self, _widget, allocation) -> None:
         actions = self.action_box.get_children()
         nested_buttons = self._header_buttons()
-        compact_single = allocation.width < 780 and len(actions) == 1 and not nested_buttons
-        stacked = allocation.width < 780 and (self.stack_actions_on_narrow or len(actions) > 1 or bool(nested_buttons))
+        compact_single = allocation.width < 640 and len(actions) == 1 and not nested_buttons
+        stacked = allocation.width < 640 and (self.stack_actions_on_narrow or len(actions) > 1 or bool(nested_buttons))
         orientation = Gtk.Orientation.VERTICAL if stacked else Gtk.Orientation.HORIZONTAL
         if self.get_orientation() != orientation:
             self.set_orientation(orientation)
@@ -202,8 +202,9 @@ class HardwareCard(Gtk.Box):
         self.primary_label.set_line_wrap(True)
         self.primary_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         self.primary_label.set_ellipsize(Pango.EllipsizeMode.NONE)
-        self.primary_label.set_max_width_chars(42)
         self.subtitle_label = _label(subtitle, "ds-secondary-text")
+        self.subtitle_label.set_no_show_all(True)
+        self.subtitle_label.set_visible(bool(subtitle))
         for child in (self.title_label, self.primary_label, self.subtitle_label):
             labels.pack_start(child, False, False, 0)
         heading.pack_start(icon, False, False, 0)
@@ -590,6 +591,19 @@ class HistoryChart(Gtk.DrawingArea):
         nearest = min(self.points, key=lambda p: abs((left+(right-left)*(p[0]-start)/max(1e-6, end-start))-x))
         tooltip.set_text(f"{datetime.fromtimestamp(nearest[0]).strftime('%Y-%m-%d %H:%M')} · {self.formatter(nearest[1])}")
         return True
+
+
+CONTENT_WIDE_PX = 1000
+CONTENT_MEDIUM_PX = 700
+
+
+def content_width_tier(width: int) -> str:
+    """Return adaptive layout tier ('wide', 'medium', 'narrow') for usable content width."""
+    if width >= CONTENT_WIDE_PX:
+        return "wide"
+    if width >= CONTENT_MEDIUM_PX:
+        return "medium"
+    return "narrow"
 
 
 def format_decimal(value: float, decimals: int = 2, language: str = "en") -> str:

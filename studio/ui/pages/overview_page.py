@@ -132,7 +132,7 @@ class OverviewPageController:
             tr_title, en_title, tr_detail, en_detail = self._quick_copy[key]
             tile = ActionTile(self._tr(tr_title, en_title), self._tr(tr_detail, en_detail), icon,
                               (lambda k=key: self.window._navigate_to(k)) if key != "applications" else self._launch_sourcedock)
-            tile.set_size_request(240, -1)
+            tile.set_size_request(180, -1)
             self.quick_flow.add(tile)
             self.quick_actions[key] = tile
         # Keep the historical quick-action lookup available to integrations
@@ -188,7 +188,12 @@ class OverviewPageController:
 
     @staticmethod
     def _on_quick_width(flow, allocation) -> None:
-        maximum = 1 if allocation.width < 700 else 2
+        if allocation.width >= 1000:
+            maximum = 4
+        elif allocation.width >= 700:
+            maximum = 2
+        else:
+            maximum = 1
         if flow.get_max_children_per_line() != maximum:
             flow.set_max_children_per_line(maximum)
 

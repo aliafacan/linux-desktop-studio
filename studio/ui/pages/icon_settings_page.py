@@ -26,6 +26,21 @@ class IconSettingsPageController:
     def _lang(self) -> str:
         return self.window.preferences.language
 
+    def _relayout_icon_grid(self, width: int) -> None:
+        cols = 2 if (width >= 700 or width <= 1) else 1
+        if cols == self._layout_cols:
+            return
+        self._layout_cols = cols
+        for child in list(self.layout_box.get_children()):
+            self.layout_box.remove(child)
+        if cols == 2:
+            self.layout_box.attach(self.preview_card, 0, 0, 5, 1)
+            self.layout_box.attach(self.settings_card, 5, 0, 7, 1)
+        else:
+            self.layout_box.attach(self.preview_card, 0, 0, 12, 1)
+            self.layout_box.attach(self.settings_card, 0, 1, 12, 1)
+        self.layout_box.show_all()
+
     def _tr(self, tr_text: str, en_text: str) -> str:
         return tr_text if self._lang() == "tr" else en_text
 
@@ -46,7 +61,10 @@ class IconSettingsPageController:
         self.controls_box.set_margin_top(4)
         self.window.icon_controls_box = self.controls_box
 
-        self.layout_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        self.layout_box = Gtk.Grid(column_spacing=16, row_spacing=16)
+        self.layout_box.set_column_homogeneous(True)
+        self.layout_box.set_hexpand(True)
+        self._layout_cols = 0
         self.controls_box.pack_start(self.layout_box, True, True, 0)
 
         # Grid Visual Preview Card
@@ -58,10 +76,9 @@ class IconSettingsPageController:
         self.preview_card.pack_start(self.preview_title, False, False, 0)
 
         self.preview_area = Gtk.DrawingArea()
-        self.preview_area.set_size_request(280, 220)
+        self.preview_area.set_size_request(260, 290)
         self.preview_area.connect("draw", self._on_draw_preview)
         self.preview_card.pack_start(self.preview_area, True, True, 0)
-        self.layout_box.pack_start(self.preview_card, True, True, 0)
 
         # Grouped Settings Card
         self.settings_card = settings_group()
@@ -116,12 +133,12 @@ class IconSettingsPageController:
         self.window.status.set_line_wrap(True)
         self.settings_card.pack_start(self.window.status, False, False, 0)
 
-        self.layout_box.pack_start(self.settings_card, True, True, 0)
-        self.controls_box.connect(
+        self.preview_card.set_hexpand(True)
+        self.settings_card.set_hexpand(True)
+        self._relayout_icon_grid(1000)
+        self.container.connect(
             "size-allocate",
-            lambda _w, alloc: self.layout_box.set_orientation(
-                Gtk.Orientation.VERTICAL if alloc.width < 840 else Gtk.Orientation.HORIZONTAL
-            ),
+            lambda _w, alloc: self._relayout_icon_grid(alloc.width) if alloc and alloc.width > 0 else None,
         )
         self.container.pack_start(self.controls_box, False, False, 0)
 

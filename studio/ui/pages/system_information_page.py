@@ -14,7 +14,7 @@ from studio.system_info.exporter import export_system_report
 from studio.system_info.models import SystemSnapshot
 from studio.system_info.presentation import desktop_name, device_model, session_name
 from studio.ui.components import information_row, section_title, settings_group
-from studio.ui.presentation import HardwareCard, SectionGroup, StudioPageHeader, format_decimal
+from studio.ui.presentation import HardwareCard, SectionGroup, StudioPageHeader, content_width_tier, format_decimal
 
 
 def _fmt_gib(num_bytes: int, language: str = "en") -> str:
@@ -35,7 +35,11 @@ class SystemInformationPageController:
         self._has_loaded = False
         self._busy = False
         self._destroyed = False
+        self._hw_cards: list[HardwareCard] = []
+        self._device_grid: Gtk.Grid | None = None
+        self._device_cols: int = 0
         self._build_ui()
+        self.container.connect("size-allocate", self._on_container_allocate)
 
     def _lang(self) -> str:
         return self.window.preferences.language
@@ -111,6 +115,27 @@ class SystemInformationPageController:
     def _clear_box(self, box: Gtk.Box) -> None:
         for child in box.get_children():
             box.remove(child)
+
+    def _on_container_allocate(self, _widget: Gtk.Widget, allocation: Gdk.Rectangle) -> None:
+        if allocation is not None and allocation.width > 0:
+            self._relayout_device_grid(allocation.width)
+
+    def _relayout_device_grid(self, width: int) -> None:
+        if self._device_grid is None or not self._hw_cards:
+            return
+        tier = content_width_tier(width)
+        cols = 2 if tier in ("wide", "medium") or width <= 1 else 1
+        if cols == self._device_cols:
+            return
+        self._device_cols = cols
+        for child in list(self._device_grid.get_children()):
+            self._device_grid.remove(child)
+        for idx, card in enumerate(self._hw_cards):
+            card.set_hexpand(True)
+            card.set_vexpand(False)
+            row, col = divmod(idx, cols)
+            self._device_grid.attach(card, col, row, 1, 1)
+        self._device_grid.show_all()
 
     def reload_async(self) -> None:
         if self._busy:
@@ -205,12 +230,13 @@ class SystemInformationPageController:
             f"{battery.percentage:.0f}%" if battery.present and battery.percentage is not None
             else (self._tr("Algılanmadı", "Not detected") if not battery.present else unavailable)
         )
-        identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         identity.get_style_context().add_class("ds-surface")
-        icon = Gtk.Image.new_from_icon_name("computer-symbolic", Gtk.IconSize.DIALOG)
-        icon.set_pixel_size(38)
+        identity.set_margin_bottom(2)
+        icon = Gtk.Image.new_from_icon_name("computer-symbolic", Gtk.IconSize.DND)
+        icon.set_pixel_size(28)
         identity.pack_start(icon, False, False, 0)
-        labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         labels.pack_start(section_title(device_model() or general.distro or unknown), False, False, 0)
         desktop = desktop_name(general.desktop_env) or unknown
         session = session_name(general.session_type) or unknown
@@ -229,19 +255,14 @@ class SystemInformationPageController:
         if not battery.present:
             battery_status = tr("Batarya algılanmadı", "No battery detected")
 
-        device_flow = Gtk.FlowBox()
-        device_flow.set_selection_mode(Gtk.SelectionMode.NONE)
-        device_flow.set_homogeneous(True)
-        device_flow.set_min_children_per_line(1)
-        device_flow.set_max_children_per_line(2)
-        device_flow.set_column_spacing(12)
-        device_flow.set_row_spacing(12)
+        device_grid = Gtk.Grid(column_spacing=12, row_spacing=12)
+        device_grid.set_column_homogeneous(True)
+        device_grid.set_hexpand(True)
 
         cpu_card = HardwareCard(
             tr("İşlemci", "Processor"),
             "cpu-symbolic",
             _clean_hw_name(cpu.model) or unknown,
-            tr("Fiziksel işlemci", "Physical processor"),
         )
         cpu_card.add_fact(tr("Çekirdek", "Cores"), str(cpu.physical_cores))
         cpu_card.add_fact(tr("İş parçacığı", "Threads"), str(cpu.logical_cores))
@@ -254,8 +275,9 @@ class SystemInformationPageController:
             tr("Bellek", "Memory"),
             "memory-symbolic",
             _fmt_gib(memory.total_bytes, lang) if memory.total_bytes else unavailable,
-            tr("Toplam RAM kapasitesi", "Total RAM capacity"),
         )
+        memory_card.primary_label.get_style_context().remove_class("ds-hardware-value")
+        memory_card.primary_label.get_style_context().add_class("ds-metric-value")
         if memory.total_bytes:
             memory_card.add_fact(tr("Kullanılan", "Used"), _fmt_gib(memory.used_bytes, lang))
             memory_card.add_fact(tr("Kullanılabilir", "Available"), _fmt_gib(memory.available_bytes, lang))
@@ -270,13 +292,13 @@ class SystemInformationPageController:
 
         hw_cards: list[HardwareCard] = [cpu_card, memory_card]
         if not snap.gpus:
-            gpu_card = HardwareCard(tr("Grafik", "Graphics"), "video-display-symbolic", unavailable, tr("Algılanan GPU", "Detected GPU"))
+            gpu_card = HardwareCard(tr("Grafik", "Graphics"), "video-display-symbolic", unavailable)
             gpu_card.add_fact(tr("Durum", "Status"), unavailable)
             hw_cards.append(gpu_card)
         else:
             for idx, gpu in enumerate(snap.gpus, start=1):
                 g_title = tr("Grafik", "Graphics") if len(snap.gpus) == 1 else f"{tr('Grafik', 'Graphics')} {idx}"
-                gpu_card = HardwareCard(g_title, "video-display-symbolic", _clean_hw_name(gpu.name), gpu.vendor or tr("Algılanan GPU", "Detected GPU"))
+                gpu_card = HardwareCard(g_title, "video-display-symbolic", _clean_hw_name(gpu.name), gpu.vendor or "")
                 if gpu.driver:
                     gpu_card.add_fact(tr("Sürücü", "Driver"), f"{gpu.driver} {gpu.driver_version}".strip())
                 if gpu.vram_mb is not None:
@@ -286,14 +308,17 @@ class SystemInformationPageController:
                     gpu_card.add_fact(tr("Sıcaklık", "Temperature"), f"{format_decimal(gpu.temperature_c, 0, lang)} °C")
                 hw_cards.append(gpu_card)
 
+        battery_primary = f"{battery.percentage:.0f}%" if battery.present and battery.percentage is not None else battery_status
+        battery_sub = battery_status if (battery.present and battery.percentage is not None) else ""
         battery_card = HardwareCard(
             tr("Batarya ve Güç", "Battery & Power"),
             "battery-symbolic",
-            battery_status,
-            tr("Güç durumu", "Power status"),
+            battery_primary,
+            battery_sub,
         )
         if battery.present and battery.percentage is not None:
-            battery_card.add_fact(tr("Şarj oranı", "Charge"), f"{battery.percentage:.0f}%")
+            battery_card.primary_label.get_style_context().remove_class("ds-hardware-value")
+            battery_card.primary_label.get_style_context().add_class("ds-metric-value")
         if battery.ac_online is not None:
             battery_card.add_fact(tr("Güç kaynağı", "Power source"), tr("Adaptör", "AC Adapter") if battery.ac_online else tr("Batarya", "Battery"))
         if battery.health_pct is not None:
@@ -305,12 +330,12 @@ class SystemInformationPageController:
         battery_card.pack_end(power_link, False, False, 0)
         hw_cards.append(battery_card)
 
-        for card in hw_cards:
-            card.set_hexpand(True)
-            card.set_vexpand(False)
-            device_flow.add(card)
+        self._hw_cards = hw_cards
+        self._device_grid = device_grid
+        self._device_cols = 0
+        self._relayout_device_grid(self.container.get_allocated_width())
         self.content_box.pack_start(SectionGroup(tr("Donanım", "Hardware")), False, False, 0)
-        self.content_box.pack_start(device_flow, False, False, 0)
+        self.content_box.pack_start(device_grid, False, False, 0)
 
         storage = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         storage_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)

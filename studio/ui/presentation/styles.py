@@ -59,7 +59,7 @@ def build_local_css(mode: str, scale: float) -> str:
 .kit-window button:not(.titlebutton):not(.kit-nav-btn):not(.kit-logo-button):not(.ds-action-tile) {{ min-height: 36px; border-radius: 8px; }}
 .kit-window button.destructive-action {{ background-color: @ds_danger; color: @ds_on_accent; border-color: @ds_danger; }}
 .kit-window button.filter-chip:checked {{ background-color: @ds_selected; color: @ds_text; border-color: @ds_accent; }}
-.kit-window .kit-content {{ background-color: @ds_background; padding: 20px 24px; }}
+.kit-window .kit-content {{ background-color: @ds_background; padding: 14px 20px; }}
 .kit-window .kit-sidebar button.kit-nav-btn {{ min-height: {round(26*scale)}px; padding: 5px 10px; border-radius: 8px; }}
 .kit-window .kit-sidebar button.kit-nav-btn:checked {{ background-color: @ds_selected; border-color: transparent; }}
 .kit-window .kit-sidebar.kit-sidebar-compact {{ padding: 5px 4px; }}
@@ -74,7 +74,7 @@ def build_local_css(mode: str, scale: float) -> str:
 .kit-window .ds-technical-text {{ color: @ds_muted; font-size: {pt('technical')}pt; }}
 .kit-window .ds-surface {{ background-color: @ds_surface; border: 1px solid @ds_border; border-radius: 12px; }}
 .kit-window .ds-raised {{ background-color: @ds_raised; border-radius: 10px; }}
-.kit-window .ds-metric-card {{ background-color: @ds_surface; border: 1px solid @ds_border; border-radius: 12px; padding: {round(16*scale)}px; }}
+.kit-window .ds-metric-card {{ background-color: @ds_surface; border: 1px solid @ds_border; border-radius: 12px; padding: {round(14*scale)}px; }}
 .kit-window .ds-selectable-card {{ background-color: @ds_surface; border: 1px solid @ds_border; border-radius: 10px; padding: 8px; }}
 .kit-window .ds-selectable-card.selected {{ background-color: @ds_selected; border: 2px solid @ds_accent; padding: 7px; }}
 .kit-window button.ds-selectable-card {{ background-color: @ds_surface; background-image: none; border: 1px solid @ds_border; }}
@@ -88,7 +88,7 @@ def build_local_css(mode: str, scale: float) -> str:
 .kit-window button.ds-action-tile:hover:not(.titlebutton):not(.kit-logo-button):not(.kit-nav-btn):not(.suggested-action):not(.destructive-action) {{ background-color: @ds_raised; border-color: @ds_accent; }}
 .kit-window .ds-management-row {{ padding: {round(6*scale)}px {round(10*scale)}px; border-bottom: 1px solid @ds_border; }}
 .kit-window .ds-settings-group {{ background-color: @ds_surface; border: 1px solid @ds_border; border-radius: 10px; padding: {round(8*scale)}px {round(12*scale)}px; }}
-.kit-window .ds-settings-row {{ min-height: {round(44*scale)}px; padding: {round(6*scale)}px 0; border-bottom: 1px solid @ds_border; }}
+.kit-window .ds-settings-row {{ min-height: {round(40*scale)}px; padding: {round(4*scale)}px 0; border-bottom: 1px solid @ds_border; }}
 .kit-window .ds-settings-row:last-child {{ border-bottom: 0; }}
 .kit-window listbox.kit-list-card {{ background-color: transparent; border: 0; border-radius: 0; }}
 .kit-window listbox.kit-list-card row.ds-management-row {{ background-color: transparent; background-image: none; border: 0; border-bottom: 1px solid @ds_border; border-radius: 0; color: @ds_text; padding: {round(6*scale)}px {round(10*scale)}px; }}
@@ -142,7 +142,7 @@ def build_local_css(mode: str, scale: float) -> str:
 .kit-window checkbutton check:checked, .kit-window radiobutton radio:checked {{ background-color: @ds_accent; border-color: @ds_accent; color: @ds_on_accent; }}
 .kit-window listbox, .kit-window list, .kit-window flowbox, .kit-window treeview, .kit-window treeview.view {{ color: @ds_text; }}
 .kit-window popover, .kit-window menu, .kit-window tooltip {{ background-color: @ds_surface; color: @ds_text; border-color: @ds_border; }}
-.kit-window .ds-page-header {{ margin-bottom: {round(8*scale)}px; }}
+.kit-window .ds-page-header {{ margin-bottom: {round(4*scale)}px; }}
 .kit-window .ds-chart {{ background-color: @ds_surface; color: @ds_accent; border-radius: 10px; }}
 .kit-window .ds-device-name {{ color: @ds_text; font-size: {round(16*scale, 2)}pt; font-weight: 600; }}
 .kit-window list.ds-drive-list {{ background-color: @ds_surface; border: 1px solid @ds_border; border-radius: 10px; }}

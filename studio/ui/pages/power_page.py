@@ -6,7 +6,7 @@ import threading
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk
+from gi.repository import Gdk, GLib, Gtk
 
 from zorin_ui.gtk3 import inline_banner
 
@@ -52,7 +52,7 @@ from studio.power.readiness import (
     trigger_power_action,
 )
 from studio.ui.components import compact_toolbar, information_row, responsive_flowbox, section_title, settings_group, status_badge
-from studio.ui.presentation import SelectableProfileCard, StudioPageHeader
+from studio.ui.presentation import OverflowMenuButton, SelectableProfileCard, StudioPageHeader, content_width_tier
 
 
 def localize_dbus_capability(value: str, lang: str = "tr") -> tuple[str, str]:
@@ -129,79 +129,45 @@ class PowerPageController:
 
         self.banner_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.container.pack_start(self.banner_box, False, False, 0)
+        self._profile_grid: Gtk.Grid | None = None
+        self._profile_buttons: list[Gtk.Widget] = []
+        self._profile_cols: int = 0
 
-        self.summary_title = section_title("")
-        self.container.pack_start(self.summary_title, False, False, 0)
-        self.summary_flow = settings_group()
-        self.container.pack_start(self.summary_flow, False, False, 0)
+        # Section 1: Power Profiles (compact single row)
+        self.profiles_sleep_title = section_title(self._tr("Güç Profilleri", "Power Profiles"))
+        self.container.pack_start(self.profiles_sleep_title, False, False, 0)
+        self.profiles_sleep_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.container.pack_start(self.profiles_sleep_body, False, False, 0)
 
-        # Section 1: Readiness Checks Card
-        self.readiness_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.readiness_card.get_style_context().add_class("ds-surface")
-        self.readiness_title = Gtk.Label(xalign=0)
-        self.readiness_title.get_style_context().add_class("ds-section-title")
-        self.readiness_card.pack_start(self.readiness_title, False, False, 0)
-        self.readiness_grid = Gtk.Grid(column_spacing=16, row_spacing=8)
-        self.readiness_card.pack_start(self.readiness_grid, False, False, 0)
-        technical = self.readiness_expander = Gtk.Expander()
-        technical.add(self.readiness_card)
+        # Section 2: Two-column Sleep & Hibernation summary
+        self._power_two_col_cols = 0
+        self.power_two_col = Gtk.Grid(column_spacing=12, row_spacing=12)
+        self.power_two_col.set_column_homogeneous(True)
+        self.power_two_col.set_hexpand(True)
 
-        # Section 2: Hibernate Status Button GNOME Extension Card
-        self.ext_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.ext_card.get_style_context().add_class("ds-surface")
-        self.ext_title = Gtk.Label(xalign=0)
-        self.ext_title.get_style_context().add_class("ds-section-title")
-        self.ext_card.pack_start(self.ext_title, False, False, 0)
+        self.sleep_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.sleep_card.get_style_context().add_class("ds-surface")
+        self.sleep_card.set_hexpand(True)
+        self.sleep_title = Gtk.Label(label=self._tr("Uyku ve Ekran", "Sleep & Display"), xalign=0)
+        self.sleep_title.get_style_context().add_class("ds-section-title")
+        self.sleep_card.pack_start(self.sleep_title, False, False, 0)
+        self.sleep_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.sleep_card.pack_start(self.sleep_body, False, False, 0)
 
-        self.ext_desc = Gtk.Label(xalign=0)
-        self.ext_desc.set_line_wrap(True)
-        self.ext_desc.get_style_context().add_class("dim-label")
-        self.ext_card.pack_start(self.ext_desc, False, False, 0)
+        self.hibernation_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.hibernation_card.get_style_context().add_class("ds-surface")
+        self.hibernation_card.set_hexpand(True)
+        hib_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.summary_title = Gtk.Label(label=self._tr("Hazırda Bekletme", "Hibernation"), xalign=0)
+        self.summary_title.get_style_context().add_class("ds-section-title")
+        hib_head.pack_start(self.summary_title, True, True, 0)
+        self.hib_class_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        hib_head.pack_end(self.hib_class_box, False, False, 0)
+        self.hibernation_card.pack_start(hib_head, False, False, 0)
+        self.summary_flow = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.hibernation_card.pack_start(self.summary_flow, False, False, 0)
 
-        self.ext_status_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.ext_card.pack_start(self.ext_status_row, False, False, 0)
-
-        self.ext_actions = responsive_flowbox(spacing=8, max_per_line=4)
-        self.ext_install_btn = Gtk.Button(label=self._tr("Kur", "Install"))
-        self.ext_install_btn.get_style_context().add_class("suggested-action")
-        self.ext_install_btn.connect("clicked", self._on_ext_install)
-        self.ext_enable_btn = Gtk.Button(label=self._tr("Etkinleştir", "Enable"))
-        self.ext_enable_btn.connect("clicked", self._on_ext_enable)
-        self.ext_disable_btn = Gtk.Button(label=self._tr("Devre Dışı Bırak", "Disable"))
-        self.ext_disable_btn.connect("clicked", self._on_ext_disable)
-        self.ext_remove_btn = Gtk.Button(label=self._tr("Kaldır", "Uninstall"))
-        self.ext_remove_btn.get_style_context().add_class("destructive-action")
-        self.ext_remove_btn.connect("clicked", self._on_ext_uninstall)
-        for b in (self.ext_install_btn, self.ext_enable_btn, self.ext_disable_btn, self.ext_remove_btn):
-            self.ext_actions.add(b)
-        self.ext_manage_btn = Gtk.Button(label=self._tr("Tüm Eklentiler", "All Extensions"))
-        self.ext_manage_btn.connect("clicked", lambda _b: self.window._navigate_to("extensions"))
-        self.ext_actions.add(self.ext_manage_btn)
-        self.ext_card.pack_start(self.ext_actions, False, False, 0)
-        self.container.pack_start(self.ext_card, False, False, 0)
-
-        # Section 2.5: Power Profiles & Sleep Timers
-        self.profiles_sleep_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.profiles_sleep_card.get_style_context().add_class("ds-surface")
-        self.profiles_sleep_title = Gtk.Label(
-            label=self._tr("Güç Profilleri ve Uyku Ayarları", "Power Profiles & Sleep Timers"),
-            xalign=0,
-        )
-        self.profiles_sleep_title.get_style_context().add_class("ds-section-title")
-        self.profiles_sleep_card.pack_start(self.profiles_sleep_title, False, False, 0)
-        self.profiles_sleep_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.profiles_sleep_card.pack_start(self.profiles_sleep_body, False, False, 0)
-        self.container.pack_start(self.profiles_sleep_card, False, False, 0)
-        self.container.reorder_child(self.profiles_sleep_card, 2)
-
-        # Section 3: Power Actions & Polkit Permissions
-        self.actions_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.actions_card.get_style_context().add_class("ds-surface")
-        self.actions_title = Gtk.Label(xalign=0)
-        self.actions_title.get_style_context().add_class("ds-section-title")
-        self.actions_card.pack_start(self.actions_title, False, False, 0)
-
-        power_row = responsive_flowbox(spacing=8, max_per_line=3)
+        power_row = responsive_flowbox(spacing=6, max_per_line=3)
         self.btn_hibernate = Gtk.Button(label=self._tr("Hazırda Beklet", "Hibernate"))
         self.btn_hibernate.connect("clicked", lambda _b: self._confirm_power_action("hibernate"))
         self.btn_hybrid = Gtk.Button(label=self._tr("Hibrit Uyku", "Hybrid Sleep"))
@@ -210,7 +176,74 @@ class PowerPageController:
         self.btn_sth.connect("clicked", lambda _b: self._confirm_power_action("suspend-then-hibernate"))
         for b in (self.btn_hibernate, self.btn_hybrid, self.btn_sth):
             power_row.add(b)
-        self.actions_card.pack_start(power_row, False, False, 0)
+        self.hibernation_card.pack_end(power_row, False, False, 0)
+
+        self.container.pack_start(self.power_two_col, False, False, 0)
+
+        # Section 3: Compact single-row Hibernate Status Button GNOME Extension Card
+        self.ext_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.ext_card.get_style_context().add_class("ds-surface")
+        ext_info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        ext_info.set_hexpand(True)
+        ext_title_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.ext_title = Gtk.Label(xalign=0)
+        self.ext_title.get_style_context().add_class("ds-section-title")
+        ext_title_row.pack_start(self.ext_title, False, False, 0)
+        self.ext_status_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        ext_title_row.pack_start(self.ext_status_row, False, False, 0)
+        ext_info.pack_start(ext_title_row, False, False, 0)
+
+        self.ext_desc = Gtk.Label(xalign=0)
+        self.ext_desc.set_line_wrap(True)
+        self.ext_desc.get_style_context().add_class("dim-label")
+        ext_info.pack_start(self.ext_desc, False, False, 0)
+        self.ext_card.pack_start(ext_info, True, True, 0)
+
+        self.ext_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.ext_actions.set_valign(Gtk.Align.CENTER)
+        self.ext_install_btn = Gtk.Button(label=self._tr("Kur", "Install"))
+        self.ext_install_btn.get_style_context().add_class("suggested-action")
+        self.ext_install_btn.connect("clicked", self._on_ext_install)
+        self.ext_enable_btn = Gtk.Button(label=self._tr("Etkinleştir", "Enable"))
+        self.ext_enable_btn.connect("clicked", self._on_ext_enable)
+        self.ext_disable_btn = Gtk.Button(label=self._tr("Devre Dışı Bırak", "Disable"))
+        self.ext_disable_btn.connect("clicked", self._on_ext_disable)
+        self.ext_remove_btn = Gtk.Button(label=self._tr("Kaldır", "Uninstall"))
+        self.ext_remove_btn.set_no_show_all(True)
+        self.ext_remove_btn.hide()
+        self.ext_remove_btn.connect("clicked", self._on_ext_uninstall)
+        for b in (self.ext_install_btn, self.ext_enable_btn, self.ext_disable_btn):
+            b.set_no_show_all(True)
+            self.ext_actions.pack_start(b, False, False, 0)
+        self.ext_manage_btn = Gtk.Button(label=self._tr("Tüm Eklentiler", "All Extensions"))
+        self.ext_manage_btn.connect("clicked", lambda _b: self.window._navigate_to("extensions"))
+        self.ext_actions.pack_start(self.ext_manage_btn, False, False, 0)
+        self.ext_overflow = OverflowMenuButton(tooltip=self._tr("Eklenti işlemleri", "Extension actions"))
+        self.ext_actions.pack_start(self.ext_overflow, False, False, 0)
+        self.ext_card.pack_end(self.ext_actions, False, False, 0)
+        self.container.pack_start(self.ext_card, False, False, 0)
+
+        # Section 4: Collapsed Advanced Configuration & Technical Readiness
+        self.advanced_expander = Gtk.Expander(label=self._tr("Gelişmiş Yapılandırma ve Teknik Ayrıntılar", "Advanced Configuration & Technical Details"))
+        self.advanced_expander.set_expanded(False)
+        adv_outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        adv_outer.set_margin_top(6)
+
+        self.readiness_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.readiness_card.get_style_context().add_class("ds-surface")
+        self.readiness_title = Gtk.Label(xalign=0)
+        self.readiness_title.get_style_context().add_class("ds-section-title")
+        self.readiness_card.pack_start(self.readiness_title, False, False, 0)
+        self.readiness_grid = Gtk.Grid(column_spacing=16, row_spacing=8)
+        self.readiness_card.pack_start(self.readiness_grid, False, False, 0)
+        self.readiness_expander = self.advanced_expander
+        adv_outer.pack_start(self.readiness_card, False, False, 0)
+
+        self.actions_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.actions_card.get_style_context().add_class("ds-surface")
+        self.actions_title = Gtk.Label(xalign=0)
+        self.actions_title.get_style_context().add_class("ds-section-title")
+        self.actions_card.pack_start(self.actions_title, False, False, 0)
 
         self.polkit_row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.polkit_label = Gtk.Label(xalign=0, wrap=True)
@@ -226,20 +259,17 @@ class PowerPageController:
         polkit_actions.add(self.polkit_remove_btn)
         self.polkit_row.pack_start(polkit_actions, False, False, 0)
         self.actions_card.pack_start(self.polkit_row, False, False, 0)
-        self.container.pack_start(self.actions_card, False, False, 0)
+        adv_outer.pack_start(self.actions_card, False, False, 0)
 
-        # Section 4: Advanced Configuration (Never auto-applied!) & Rollback
         self.adv_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.adv_card.get_style_context().add_class("ds-surface")
         self.adv_title = Gtk.Label(xalign=0)
         self.adv_title.get_style_context().add_class("ds-section-title")
         self.adv_card.pack_start(self.adv_title, False, False, 0)
-
         self.adv_desc = Gtk.Label(xalign=0)
         self.adv_desc.set_line_wrap(True)
         self.adv_desc.get_style_context().add_class("dim-label")
         self.adv_card.pack_start(self.adv_desc, False, False, 0)
-
         adv_btns = responsive_flowbox(spacing=8, max_per_line=3)
         self.adv_plan_btn = Gtk.Button(label=self._tr("Swap / GRUB / initramfs Yapılandır", "Configure Swap / GRUB / initramfs"))
         self.adv_plan_btn.connect("clicked", self._on_open_advanced_dialog)
@@ -248,13 +278,12 @@ class PowerPageController:
         adv_btns.add(self.adv_plan_btn)
         adv_btns.add(self.adv_rollback_btn)
         self.adv_card.pack_start(adv_btns, False, False, 0)
-        # Keep destructive/technical configuration out of the everyday flow.
-        # It remains available, but is opt-in and never expands automatically.
-        self.advanced_expander = Gtk.Expander(label=self._tr("Gelişmiş Yapılandırma", "Advanced Configuration"))
-        self.advanced_expander.set_expanded(False)
-        self.advanced_expander.add(self.adv_card)
-        self.container.pack_start(self.readiness_expander, False, False, 0)
+        adv_outer.pack_start(self.adv_card, False, False, 0)
+
+        self.advanced_expander.add(adv_outer)
         self.container.pack_start(self.advanced_expander, False, False, 0)
+        self.container.connect("size-allocate", self._on_power_allocate)
+        self._relayout_power_cards(self.container.get_allocated_width())
 
         self._render_all()
 
@@ -267,6 +296,8 @@ class PowerPageController:
             ),
         )
         self.refresh_btn.set_label(self._tr("Yenile", "Refresh"))
+        self.sleep_title.set_text(self._tr("Uyku ve Ekran", "Sleep & Display"))
+        self.advanced_expander.set_label(self._tr("Gelişmiş Yapılandırma ve Teknik Ayrıntılar", "Advanced Configuration & Technical Details"))
         self.ext_install_btn.set_label(self._tr("Kur", "Install"))
         self.ext_enable_btn.set_label(self._tr("Etkinleştir", "Enable"))
         self.ext_disable_btn.set_label(self._tr("Devre Dışı Bırak", "Disable"))
@@ -339,6 +370,38 @@ class PowerPageController:
         self._render_all()
         return False
 
+    def _on_power_allocate(self, _widget: Gtk.Widget, allocation: Gdk.Rectangle) -> None:
+        if allocation is not None and allocation.width > 0:
+            self._relayout_power_cards(allocation.width)
+
+    def _relayout_power_cards(self, width: int) -> None:
+        tier = content_width_tier(width)
+        cols = 2 if tier in ("wide", "medium") or width <= 1 else 1
+        if cols != self._power_two_col_cols:
+            self._power_two_col_cols = cols
+            for child in list(self.power_two_col.get_children()):
+                self.power_two_col.remove(child)
+            if cols == 2:
+                self.power_two_col.attach(self.sleep_card, 0, 0, 1, 1)
+                self.power_two_col.attach(self.hibernation_card, 1, 0, 1, 1)
+            else:
+                self.power_two_col.attach(self.sleep_card, 0, 0, 1, 1)
+                self.power_two_col.attach(self.hibernation_card, 0, 1, 1, 1)
+            self.power_two_col.show_all()
+        ext_orientation = Gtk.Orientation.VERTICAL if tier == "narrow" else Gtk.Orientation.HORIZONTAL
+        if self.ext_card.get_orientation() != ext_orientation:
+            self.ext_card.set_orientation(ext_orientation)
+        if self._profile_grid is not None and self._profile_buttons:
+            p_cols = 1 if tier == "narrow" and width > 1 else len(self._profile_buttons)
+            if p_cols != self._profile_cols:
+                self._profile_cols = p_cols
+                for child in list(self._profile_grid.get_children()):
+                    self._profile_grid.remove(child)
+                for idx, btn in enumerate(self._profile_buttons):
+                    r, c = divmod(idx, p_cols)
+                    self._profile_grid.attach(btn, c, r, 1, 1)
+                self._profile_grid.show_all()
+
     def _render_all(self) -> None:
         self._render_summary()
         self._render_readiness()
@@ -350,6 +413,8 @@ class PowerPageController:
         self.summary_title.set_text(self._tr("Hazırda Bekletme", "Hibernation"))
         for child in list(self.summary_flow.get_children()):
             self.summary_flow.remove(child)
+        for child in list(self.hib_class_box.get_children()):
+            self.hib_class_box.remove(child)
 
         if not self._has_loaded or self.report is None:
             vals = ("—", "—", "—")
@@ -359,6 +424,21 @@ class PowerPageController:
             hy_lbl, _ = localize_dbus_capability(caps.can_hybrid_sleep, self._lang())
             st_lbl, _ = localize_dbus_capability(caps.can_suspend_then_hibernate, self._lang())
             vals = h_lbl, hy_lbl, st_lbl
+            readiness_cls = classify_hibernate_readiness(
+                can_hibernate=caps.can_hibernate,
+                has_resume_param=bool(self.report.kernel_resume.has_resume_param),
+                swap_sufficient=bool(self.report.memory_swap.sufficient_for_hibernate),
+                secure_boot_enabled=(self.report.secure_boot.state == "enabled"),
+            )
+            cls_map = {
+                "ready": (self._tr("Hazır", "Ready"), "success"),
+                "config_required": (self._tr("Ek Yapılandırma Gerekli", "Config Required"), "warning"),
+                "auth_required": (self._tr("Yetki Gerekli", "Auth Required"), "info"),
+                "unsupported": (self._tr("Desteklenmiyor", "Unsupported"), "neutral"),
+                "unverified": (self._tr("Doğrulanamadı", "Unverified"), "neutral"),
+            }
+            c_txt, c_role = cls_map.get(readiness_cls, (readiness_cls, "neutral"))
+            self.hib_class_box.pack_start(status_badge(c_txt, role=c_role), False, False, 0)
 
         rows = (
             (self._tr("Hazırda Beklet", "Hibernate"), vals[0]),
@@ -368,9 +448,9 @@ class PowerPageController:
         for title, value in rows:
             self.summary_flow.pack_start(information_row(title, value), False, False, 0)
         self.summary_flow.show_all()
+        self.hib_class_box.show_all()
 
     def _render_readiness(self) -> None:
-        self.readiness_expander.set_label(self._tr("Teknik Hazırlık Ayrıntıları", "Technical Readiness Details"))
         self.readiness_title.set_text(
             self._tr("Sistem Hazırlık Denetimi", "System Readiness Checks")
         )
@@ -480,18 +560,21 @@ class PowerPageController:
             self.ext_disable_btn.set_sensitive(ext.installed and ext.enabled)
             self.ext_remove_btn.set_sensitive(ext.installed and not ext.is_system)
         self.ext_status_row.show_all()
-        for button in (self.ext_install_btn, self.ext_enable_btn, self.ext_disable_btn, self.ext_remove_btn):
-            button.set_no_show_all(True)
-            button.get_parent().set_no_show_all(True)
+        for button in (self.ext_install_btn, self.ext_enable_btn, self.ext_disable_btn):
             button.set_visible(button.get_sensitive())
-            button.get_parent().set_visible(button.get_sensitive())
+        can_remove = bool(ext is not None and ext.installed and not ext.is_system)
+        self.ext_overflow.set_items([
+            (self._tr("Kaldır", "Uninstall"), lambda: self._on_ext_uninstall(self.ext_remove_btn), can_remove, True),
+        ])
 
     def _render_profiles_and_sleep(self) -> None:
         self.profiles_sleep_title.set_text(
-            self._tr("Güç Profilleri ve Uyku Ayarları", "Power Profiles & Sleep Timers")
+            self._tr("Güç Profilleri", "Power Profiles")
         )
         for child in list(self.profiles_sleep_body.get_children()):
             self.profiles_sleep_body.remove(child)
+        for child in list(self.sleep_body.get_children()):
+            self.sleep_body.remove(child)
 
         p = self.power_profile_status
         if p is None:
@@ -513,26 +596,12 @@ class PowerPageController:
                     "performance": ("Performans", "Performance"),
                     "power-saver": ("Güç Tasarrufu", "Power Saver"),
                 }
-                active_label = Gtk.Label(
-                    label=self._tr("Etkin profil:", "Active profile:"), xalign=0,
-                )
-                active_label.get_style_context().add_class("dim-label")
-                self.profiles_sleep_body.pack_start(active_label, False, False, 0)
-                active_badge = status_badge(
-                    self._tr(*profiles.get(p.active_profile, (p.active_profile or "—", p.active_profile or "—"))),
-                    role="success",
-                )
-                active_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-                active_row.pack_start(active_badge, False, False, 0)
-                self.profiles_sleep_body.pack_start(active_row, False, False, 0)
                 profile_grid = Gtk.Grid(column_spacing=10, row_spacing=10)
                 profile_grid.set_column_homogeneous(True)
                 profile_grid.set_hexpand(True)
                 group = None
                 buttons = []
                 icons = {
-                    # Use guaranteed Adwaita/Freedesktop symbolic icons so cards never
-                    # collapse to dialog-information-symbolic.
                     "balanced": "preferences-system-symbolic",
                     "performance": "utilities-system-monitor-symbolic",
                     "power-saver": "battery-low-symbolic",
@@ -553,8 +622,15 @@ class PowerPageController:
                     group = button
                 for button, profile in zip(buttons, p.available_profiles):
                     button.connect("clicked", self._on_select_power_profile, profile)
+                self._profile_grid = profile_grid
+                self._profile_buttons = buttons
+                self._profile_cols = len(buttons)
+                self._relayout_power_cards(self.container.get_allocated_width())
                 self.profiles_sleep_body.pack_start(profile_grid, False, False, 0)
             else:
+                self._profile_grid = None
+                self._profile_buttons = []
+                self._profile_cols = 0
                 self.profiles_sleep_body.pack_start(
                     Gtk.Label(label=self._tr("Güç profilleri kullanılamıyor.", "Power profiles are unavailable."), xalign=0, wrap=True),
                     False, False, 0,
@@ -583,29 +659,10 @@ class PowerPageController:
                 (self._tr("Bataryadayken", "On battery"), sleep_status(st.battery_sleep_type, st.battery_sleep_timeout_sec)),
             )
             for title, value in rows:
-                self.profiles_sleep_body.pack_start(information_row(title, value), False, False, 0)
-
-        if self.report is not None:
-            readiness_cls = classify_hibernate_readiness(
-                can_hibernate=self.report.capabilities.can_hibernate,
-                has_resume_param=bool(self.report.kernel_resume.has_resume_param),
-                swap_sufficient=bool(self.report.memory_swap.sufficient_for_hibernate),
-                secure_boot_enabled=(self.report.secure_boot.state == "enabled"),
-            )
-            cls_map = {
-                "ready": (self._tr("Hazır", "Ready"), "success"),
-                "config_required": (self._tr("Ek Yapılandırma Gerekli", "Config Required"), "warning"),
-                "auth_required": (self._tr("Yetki Gerekli", "Auth Required"), "info"),
-                "unsupported": (self._tr("Desteklenmiyor", "Unsupported"), "neutral"),
-                "unverified": (self._tr("Doğrulanamadı", "Unverified"), "neutral"),
-            }
-            c_txt, c_role = cls_map.get(readiness_cls, (readiness_cls, "neutral"))
-            cls_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            cls_row.pack_start(Gtk.Label(label=self._tr("Hazırda Bekletme Sınıflandırması:", "Hibernation Classification:"), xalign=0), False, False, 0)
-            cls_row.pack_start(status_badge(c_txt, role=c_role), False, False, 0)
-            self.profiles_sleep_body.pack_start(cls_row, False, False, 0)
+                self.sleep_body.pack_start(information_row(title, value), False, False, 0)
 
         self.profiles_sleep_body.show_all()
+        self.sleep_body.show_all()
 
     def _on_select_power_profile(self, btn: Gtk.ToggleButton, profile: str) -> None:
         if not btn.get_active():

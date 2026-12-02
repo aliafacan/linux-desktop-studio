@@ -650,7 +650,18 @@ class IconSettingsWindow(Gtk.Window):
                 page_box.set_margin_end(0)
                 page_box.set_hexpand(True)
                 page_box.get_style_context().add_class("kit-content")
-                reading_page = page_key in {"overview", "system_information", "desktop_settings", "power", "help"}
+                reading_page = page_key in {
+                    "overview",
+                    "system_information",
+                    "desktop_settings",
+                    "power",
+                    "help",
+                    "icon_settings",
+                    "disk_health",
+                    "maintenance",
+                    "launchers",
+                    "layouts",
+                }
                 if reading_page:
                     page_widget = Gtk.ScrolledWindow()
                     page_widget.get_style_context().add_class("ds-page-viewport")
@@ -661,31 +672,11 @@ class IconSettingsWindow(Gtk.Window):
                     page_box.set_halign(Gtk.Align.FILL)
                     page_widget.connect("size-allocate", self._fit_reading_page, page_box)
                 else:
-                    # A non-scrolling viewport caps GTK's natural page request;
-                    # management controllers own their independent inner scroll areas.
-                    page_widget = Gtk.ScrolledWindow()
-                    page_widget.get_style_context().add_class("ds-page-viewport")
-                    # Keep the shell viewport bounded when a populated
-                    # management list reports a tall natural height.  The
-                    # controller's inner list/detail scrollers still own
-                    # interaction; this outer scroll is only a sizing guard.
-                    page_widget.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-                    page_widget.set_propagate_natural_width(False)
-                    page_widget.set_propagate_natural_height(False)
-                    # Management pages own their scrolling.  Keep their
-                    # notebook tab's minimum request small so an inactive
-                    # tab cannot enlarge the application window.
-                    page_widget.set_size_request(1, 1)
-                    page_widget.set_min_content_width(1)
-                    page_widget.set_min_content_height(1)
-                    # The page owns its internal list/detail scrolling.  A
-                    # natural-height request from a populated ListBox must
-                    # never become the shell's window minimum.
+                    # Management pages own their internal list/detail scrolling
+                    # directly so there is never an outer nested vertical scrollbar.
                     page_box.set_size_request(1, 1)
                     page_box.set_vexpand(True)
-                    page_widget.add(page_box)
-                    if page_widget.get_child() is not None:
-                        page_widget.get_child().get_style_context().add_class("ds-page-viewport-surface")
+                    page_widget = page_box
                 self._page_scrollers[page_key] = page_widget
                 self._page_builders[page_key] = page_box
                 if item.pages:

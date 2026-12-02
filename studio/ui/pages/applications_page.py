@@ -78,7 +78,7 @@ class ApplicationsPageController:
         self.error_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.container.pack_start(self.error_box, False, False, 0)
 
-        toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.filter_toolbar = toolbar
         toolbar.get_style_context().add_class("ds-surface")
         toolbar.set_margin_top(2)
@@ -86,7 +86,7 @@ class ApplicationsPageController:
         self.search_entry.set_placeholder_text(self._tr("Uygulama veya paket kimliği ara...", "Search app or package ID..."))
         self.search_entry.set_hexpand(True)
         self.search_entry.connect("search-changed", self._on_search_changed)
-        toolbar.pack_start(self.search_entry, False, False, 0)
+        toolbar.pack_start(self.search_entry, True, True, 0)
 
         # Keep source filters in one compact toolbar.  A wrapping FlowBox has
         # an unconstrained natural height (one row per chip) and can enlarge
@@ -129,6 +129,8 @@ class ApplicationsPageController:
         self.mobile_detail_scroll = Gtk.ScrolledWindow()
         self.mobile_detail_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.mobile_detail_scroll.set_min_content_height(1)
+        self.mobile_detail_host = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.mobile_detail_scroll.add(self.mobile_detail_host)
         self.mobile_back = Gtk.Button(
             label=self._tr("Uygulama listesine dön", "Back to applications"),
             image=Gtk.Image.new_from_icon_name("go-previous-symbolic", Gtk.IconSize.BUTTON),
@@ -255,10 +257,12 @@ class ApplicationsPageController:
             self.header.title_label.set_tooltip_text(self._tr("Uygulama Envanteri", "Application Inventory"))
             self.detail_card.set_valign(Gtk.Align.START)
             self.detail_card.set_vexpand(False)
-            self.split.remove(self.stack)
-            self.split.remove(self.detail_card)
+            if self.stack.get_parent() is not None:
+                self.stack.get_parent().remove(self.stack)
+            if self.detail_card.get_parent() is not None:
+                self.detail_card.get_parent().remove(self.detail_card)
             self.mobile_list_page.pack_start(self.stack, True, True, 0)
-            self.mobile_detail_scroll.add(self.detail_card)
+            self.mobile_detail_host.pack_start(self.detail_card, False, False, 0)
             self.responsive.set_visible_child_name("mobile")
             if self.selected_app is not None:
                 self._show_mobile_detail()
@@ -266,17 +270,16 @@ class ApplicationsPageController:
                 self._show_mobile_list()
         else:
             self.list_scroller.set_min_content_height(240)
-            self.list_scroller.set_min_content_height(240)
             for button, label in self._detail_action_labels.items():
                 button.set_label(label)
                 button.set_size_request(-1, -1)
             self.header.title_label.set_tooltip_text(None)
-            self.detail_card.set_valign(Gtk.Align.FILL)
-            self.detail_card.set_vexpand(True)
-            if self.stack.get_parent() is self.mobile_list_page:
-                self.mobile_list_page.remove(self.stack)
-            if self.detail_card.get_parent() is self.mobile_detail_scroll:
-                self.mobile_detail_scroll.remove(self.detail_card)
+            self.detail_card.set_vexpand(False)
+            self.detail_card.set_valign(Gtk.Align.START)
+            if self.stack.get_parent() is not None:
+                self.stack.get_parent().remove(self.stack)
+            if self.detail_card.get_parent() is not None:
+                self.detail_card.get_parent().remove(self.detail_card)
             self.split.pack1(self.stack, True, False)
             self.split.pack2(self.detail_card, True, False)
             self.responsive.set_visible_child_name("wide")
@@ -284,14 +287,22 @@ class ApplicationsPageController:
 
     def sync_responsive_mode(self, width: int) -> None:
         """Switch list/detail without allowing the hidden wide pane to size the window."""
-        self._set_mobile_mode(width < 780)
+        if width > 0 and hasattr(self, "filter_toolbar"):
+            tb_orient = Gtk.Orientation.HORIZONTAL if width >= 820 else Gtk.Orientation.VERTICAL
+            if self.filter_toolbar.get_orientation() != tb_orient:
+                self.filter_toolbar.set_orientation(tb_orient)
+        self._set_mobile_mode(width < 700)
 
     def _on_split_allocate(self, _widget: Gtk.Widget, allocation: Gtk.Allocation) -> None:
         """Use the same master/detail proportions as Extensions at usable widths."""
-        narrow = allocation.width < 780
+        if allocation is None or allocation.width <= 0:
+            return
+        narrow = allocation.width < 700
         self._set_mobile_mode(narrow)
-        if not narrow and self.split.get_position() <= 0:
-            self.split.set_position(int(allocation.width * 0.58))
+        if not narrow and abs(allocation.width - getattr(self, "_last_split_width", 0)) > 100:
+            pos = max(360, min(int(allocation.width * 0.57), allocation.width - 300))
+            self.split.set_position(pos)
+            self._last_split_width = allocation.width
 
     def refresh_texts(self) -> None:
         self.header.set_texts(

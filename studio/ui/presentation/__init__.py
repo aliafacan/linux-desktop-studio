@@ -18,6 +18,7 @@ from .components import (
     StatusRow,
     StudioPageHeader,
     UsageRing,
+    content_width_tier,
     format_decimal,
 )
 
@@ -25,5 +26,5 @@ __all__ = [
     "ActionTile", "EmptyState", "HardwareCard", "HistoryChart", "ManagementRow",
     "MasterDetailLayout", "MetricCard", "OverflowMenuButton", "SelectableDriveCard", "SelectableProfileCard",
     "SectionGroup", "SettingsGroup", "SettingsRow", "StatusIndicator", "StatusRow", "StudioPageHeader", "UsageRing",
-    "format_decimal",
+    "content_width_tier", "format_decimal",
 ]

@@ -117,17 +117,17 @@ class StartupPageController:
         self.banner_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.container.pack_start(self.banner_box, False, False, 0)
 
-        toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.filter_toolbar = toolbar
         toolbar.get_style_context().add_class("ds-surface")
         self.search_entry = Gtk.SearchEntry()
         self.search_entry.set_placeholder_text(self._tr("Başlangıç girdisi ara...", "Search startup entries..."))
         self.search_entry.set_hexpand(True)
         self.search_entry.connect("search-changed", self._on_search_changed)
-        toolbar.pack_start(self.search_entry, False, False, 0)
+        toolbar.pack_start(self.search_entry, True, True, 0)
 
-        chip_flow = responsive_flowbox(spacing=6, max_per_line=7)
-        self.filter_buttons: dict[str, Gtk.ToggleButton] = {}
-        for key, tr_lbl, en_lbl in (
+        self.filter_combo = Gtk.ComboBoxText()
+        self._filter_items = (
             ("all", "Tümü", "All"),
             ("user", "Kullanıcı", "User"),
             ("system", "Sistem", "System"),
@@ -135,16 +135,20 @@ class StartupPageController:
             ("disabled", "Devre Dışı", "Disabled"),
             ("issues", "Sorunlu", "Issues"),
             ("studio", "Studio", "Studio"),
-        ):
-            btn = Gtk.ToggleButton(label=self._tr(tr_lbl, en_lbl))
-            btn.get_style_context().add_class("filter-chip")
-            if key == "all":
-                btn.set_active(True)
-            btn.connect("toggled", self._on_filter_toggled, key)
-            chip_flow.add(btn)
-            self.filter_buttons[key] = btn
-        toolbar.pack_start(chip_flow, False, False, 0)
+        )
+        for key, tr_lbl, en_lbl in self._filter_items:
+            self.filter_combo.append(key, self._tr(tr_lbl, en_lbl))
+        self.filter_combo.set_active_id("all")
+        self.filter_combo.connect("changed", self._on_filter_combo_changed)
+        toolbar.pack_start(self.filter_combo, False, False, 0)
+        self.filter_buttons: dict[str, Gtk.ToggleButton] = {}
         self.container.pack_start(toolbar, False, False, 0)
+        self.container.connect(
+            "size-allocate",
+            lambda _w, alloc: toolbar.set_orientation(
+                Gtk.Orientation.HORIZONTAL if (alloc and alloc.width >= 700) else Gtk.Orientation.VERTICAL
+            ),
+        )
 
         self.list_stack = Gtk.Stack()
         self.list_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
@@ -241,18 +245,13 @@ class StartupPageController:
         self.open_file_btn.set_label(self._tr("Dosyayı Aç", "Open File"))
         self.sourcedock_btn.set_label(self._tr("SourceDock Ayrıntıları", "SourceDock Details"))
         self.remove_btn.set_label(self._tr("Kaldır", "Remove"))
-        labels = {
-            "all": ("Tümü", "All"),
-            "user": ("Kullanıcı", "User"),
-            "system": ("Sistem", "System"),
-            "enabled": ("Etkin", "Enabled"),
-            "disabled": ("Devre Dışı", "Disabled"),
-            "issues": ("Sorunlu", "Issues"),
-            "studio": ("Studio", "Studio"),
-        }
-        for k, btn in self.filter_buttons.items():
-            tr_l, en_l = labels[k]
-            btn.set_label(self._tr(tr_l, en_l))
+        active_id = self.filter_combo.get_active_id() or self.filter_mode
+        self.filter_combo.handler_block_by_func(self._on_filter_combo_changed)
+        self.filter_combo.remove_all()
+        for key, tr_l, en_l in self._filter_items:
+            self.filter_combo.append(key, self._tr(tr_l, en_l))
+        self.filter_combo.set_active_id(active_id)
+        self.filter_combo.handler_unblock_by_func(self._on_filter_combo_changed)
         if self._has_loaded:
             self._render_notice()
             self._render_list()
@@ -301,6 +300,12 @@ class StartupPageController:
     def _on_search_changed(self, entry: Gtk.SearchEntry) -> None:
         self.search_text = entry.get_text().strip().casefold()
         self._render_list()
+
+    def _on_filter_combo_changed(self, combo: Gtk.ComboBoxText) -> None:
+        key = combo.get_active_id() or "all"
+        if key != self.filter_mode:
+            self.filter_mode = key
+            self._render_list()
 
     def _on_filter_toggled(self, button: Gtk.ToggleButton, key: str) -> None:
         if not button.get_active():

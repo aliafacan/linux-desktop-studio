@@ -142,10 +142,11 @@ class ServicesPageController:
         self.container.pack_start(self.summary_row, False, False, 0)
         self._render_summary()
 
-        # Toolbar: scope switcher, status filter, search (wraps cleanly on narrow widths)
-        toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        # Toolbar: search, scope switcher, status filter (single row on >= 760px)
+        toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.filter_toolbar = toolbar
         toolbar.get_style_context().add_class("ds-surface")
-        top_controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        top_controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         scope_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         scope_box.get_style_context().add_class("linked")
         self.user_scope_btn = Gtk.RadioButton.new_with_label_from_widget(None, self._tr("Kullanıcı", "User"))
@@ -174,11 +175,18 @@ class ServicesPageController:
         top_controls.pack_start(self.status_combo, False, False, 0)
 
         self.search_entry = Gtk.SearchEntry()
+        self.search_entry.set_hexpand(True)
         self.search_entry.set_placeholder_text(self._tr("Servis adı veya açıklama ara...", "Search service name or description..."))
         self.search_entry.connect("search-changed", self._on_search_changed)
-        toolbar.pack_start(top_controls, False, False, 0)
-        toolbar.pack_start(self.search_entry, False, False, 0)
+        toolbar.pack_start(self.search_entry, True, True, 0)
+        toolbar.pack_end(top_controls, False, False, 0)
         self.container.pack_start(toolbar, False, False, 0)
+        self.container.connect(
+            "size-allocate",
+            lambda _w, alloc: toolbar.set_orientation(
+                Gtk.Orientation.HORIZONTAL if (alloc and alloc.width >= 700) else Gtk.Orientation.VERTICAL
+            ),
+        )
 
         # Content stack: loading / list / empty / unavailable
         self.list_stack = Gtk.Stack()
@@ -595,28 +603,30 @@ class ServicesPageController:
             row = Gtk.ListBoxRow()
             row.unit_info = unit  # type: ignore[attr-defined]
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-            box.set_margin_top(10)
-            box.set_margin_bottom(10)
-            box.set_margin_start(14)
-            box.set_margin_end(14)
+            box.set_margin_top(6)
+            box.set_margin_bottom(6)
+            box.set_margin_start(12)
+            box.set_margin_end(12)
 
             icon = Gtk.Image.new_from_icon_name(
                 self._unit_icon_name(unit), Gtk.IconSize.LARGE_TOOLBAR
             )
-            icon.set_pixel_size(24)
+            icon.set_pixel_size(22)
             box.pack_start(icon, False, False, 0)
 
             text_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             name_lbl = Gtk.Label(label=unit.name)
             name_lbl.set_xalign(0)
+            name_lbl.set_max_width_chars(38)
             name_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-            name_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            name_lbl.set_tooltip_text(unit.name)
             name_lbl.get_style_context().add_class("ds-card-title")
 
             desc_text = unit.description or self._tr("Açıklama yok", "No description")
             desc_lbl = Gtk.Label(label=desc_text)
             desc_lbl.set_xalign(0)
             desc_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            desc_lbl.set_tooltip_text(desc_text)
             desc_lbl.get_style_context().add_class("dim-label")
             text_col.pack_start(name_lbl, False, False, 0)
             text_col.pack_start(desc_lbl, False, False, 0)
@@ -624,14 +634,11 @@ class ServicesPageController:
 
             badges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             badges.set_valign(Gtk.Align.CENTER)
+            badges.set_halign(Gtk.Align.END)
             en_text, en_role = localize_enablement_state(unit.unit_file_state, self._lang())
             rt_text, rt_role = localize_runtime_state(unit.active_state, unit.sub_state, self._lang())
-            badges.pack_start(status_badge(en_text, en_role), False, False, 0)
             badges.pack_start(status_badge(rt_text, rt_role), False, False, 0)
-            if unit.scope == "system":
-                badges.pack_start(status_badge(self._tr("Salt Okunur", "Read-only"), "warning"), False, False, 0)
-            elif not can_mutate_unit(unit)[0]:
-                badges.pack_start(status_badge(self._tr("Korumalı", "Protected"), "warning"), False, False, 0)
+            badges.pack_start(status_badge(en_text, en_role), False, False, 0)
             mutable, _reason = can_mutate_unit(unit)
             is_running = unit.active_state == "active"
             is_enabled = unit.unit_file_state.startswith("enabled")

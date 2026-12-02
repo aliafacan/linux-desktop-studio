@@ -144,14 +144,19 @@ class DesktopSettingsPageController:
 
         self.content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.content_box.set_hexpand(True)
-        clamp = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        clamp.set_size_request(360, -1)
-        clamp.pack_start(self.content_box, True, True, 0)
-        self.container.connect(
-            "size-allocate",
-            lambda _w, alloc: clamp.set_margin_end(max(0, alloc.width - 960)),
-        )
-        self.container.pack_start(clamp, True, True, 0)
+        self._cols_box: Gtk.Box | None = None
+        self.container.connect("size-allocate", self._on_desktop_allocate)
+        self.container.pack_start(self.content_box, True, True, 0)
+
+    def _on_desktop_allocate(self, _widget: Gtk.Widget, allocation) -> None:
+        if self._cols_box is None or allocation is None or allocation.width <= 0:
+            return
+        is_wide = allocation.width >= 740
+        orientation = Gtk.Orientation.HORIZONTAL if is_wide else Gtk.Orientation.VERTICAL
+        if self._cols_box.get_orientation() != orientation:
+            self._cols_box.set_orientation(orientation)
+            self._cols_box.set_homogeneous(is_wide and len(self._cols_box.get_children()) > 1)
+            self._cols_box.set_homogeneous(orientation == Gtk.Orientation.HORIZONTAL)
 
     def _clear_box(self, box: Gtk.Box) -> None:
         for child in box.get_children():
@@ -217,6 +222,14 @@ class DesktopSettingsPageController:
         for desc, val in self.supported:
             by_cat.setdefault(desc.category, []).append((desc, val))
 
+        cols_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        cols_box.set_hexpand(True)
+        left_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        right_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        left_col.set_hexpand(True)
+        right_col.set_hexpand(True)
+        left_weight = 0
+        right_weight = 0
         for cat_key, tr_title, en_title in _CATEGORY_LABELS:
             rows = by_cat.get(cat_key, [])
             if not rows:
@@ -228,7 +241,21 @@ class DesktopSettingsPageController:
                 value = drafts.get(desc.setting_id, current_val)
                 group.pack_start(self._build_setting_row(desc, value), False, False, 0)
             section.pack_start(group, False, False, 0)
-            self.content_box.pack_start(section, False, False, 0)
+            if left_weight <= right_weight:
+                left_col.pack_start(section, False, False, 0)
+                left_weight += len(rows) + 1
+            else:
+                right_col.pack_start(section, False, False, 0)
+                right_weight += len(rows) + 1
+        cols_box.pack_start(left_col, True, True, 0)
+        if right_weight > 0:
+            cols_box.pack_start(right_col, True, True, 0)
+        width = self.container.get_allocated_width()
+        is_wide = width <= 1 or width >= 740
+        cols_box.set_orientation(Gtk.Orientation.HORIZONTAL if is_wide else Gtk.Orientation.VERTICAL)
+        cols_box.set_homogeneous(is_wide and right_weight > 0)
+        self._cols_box = cols_box
+        self.content_box.pack_start(cols_box, False, False, 0)
 
         advanced = self._technical = Gtk.Expander(
             label=self._tr("Teknik değerler ve varsayılanlar", "Technical values and defaults"),
@@ -282,7 +309,7 @@ class DesktopSettingsPageController:
 
         control.get_accessible().set_name(title)
         if isinstance(control, (Gtk.ComboBoxText, Gtk.SpinButton, Gtk.Entry, Gtk.FontButton)):
-            control.set_size_request(180, -1)
+            control.set_size_request(150, -1)
         actions.pack_start(control, False, False, 0)
         undo = self._icon_action("edit-undo-symbolic", self._tr("Geri Al", "Undo"), self._revert, desc)
         undo.set_no_show_all(True)
