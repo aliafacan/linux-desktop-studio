@@ -330,18 +330,40 @@ class SelectableDriveCard(Gtk.Button):
 
 
 class SelectableProfileCard(Gtk.RadioButton):
-    def __init__(self, group: Gtk.RadioButton | None, title: str, detail: str, icon_name: str):
+    def __init__(
+        self,
+        group: Gtk.RadioButton | None,
+        title: str,
+        detail: str,
+        icon_name: str,
+        active_label: str = "✓",
+    ):
         super().__init__(group=group)
         self.set_mode(False)
         _class(self, "ds-selectable-card")
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        content.set_halign(Gtk.Align.CENTER)
+        content.set_valign(Gtk.Align.CENTER)
+        content.set_margin_top(6)
+        content.set_margin_bottom(6)
         icon = Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.DIALOG)
-        icon.set_pixel_size(28)
-        title_label = _label(title, "ds-card-title")
-        detail_label = _label(detail, "ds-secondary-text")
+        icon.set_pixel_size(26)
+        icon.set_halign(Gtk.Align.CENTER)
+        _class(icon, "ds-icon")
+        title_label = Gtk.Label(label=title, xalign=0.5)
+        title_label.set_halign(Gtk.Align.CENTER)
+        _class(title_label, "ds-card-title")
+        detail_label = Gtk.Label(label=detail, xalign=0.5, wrap=True)
+        detail_label.set_halign(Gtk.Align.CENTER)
+        _class(detail_label, "ds-secondary-text")
+        self._active_badge = Gtk.Label(label=active_label, xalign=0.5)
+        self._active_badge.set_halign(Gtk.Align.CENTER)
+        _class(self._active_badge, "ds-status-success")
+        self._active_badge.set_no_show_all(True)
         content.pack_start(icon, False, False, 0)
         content.pack_start(title_label, False, False, 0)
         content.pack_start(detail_label, False, False, 0)
+        content.pack_start(self._active_badge, False, False, 0)
         self.add(content)
         self.get_accessible().set_name(f"{title}. {detail}")
         self.connect("toggled", self._sync_selected_class)
@@ -349,10 +371,13 @@ class SelectableProfileCard(Gtk.RadioButton):
 
     def _sync_selected_class(self, *_args) -> None:
         ctx = self.get_style_context()
-        if self.get_active():
+        active = self.get_active()
+        if active:
             ctx.add_class("selected")
         else:
             ctx.remove_class("selected")
+        if hasattr(self, "_active_badge"):
+            self._active_badge.set_visible(active)
 
 
 class SectionGroup(Gtk.Box):

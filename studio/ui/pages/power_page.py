@@ -614,7 +614,13 @@ class PowerPageController:
                         "power-saver": ("Daha düşük tüketim", "Lower power use"),
                     }
                     detail = self._tr(*descriptions.get(profile, ("", "")))
-                    button = SelectableProfileCard(group, title, detail, icons.get(profile, "power-symbolic"))
+                    button = SelectableProfileCard(
+                        group,
+                        title,
+                        detail,
+                        icons.get(profile, "power-symbolic"),
+                        active_label=self._tr("✓ Etkin", "✓ Active"),
+                    )
                     button.set_active(profile == p.active_profile)
                     button.set_hexpand(True)
                     profile_grid.attach(button, len(buttons), 0, 1, 1)

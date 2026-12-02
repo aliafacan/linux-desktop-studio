@@ -19,6 +19,11 @@ from gi.repository import Gio, GLib, Gtk
 from i18n import t
 from preferences import DISK_HEALTH_INTERVALS
 from studio.core.atomic_io import atomic_write_text
+from studio.storage_health.deep_diagnostics import (
+    DeepDiagnosticReport,
+    run_deep_diagnostic,
+    supported_diagnostic_options,
+)
 from studio.storage_health.exporter import export
 from studio.storage_health.history import HealthHistory
 from studio.storage_health.models import HealthSnapshot, PhysicalDevice
@@ -148,11 +153,15 @@ class StorageHealthPageController:
         self.refresh_button = compact_button("", "view-refresh-symbolic")
         self.refresh_button.get_style_context().add_class("suggested-action")
         self.refresh_button.connect("clicked", lambda _button: self._measure_all())
+        self.deep_diag_button = compact_button("", "system-search-symbolic")
+        self.deep_diag_button.connect("clicked", lambda _button: self._open_deep_diagnostics_dialog())
         self.export_button = compact_button("", "document-save-as-symbolic")
         self.export_button.connect("clicked", lambda _button: self._export_dialog())
         self.settings_button = compact_button("", "emblem-system-symbolic")
         self.settings_button.connect("clicked", lambda _button: self._monitor_dialog())
-        self.header = StudioPageHeader(actions=(self.refresh_button, self.export_button, self.settings_button))
+        self.header = StudioPageHeader(
+            actions=(self.refresh_button, self.deep_diag_button, self.export_button, self.settings_button)
+        )
         self.container.pack_start(self.header, False, False, 0)
 
         self.drive_choices = Gtk.Grid(column_homogeneous=True, column_spacing=12, row_spacing=12)
@@ -522,7 +531,7 @@ class StorageHealthPageController:
 
     def _number(self, value: float | int, decimals: int = 0) -> str:
         rendered = f"{value:,.{decimals}f}"
-        return rendered.translate(str.maketrans({",": "·", ".": ",", "·": "."})) if self.window.preferences.language == "tr" else rendered
+        return rendered.translate(str.maketrans({",": ".", ".": ","})) if self.window.preferences.language == "tr" else rendered
 
     def _axis_value(self, value: float, step: float, unit: str) -> str:
         decimals = 0 if step >= 1 else min(4, max(1, math.ceil(-math.log10(step))))
@@ -586,6 +595,7 @@ class StorageHealthPageController:
                               self._tr("Fiziksel diskleri, SMART ölçümlerini ve öz test sonuçlarını inceleyin.",
                                        "Inspect physical drives, SMART measurements and self-test results."))
         self.refresh_button.set_label(self._tr("Tüm diskleri ölç", "Measure all drives"))
+        self.deep_diag_button.set_label(self._tr("Derinlemesine tanıla", "Deep diagnostics"))
         self.export_button.set_label(self._tr("Dışa aktar", "Export"))
         self.settings_button.set_label(self._tr("İzleme", "Monitoring"))
         self.selector.get_accessible().set_name(self._tr("Fiziksel disk", "Physical drive"))
@@ -688,6 +698,9 @@ class StorageHealthPageController:
                 heading = Gtk.Label(label=self._tr("Tahmini dayanıklılık", "Estimated endurance"), xalign=0, wrap=True)
                 heading.get_style_context().add_class("ds-card-title")
                 ring_labels.pack_start(heading, False, False, 0)
+                value_lbl = Gtk.Label(label=ring_text, xalign=0)
+                value_lbl.get_style_context().add_class("ds-metric-value")
+                ring_labels.pack_start(value_lbl, False, False, 0)
                 consumed = self._format(used, "percent")
                 note = Gtk.Label(label=self._tr(f"Üretici tahmini · {consumed} tüketildi",
                                                 f"Manufacturer estimate · {consumed} consumed"), xalign=0, wrap=True)
@@ -1218,3 +1231,139 @@ class StorageHealthPageController:
             if result:
                 self._test_feedback = self._tr("Disk raporu kaydedildi.", "Drive report saved.")
         self._run(write, complete)
+
+    def _open_deep_diagnostics_dialog(self) -> None:
+        drive = self._selected_drive()
+        if drive is None:
+            return
+        snapshot = self.snapshots.get(drive.identity)
+        options = supported_diagnostic_options(drive, snapshot)
+        dlg = Gtk.Dialog(
+            title=self._tr(f"Derinlemesine Tanılama — {drive.model or drive.name}", f"Deep Diagnostics — {drive.model or drive.name}"),
+            transient_for=self.window,
+            modal=True,
+            destroy_with_parent=True,
+        )
+        dlg.get_style_context().add_class("kit-window")
+        dlg.set_default_size(580, 420)
+        box = dlg.get_content_area()
+        box.set_spacing(10)
+        box.set_margin_top(12)
+        box.set_margin_bottom(12)
+        box.set_margin_start(14)
+        box.set_margin_end(14)
+
+        if any(opt.get("backup_warning") for opt in options):
+            box.pack_start(
+                inline_banner(
+                    self._tr(
+                        "Bu sürücüde kritik sağlık uyarısı tespit edildi. Yoğun donanım testleri öncesinde verilerinizi yedeklemeniz önerilir.",
+                        "Critical health indicators were detected on this drive. Back up your data before running intensive hardware tests.",
+                    ),
+                    role="warning",
+                    language=self.window.preferences.language,
+                ),
+                False,
+                False,
+                0,
+            )
+
+        for opt in options:
+            card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            card.get_style_context().add_class("ds-surface")
+            info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            info.set_hexpand(True)
+            title = Gtk.Label(label=self._tr(opt["title_tr"], opt["title_en"]), xalign=0)
+            title.get_style_context().add_class("ds-card-title")
+            desc = Gtk.Label(label=self._tr(opt["desc_tr"], opt["desc_en"]), xalign=0, wrap=True)
+            desc.get_style_context().add_class("ds-secondary-text")
+            dur = (
+                self._tr(f"~{opt['duration_min']} dk", f"~{opt['duration_min']} min")
+                if opt["duration_min"]
+                else self._tr("Anlık / cihaz bağımlı", "Quick / device-dependent")
+            )
+            meta_parts = [
+                self._tr("Destekleniyor", "Supported") if opt["supported"] else self._tr("Desteklenmiyor", "Unsupported"),
+                dur,
+                self._tr(opt["impact_tr"], opt["impact_en"]),
+            ]
+            if opt["auth_required"]:
+                meta_parts.append(self._tr("Yönetici yetkisi gerekebilir", "May require admin auth"))
+            meta = Gtk.Label(label=" · ".join(meta_parts), xalign=0, wrap=True)
+            meta.get_style_context().add_class("ds-technical-text")
+            for w in (title, desc, meta):
+                info.pack_start(w, False, False, 0)
+            card.pack_start(info, True, True, 0)
+
+            start_btn = Gtk.Button(label=self._tr("Başlat", "Start"))
+            start_btn.set_valign(Gtk.Align.CENTER)
+            start_btn.set_sensitive(bool(opt["supported"]))
+            if opt["id"] == "deep_report":
+                start_btn.get_style_context().add_class("suggested-action")
+            start_btn.connect("clicked", lambda _b, oid=opt["id"], d=dlg: self._on_deep_option_selected(d, drive, oid))
+            card.pack_end(start_btn, False, False, 0)
+            box.pack_start(card, False, False, 0)
+
+        dlg.add_button(self._tr("Kapat", "Close"), Gtk.ResponseType.CLOSE)
+        dlg.show_all()
+        dlg.run()
+        dlg.destroy()
+
+    def _on_deep_option_selected(self, dialog: Gtk.Dialog, drive: PhysicalDevice, option_id: str) -> None:
+        dialog.response(Gtk.ResponseType.CLOSE)
+        if option_id == "deep_report":
+            prev = self.snapshots.get(drive.identity)
+            self._test_feedback = self._tr("Ayrıntılı sağlık raporu toplanıyor…", "Collecting detailed health report…")
+            self._sync_state()
+
+            def work():
+                return run_deep_diagnostic(self.service, drive, previous=prev)
+
+            def done(report: DeepDiagnosticReport):
+                self._record(drive, report.snapshot)
+                self._test_feedback = self._tr("Ayrıntılı sağlık raporu tamamlandı.", "Detailed health report completed.")
+                self._show_deep_report_dialog(report)
+
+            self._run(work, done)
+        else:
+            self._run_test(drive, option_id)
+
+    def _show_deep_report_dialog(self, report: DeepDiagnosticReport) -> None:
+        dlg = Gtk.Dialog(
+            title=self._tr(f"Tanılama Raporu — {report.device_model}", f"Diagnostic Report — {report.device_model}"),
+            transient_for=self.window,
+            modal=True,
+            destroy_with_parent=True,
+        )
+        dlg.get_style_context().add_class("kit-window")
+        dlg.set_default_size(600, 440)
+        box = dlg.get_content_area()
+        box.set_spacing(8)
+        box.set_margin_top(12)
+        box.set_margin_bottom(12)
+        box.set_margin_start(14)
+        box.set_margin_end(14)
+        lines = [
+            f"{self._tr('Sürücü', 'Drive')}: {report.device_model} ({report.device_path})",
+            f"{self._tr('Kontrolcü / Tür', 'Controller / Kind')}: {report.controller_info} · FW {report.firmware}",
+            f"{self._tr('Genel Sonuç', 'Overall Status')}: {report.overall_status}",
+            f"{self._tr('Başlangıç / Bitiş', 'Started / Finished')}: {report.started_at} → {report.finished_at}",
+        ]
+        if report.new_error_deltas:
+            lines.append(f"{self._tr('Yeni Hata Artışları', 'New Error Deltas')}: {report.new_error_deltas}")
+        if report.unsupported_checks:
+            lines.append(f"{self._tr('Desteklenmeyen Kontroller', 'Unsupported Checks')}: {', '.join(report.unsupported_checks)}")
+        if report.recommendations:
+            lines.append(f"{self._tr('Öneriler', 'Recommendations')}: " + " ".join(report.recommendations))
+        if report.error_logs:
+            lines.append(f"{self._tr('Hata Günlükleri', 'Error Logs')}: " + "; ".join(report.error_logs))
+        tv = Gtk.TextView(editable=False, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        tv.get_buffer().set_text("\n\n".join(lines))
+        sc = Gtk.ScrolledWindow()
+        sc.set_vexpand(True)
+        sc.add(tv)
+        box.pack_start(sc, True, True, 0)
+        dlg.add_button(self._tr("Kapat", "Close"), Gtk.ResponseType.CLOSE)
+        dlg.show_all()
+        dlg.run()
+        dlg.destroy()
