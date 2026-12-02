@@ -133,12 +133,13 @@ class ExtensionsPageController:
 
         self.installed_workspace = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         self.installed_workspace.set_wide_handle(True)
-        self._last_paned_width = 0
+        self._paned_configured = False
         self._narrow_mode = False
         self.installed_list = Gtk.ListBox()
         self.installed_list.get_style_context().add_class("kit-list-card")
         self.installed_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.installed_list.connect("row-selected", self._on_extension_selected)
+        self.installed_list.connect("row-activated", self._on_extension_activated)
         self._context_menu = ContextActionMenu(self.installed_list)
         bind_row_context_menu(
             self.installed_list,
@@ -347,19 +348,27 @@ class ExtensionsPageController:
         if allocation is None or allocation.width <= 0:
             return
         narrow = allocation.width < 700
-        if not narrow and abs(allocation.width - self._last_paned_width) > 100:
-            pos = max(360, min(int(allocation.width * 0.57), allocation.width - 300))
+        if not narrow and self._detail_open and not self._paned_configured:
+            # Keep enough room for the identity column (short names such as
+            # “Add to Desktop” must remain readable) while retaining a
+            # compact inspector pane.
+            pos = max(430, min(int(allocation.width * 0.65), allocation.width - 360))
             self.installed_workspace.set_position(pos)
-            self._last_paned_width = allocation.width
+            self._paned_configured = True
         if narrow != self._narrow_mode:
             self._narrow_mode = narrow
             GLib.idle_add(self._sync_detail_layout)
 
     def _sync_detail_layout(self) -> bool:
-        if not self._narrow_mode:
+        show_detail = self._detail_open and self._selected_extension is not None
+        if show_detail and not self._narrow_mode:
+            width = self.installed_workspace.get_allocated_width()
+            if width > 0 and not self._paned_configured:
+                self.installed_workspace.set_position(max(430, min(int(width * 0.65), width - 360)))
+                self._paned_configured = True
             self.installed_scroll.show()
             self.extension_workspace.show_all()
-        elif self._detail_open and self._selected_extension is not None:
+        elif show_detail:
             self.installed_scroll.hide()
             self.extension_workspace.show_all()
         else:
@@ -381,6 +390,16 @@ class ExtensionsPageController:
         self._render_extension_detail(ext)
         if not self._programmatic_selection:
             self._detail_open = self._narrow_mode
+        self._sync_detail_layout()
+
+    def _on_extension_activated(self, _list, row) -> None:
+        """Open the inspector only on an explicit row activation/double-click."""
+        ext = self._extension_by_row.get(row) if row else None
+        if ext is None:
+            return
+        self._selected_extension = ext
+        self._detail_open = True
+        self._render_extension_detail(ext)
         self._sync_detail_layout()
 
     def _render_extension_detail(self, ext: ExtensionInfo) -> None:

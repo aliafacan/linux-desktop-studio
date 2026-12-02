@@ -123,6 +123,16 @@ def test_extensions_startup_and_services_rows_have_working_overflow_menus(tmp_pa
         ExtensionInfo("b@ext", "Beta Ext", "Desc B", "2", False, "DISABLED", "system", str(tmp_path), False, compatible=True),
     ]
     ext_ctrl._on_loaded(exts, True)
+    # Selection alone keeps the accepted full-width list; explicit row
+    # activation opens the optional inspector and Back restores the list.
+    first_row = ext_ctrl.installed_list.get_children()[0]
+    ext_ctrl._detail_open = False
+    ext_ctrl._on_extension_selected(ext_ctrl.installed_list, first_row)
+    assert ext_ctrl._detail_open is False
+    ext_ctrl._on_extension_activated(ext_ctrl.installed_list, first_row)
+    assert ext_ctrl._detail_open is True
+    ext_ctrl._show_extension_list()
+    assert ext_ctrl._detail_open is False
     menus = _find_overflow_buttons(ext_ctrl.installed_list)
     assert len(menus) == 2
     menus[0].popup()

@@ -51,6 +51,8 @@ class PermissionsPageController:
         self._manifest: Gtk.Expander | None = None
         self._pending_retry_count = 0
         self._pending_retry_source = 0
+        self._pending_apps: list[FlatpakAppEntry] | None = None
+        self._pending_snapshot: FlatpakPermissionsSnapshot | None = None
         self._build_ui()
         if self.pending_app_id:
             # A deep link can be constructed before the shell's map signal
@@ -75,8 +77,27 @@ class PermissionsPageController:
             self._pending_retry_source = 0
             return False
         self._pending_retry_count += 1
+        if self._pending_apps is not None:
+            apps = self._pending_apps
+            self._pending_apps = None
+            self._on_apps_loaded(apps)
+            if self.selected_snapshot is not None:
+                self._pending_retry_source = 0
+                return False
+        if self._pending_snapshot is not None:
+            snap = self._pending_snapshot
+            self._pending_snapshot = None
+            self._on_permissions_loaded(snap)
+            if self.selected_snapshot is not None:
+                self._pending_retry_source = 0
+                return False
         if not self._busy and not self._has_loaded:
             self.reload_async()
+        elif self._has_loaded and self.pending_app_id and self.selected_snapshot is None:
+            # A row-selected callback can race the first inventory render.
+            # Re-request the pending snapshot until the deep link is settled;
+            # the provider call is read-only and the retry window is bounded.
+            self._load_permissions_async(self.pending_app_id)
         if self._pending_retry_count >= 30:
             self._pending_retry_source = 0
             return False
@@ -221,7 +242,12 @@ class PermissionsPageController:
 
         def worker() -> None:
             apps = list_flatpak_apps()
-            if not self._destroyed:
+            if self.pending_app_id:
+                # Let the main-thread retry timer consume deep-link results.
+                # This avoids relying on a worker-thread idle source while a
+                # second application window is being constructed.
+                self._pending_apps = apps
+            elif not self._destroyed:
                 GLib.idle_add(self._on_apps_loaded, apps)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -357,7 +383,9 @@ class PermissionsPageController:
     def _load_permissions_async(self, app_id: str) -> None:
         def worker() -> None:
             snap = get_app_permissions(app_id)
-            if not self._destroyed:
+            if self.pending_app_id == app_id:
+                self._pending_snapshot = snap
+            elif not self._destroyed:
                 GLib.idle_add(self._on_permissions_loaded, snap)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -368,8 +396,8 @@ class PermissionsPageController:
         # A deep link can finish its inventory callback while ListBox row
         # selection is still being allocated. Reattach the model entry by ID
         # instead of dropping a valid permission result during that race.
-        if self.selected_app is None and snap.app_id == self.pending_app_id:
-            self.selected_app = next((entry for entry in self.apps if entry.app_id == snap.app_id), None)
+        if snap.app_id == self.pending_app_id:
+            self.selected_app = next((entry for entry in self.apps if entry.app_id == snap.app_id), self.selected_app)
         if self.selected_app is None or self.selected_app.app_id != snap.app_id:
             return False
         self.selected_snapshot = snap
