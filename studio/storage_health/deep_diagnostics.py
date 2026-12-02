@@ -117,6 +117,9 @@ def run_deep_diagnostic(
                     deltas[key] = diff
 
     raw = snapshot.raw or {}
+    raw_attributes = raw.get("attributes") or raw.get("ata_smart_attributes", {}).get("table", [])
+    attributes = tuple(item for item in raw_attributes if isinstance(item, dict)) if isinstance(raw_attributes, list) else ()
+    self_test_logs = tuple(item for item in snapshot.self_test_log if isinstance(item, dict))
     error_logs: list[str] = []
     if isinstance(raw.get("ata_smart_error_log"), dict):
         summary = raw["ata_smart_error_log"].get("summary", {})
@@ -130,9 +133,9 @@ def run_deep_diagnostic(
     unsupported: list[str] = []
     if snapshot.status == HealthStatus.UNSUPPORTED:
         unsupported.append("SMART/NVMe telemetry")
-    if not snapshot.attributes and device.kind != "nvme":
+    if not attributes and device.kind != "nvme":
         unsupported.append("Extended ATA SMART attributes")
-    if not snapshot.self_tests:
+    if not self_test_logs:
         unsupported.append("Device self-test log")
     if not snapshot.self_test_options:
         unsupported.append("UDisks hardware self-test execution")
@@ -163,8 +166,8 @@ def run_deep_diagnostic(
         overall_status=snapshot.status.value,
         warnings=snapshot.warnings,
         new_error_deltas=deltas,
-        attributes=snapshot.attributes,
-        self_test_logs=snapshot.self_tests,
+        attributes=attributes,
+        self_test_logs=self_test_logs,
         error_logs=tuple(error_logs),
         firmware=firmware,
         controller_info=controller,
