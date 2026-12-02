@@ -140,6 +140,10 @@ def test_applications_page_list_detail_and_sourcedock_callbacks() -> None:
 
     ctrl.listbox.select_row(rows[0])
     assert ctrl.selected_app is app1
+    # Wide inventory stays full-width until the user explicitly activates a
+    # row; selection alone must not reserve a permanent inspector pane.
+    assert not ctrl.detail_card.get_visible()
+    ctrl._on_row_activated(ctrl.listbox, rows[0])
     assert ctrl.detail_card.get_visible()
     assert "org.gnome.Calculator" in ctrl.detail_meta.get_text()
 

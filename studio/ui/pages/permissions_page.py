@@ -86,7 +86,7 @@ class PermissionsPageController:
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.refresh_btn = Gtk.Button(label=self._tr("Yenile", "Refresh"))
         self.refresh_btn.get_style_context().add_class("kit-secondary-action")
-        self.refresh_btn.connect("clicked", lambda _b: self.reload_async())
+        self.refresh_btn.connect("clicked", lambda _b: self.reload_async(force=True))
         actions.pack_start(self.refresh_btn, False, False, 0)
 
         self.header = StudioPageHeader(
@@ -210,8 +210,11 @@ class PermissionsPageController:
             self.banner_slot.pack_start(inline_banner(text, role=level, language=self._lang()), False, False, 0)
             self.banner_slot.show_all()
 
-    def reload_async(self) -> None:
-        if self._busy:
+    def reload_async(self, force: bool = False) -> None:
+        # Page activation can be delivered more than once while a deep link is
+        # being resolved. Do not start a second provider scan after the first
+        # completed load; explicit Refresh remains a forced operation.
+        if self._busy or (self._has_loaded and not force and not self.pending_app_id):
             return
         self._busy = True
         self.refresh_btn.set_sensitive(False)
@@ -354,9 +357,18 @@ class PermissionsPageController:
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_permissions_loaded(self, snap: FlatpakPermissionsSnapshot) -> bool:
-        if self._destroyed or self.selected_app is None or self.selected_app.app_id != snap.app_id:
+        if self._destroyed:
+            return False
+        # A deep link can finish its inventory callback while ListBox row
+        # selection is still being allocated. Reattach the model entry by ID
+        # instead of dropping a valid permission result during that race.
+        if self.selected_app is None and snap.app_id == self.pending_app_id:
+            self.selected_app = next((entry for entry in self.apps if entry.app_id == snap.app_id), None)
+        if self.selected_app is None or self.selected_app.app_id != snap.app_id:
             return False
         self.selected_snapshot = snap
+        if self.pending_app_id == snap.app_id:
+            self.pending_app_id = ""
         self._render_details()
         return False
 

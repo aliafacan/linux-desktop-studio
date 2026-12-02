@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Callable
+from dataclasses import dataclass
+from typing import Callable, Iterable
 
 import gi
 
@@ -11,6 +12,41 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gtk
 
 from .components import ContextActionMenu, _class
+
+
+@dataclass(frozen=True)
+class ManagementColumn:
+    """Stable column geometry shared by management headers and rows."""
+
+    title: str
+    width: int = 0
+    expand: bool = True
+    visible_narrow: bool = True
+
+
+class ManagementList(Gtk.Box):
+    """Header plus list surface with one fixed column contract.
+
+    Pages may still own row renderers and backend behavior; this component keeps
+    header and rows on the same geometry instead of letting each row negotiate
+    unrelated widths.
+    """
+
+    def __init__(self, columns: Iterable[ManagementColumn], list_widget: Gtk.Widget) -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.columns = tuple(columns)
+        self.header = ColumnHeader([(c.title, c.width, c.expand) for c in self.columns])
+        self.list_widget = list_widget
+        _class(self, "ds-management-list")
+        self.pack_start(self.header, False, False, 0)
+        self.pack_start(list_widget, True, True, 0)
+
+    def set_titles(self, titles: list[str]) -> None:
+        self.header.set_titles(titles)
+
+    def set_narrow(self, narrow: bool) -> None:
+        for child, column in zip(self.header._labels, self.columns):
+            child.set_visible(not narrow or column.visible_narrow)
 
 
 class ColumnHeader(Gtk.Box):

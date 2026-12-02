@@ -356,10 +356,14 @@ class SelectableProfileCard(Gtk.RadioButton):
         detail_label = Gtk.Label(label=detail, xalign=0.5, wrap=True)
         detail_label.set_halign(Gtk.Align.CENTER)
         _class(detail_label, "ds-secondary-text")
+        self._active_label_text = active_label
         self._active_badge = Gtk.Label(label=active_label, xalign=0.5)
         self._active_badge.set_halign(Gtk.Align.CENTER)
+        self._active_badge.set_size_request(-1, 18)
         _class(self._active_badge, "ds-status-success")
-        self._active_badge.set_no_show_all(True)
+        # Keep a reserved status slot so active and inactive cards share the
+        # same icon/title/description baseline and never jump vertically.
+        self._active_badge.set_no_show_all(False)
         content.pack_start(icon, False, False, 0)
         content.pack_start(title_label, False, False, 0)
         content.pack_start(detail_label, False, False, 0)
@@ -377,7 +381,8 @@ class SelectableProfileCard(Gtk.RadioButton):
         else:
             ctx.remove_class("selected")
         if hasattr(self, "_active_badge"):
-            self._active_badge.set_visible(active)
+            self._active_badge.set_text(self._active_label_text if active else "")
+            self._active_badge.set_visible(True)
 
 
 class SectionGroup(Gtk.Box):

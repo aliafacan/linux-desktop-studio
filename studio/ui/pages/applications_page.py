@@ -258,13 +258,16 @@ class ApplicationsPageController:
         self.detail_card.set_no_show_all(True)
         self.detail_card.hide()
         self._mobile_mode = False
+        self._detail_requested = False
         self._set_mobile_mode(False)
 
     def _show_mobile_list(self) -> None:
+        self._detail_requested = False
         self.mobile_stack.set_visible_child_name("list")
         self.filter_toolbar.show()
 
     def _show_mobile_detail(self) -> None:
+        self._detail_requested = True
         self.mobile_stack.set_visible_child_name("detail")
         self.filter_toolbar.hide()
 
@@ -605,9 +608,15 @@ class ApplicationsPageController:
         self.permissions_btn.get_parent().set_visible(can_view_permissions)
         self.detail_launch_btn.set_sensitive(bool(app.executable))
         self.detail_overflow.set_items(self._app_context_items(app))
-        self.detail_card.show()
         if self._mobile_mode:
+            self.detail_card.show()
             self._show_mobile_detail()
+        elif self._detail_requested:
+            self.detail_card.show()
+        else:
+            # Wide screens default to a full-width inventory. Details open on
+            # activation or through the contextual Details action.
+            self.detail_card.hide()
 
     def _app_context_items(self, app: UnifiedApplication | None) -> list[tuple]:
         if app is None:
@@ -675,7 +684,8 @@ class ApplicationsPageController:
     def _on_row_activated(self, _lb: Gtk.ListBox, row: Gtk.ListBoxRow) -> None:
         app = getattr(row, "_app_item", None)
         if app is not None:
-            self._open_app_details_dialog(app)
+            self._detail_requested = True
+            self._on_row_selected(_lb, row)
 
     def _launch_specific_app(self, app: UnifiedApplication) -> None:
         if app.executable:
