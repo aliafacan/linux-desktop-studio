@@ -27,7 +27,7 @@ from studio.extensions.manager import (
 )
 from studio.extensions.models import ExtensionCatalogItem, ExtensionInfo
 from studio.ui.components import compact_toolbar, status_badge
-from studio.ui.presentation import EmptyState, StudioPageHeader
+from studio.ui.presentation import EmptyState, OverflowMenuButton, StudioPageHeader
 
 
 class ExtensionsPageController:
@@ -441,30 +441,19 @@ class ExtensionsPageController:
         sw.set_active(ext.enabled)
         sw._ds_state_handler = sw.connect("state-set", self._on_switch_toggled, ext.uuid)
         card.pack_end(sw, False, False, 0)
-        menu = Gtk.MenuButton()
-        menu.set_image(Gtk.Image.new_from_icon_name("view-more-symbolic", Gtk.IconSize.BUTTON))
-        menu.set_valign(Gtk.Align.CENTER)
-        menu.set_tooltip_text(self._tr("Diğer eylemler", "More actions"))
-        menu.get_accessible().set_name(self._tr(f"{ext.name} eylemleri", f"Actions for {ext.name}"))
-        popover = Gtk.Popover.new(menu)
-        menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin=6)
+        menu_items: list[tuple[str, object, bool, bool]] = []
         if ext.has_prefs:
-            prefs = Gtk.ModelButton(label=self._tr("Ayarlar", "Settings"))
-            prefs.connect("clicked", lambda _b, u=ext.uuid: self._on_open_prefs(u))
-            menu_box.pack_start(prefs, False, False, 0)
-        details_btn = Gtk.ModelButton(label=self._tr("Ayrıntılar", "Details"))
-        details_btn.connect("clicked", lambda _b, e=ext: self._select_extension_by_uuid(e.uuid))
-        menu_box.pack_start(details_btn, False, False, 0)
+            menu_items.append((self._tr("Ayarlar", "Settings"), lambda u=ext.uuid: self._on_open_prefs(u), True, False))
+        menu_items.append((self._tr("Ayrıntılar", "Details"), lambda u=ext.uuid: self._select_extension_by_uuid(u), True, False))
         if ext.path and os.path.isdir(ext.path):
-            folder = Gtk.ModelButton(label=self._tr("Klasörü aç", "Open folder"))
-            folder.connect("clicked", lambda _b, p=ext.path: subprocess.Popen(["xdg-open", p]))
-            menu_box.pack_start(folder, False, False, 0)
+            menu_items.append((self._tr("Klasörü aç", "Open folder"), lambda p=ext.path: subprocess.Popen(["xdg-open", p]), True, False))
         if ext.scope == "user":
-            remove = Gtk.ModelButton(label=self._tr("Kaldır", "Remove"))
-            remove.connect("clicked", lambda _b, e=ext: self._on_uninstall_clicked(e))
-            menu_box.pack_start(remove, False, False, 0)
-        popover.add(menu_box)
-        menu.set_popover(popover)
+            menu_items.append((self._tr("Kaldır", "Remove"), lambda e=ext: self._on_uninstall_clicked(e), True, True))
+        menu = OverflowMenuButton(
+            menu_items,  # type: ignore[arg-type]
+            tooltip=self._tr("Diğer eylemler", "More actions"),
+            accessible_name=self._tr(f"{ext.name} eylemleri", f"Actions for {ext.name}"),
+        )
         card.pack_end(menu, False, False, 0)
         row.add(card)
         return row

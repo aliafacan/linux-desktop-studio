@@ -578,3 +578,74 @@ class HistoryChart(Gtk.DrawingArea):
         nearest = min(self.points, key=lambda p: abs((left+(right-left)*(p[0]-start)/max(1e-6, end-start))-x))
         tooltip.set_text(f"{datetime.fromtimestamp(nearest[0]).strftime('%Y-%m-%d %H:%M')} · {self.formatter(nearest[1])}")
         return True
+
+
+def format_decimal(value: float, decimals: int = 2, language: str = "en") -> str:
+    """Format a floating-point metric with locale-appropriate decimal separator."""
+    formatted = f"{value:.{decimals}f}"
+    return formatted.replace(".", ",") if language == "tr" else formatted
+
+
+class OverflowMenuButton(Gtk.MenuButton):
+    """Reliable GTK3 overflow menu button backed by a shown Gtk.Popover and Gtk.ModelButton rows."""
+
+    def __init__(
+        self,
+        items: Iterable[tuple[str, Callable[[], None], bool] | tuple[str, Callable[[], None], bool, bool]] = (),
+        *,
+        tooltip: str = "",
+        accessible_name: str = "",
+        icon_name: str = "view-more-symbolic",
+    ) -> None:
+        super().__init__()
+        _class(self, "ds-overflow-btn")
+        self.set_relief(Gtk.ReliefStyle.NONE)
+        self.set_valign(Gtk.Align.CENTER)
+        self.set_image(Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.BUTTON))
+        if tooltip:
+            self.set_tooltip_text(tooltip)
+        if accessible_name or tooltip:
+            self.get_accessible().set_name(accessible_name or tooltip)
+        self._menu_popover = Gtk.Popover.new(self)
+        self._menu_popover.set_modal(True)
+        self._menu_popover.set_position(Gtk.PositionType.BOTTOM)
+        _class(self._menu_popover, "ds-overflow-popover")
+        self._menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin=6)
+        self._menu_popover.add(self._menu_box)
+        self.set_popover(self._menu_popover)
+        self._items_data: list[tuple[str, Callable[[], None], bool, bool]] = []
+        self.set_items(items)
+
+    def set_items(
+        self,
+        items: Iterable[tuple[str, Callable[[], None], bool] | tuple[str, Callable[[], None], bool, bool]],
+    ) -> None:
+        for child in list(self._menu_box.get_children()):
+            self._menu_box.remove(child)
+        self._items_data = []
+        for raw in items:
+            if len(raw) == 4:
+                label, callback, sensitive, destructive = raw
+            else:
+                label, callback, sensitive = raw
+                destructive = False
+            self._items_data.append((label, callback, bool(sensitive), bool(destructive)))
+            btn = Gtk.ModelButton(label=label)
+            btn.set_sensitive(bool(sensitive))
+            if destructive:
+                _class(btn, "ds-status-danger")
+            btn.connect("clicked", self._on_item_clicked, callback)
+            self._menu_box.pack_start(btn, False, False, 0)
+        self._menu_box.show_all()
+        self.set_sensitive(any(sens for _l, _cb, sens, _d in self._items_data))
+
+    def _on_item_clicked(self, _btn: Gtk.ModelButton, callback: Callable[[], None]) -> None:
+        self._menu_popover.popdown()
+        callback()
+
+    def popup(self) -> None:
+        self._menu_box.show_all()
+        self._menu_popover.popup()
+
+    def popdown(self) -> None:
+        self._menu_popover.popdown()

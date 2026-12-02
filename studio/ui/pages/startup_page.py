@@ -27,6 +27,7 @@ from studio.startup.xdg_autostart import (
     user_autostart_dir,
 )
 from studio.ui.components import responsive_flowbox, status_badge
+from studio.ui.presentation import OverflowMenuButton
 
 
 def localize_autostart_issue(code: str, lang: str = "tr") -> tuple[str, str]:
@@ -429,12 +430,43 @@ class StartupPageController:
                 warning.get_accessible().set_name(label)
                 box.pack_end(warning, False, False, 0)
 
-            menu_btn = Gtk.Button()
-            menu_btn.set_relief(Gtk.ReliefStyle.NONE)
-            menu_btn.get_style_context().add_class("icon-button")
-            menu_btn.set_tooltip_text(self._tr("Girdi işlemleri", "Entry actions"))
-            menu_btn.add(Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.MENU))
-            menu_btn.connect("clicked", self._on_row_menu_clicked, entry)
+            menu_items = [
+                (
+                    self._tr("Düzenle", "Edit"),
+                    lambda e=entry: (setattr(self, "selected_entry", e), self._on_edit_entry(self.listbox)),
+                    not entry.is_studio_managed and not entry.broken_symlink,
+                    False,
+                ),
+                (
+                    self._tr("Test Çalıştır", "Test Launch"),
+                    lambda e=entry: (setattr(self, "selected_entry", e), self._on_test_entry(self.listbox)),
+                    bool(entry.exec_cmd) and not entry.broken_symlink,
+                    False,
+                ),
+                (
+                    self._tr("Dosyayı Aç", "Open File"),
+                    lambda e=entry: (setattr(self, "selected_entry", e), self._on_open_file(self.listbox)),
+                    entry.path.exists(),
+                    False,
+                ),
+                (
+                    self._tr("Uygulama Ayrıntıları", "App Details"),
+                    lambda e=entry: (setattr(self, "selected_entry", e), self._on_open_sourcedock(self.listbox)),
+                    self._associated_app(entry) is not None,
+                    False,
+                ),
+                (
+                    self._tr("Kaldır", "Remove"),
+                    lambda e=entry: (setattr(self, "selected_entry", e), self._on_remove_entry(self.listbox)),
+                    not entry.is_studio_managed and (not entry.is_system or entry.has_user_override),
+                    True,
+                ),
+            ]
+            menu_btn = OverflowMenuButton(
+                menu_items,
+                tooltip=self._tr("Girdi işlemleri", "Entry actions"),
+                accessible_name=self._tr(f"{entry.name} işlemleri", f"Actions for {entry.name}"),
+            )
             box.pack_end(menu_btn, False, False, 0)
 
             switch = Gtk.Switch()

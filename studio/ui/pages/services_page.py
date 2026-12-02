@@ -28,6 +28,7 @@ from studio.startup.systemd_user import (
     run_user_unit_action,
 )
 from studio.ui.components import status_badge
+from studio.ui.presentation import OverflowMenuButton
 
 
 _ENABLEMENT_MAP = {
@@ -631,6 +632,26 @@ class ServicesPageController:
                 badges.pack_start(status_badge(self._tr("Salt Okunur", "Read-only"), "warning"), False, False, 0)
             elif not can_mutate_unit(unit)[0]:
                 badges.pack_start(status_badge(self._tr("Korumalı", "Protected"), "warning"), False, False, 0)
+            mutable, _reason = can_mutate_unit(unit)
+            is_running = unit.active_state == "active"
+            is_enabled = unit.unit_file_state.startswith("enabled")
+            svc_menu = OverflowMenuButton(
+                [
+                    (self._tr("Başlat", "Start"), lambda u=unit: self._run_unit_menu_action(u, "start"), mutable and not is_running, False),
+                    (self._tr("Yeniden Başlat", "Restart"), lambda u=unit: self._run_unit_menu_action(u, "restart"), mutable and is_running, False),
+                    (self._tr("Durdur", "Stop"), lambda u=unit: self._run_unit_menu_action(u, "stop"), mutable and is_running, True),
+                    (
+                        self._tr("Devre Dışı Bırak", "Disable") if is_enabled else self._tr("Etkinleştir", "Enable"),
+                        lambda u=unit: self._toggle_unit_enable_from_menu(u),
+                        mutable,
+                        False,
+                    ),
+                    (self._tr("Günlükleri Görüntüle", "View Logs"), lambda u=unit, btn=None: self._open_unit_logs_from_menu(u), True, False),
+                ],
+                tooltip=self._tr("Servis işlemleri", "Service actions"),
+                accessible_name=self._tr(f"{unit.name} işlemleri", f"Actions for {unit.name}"),
+            )
+            box.pack_end(svc_menu, False, False, 0)
             box.pack_end(badges, False, False, 0)
 
             row.add(box)
@@ -659,6 +680,18 @@ class ServicesPageController:
             self._show_detail_dialog(self.selected_unit)
             return
         self._render_detail_panel()
+
+    def _run_unit_menu_action(self, unit: SystemdUnitInfo, action: str) -> None:
+        self.selected_unit = unit
+        self._run_action(action)
+
+    def _toggle_unit_enable_from_menu(self, unit: SystemdUnitInfo) -> None:
+        self.selected_unit = unit
+        self._on_toggle_enable_clicked(self.toggle_enable_btn)
+
+    def _open_unit_logs_from_menu(self, unit: SystemdUnitInfo) -> None:
+        self.selected_unit = unit
+        self._on_logs_clicked(self.logs_btn)
 
     def _show_detail_dialog(self, unit: SystemdUnitInfo) -> None:
         dialog = Gtk.Dialog(
