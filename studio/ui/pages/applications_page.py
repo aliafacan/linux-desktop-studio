@@ -79,6 +79,7 @@ class ApplicationsPageController:
         self.container.pack_start(self.error_box, False, False, 0)
 
         toolbar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.filter_toolbar = toolbar
         toolbar.get_style_context().add_class("ds-surface")
         toolbar.set_margin_top(2)
         self.search_entry = Gtk.SearchEntry()
@@ -133,7 +134,7 @@ class ApplicationsPageController:
             image=Gtk.Image.new_from_icon_name("go-previous-symbolic", Gtk.IconSize.BUTTON),
         )
         self.mobile_back.set_halign(Gtk.Align.START)
-        self.mobile_back.connect("clicked", lambda _button: self.mobile_stack.set_visible_child_name("list"))
+        self.mobile_back.connect("clicked", lambda _button: self._show_mobile_list())
         self.mobile_detail_page.pack_start(self.mobile_back, False, False, 0)
         self.mobile_detail_page.pack_start(self.mobile_detail_scroll, True, True, 0)
         self.mobile_stack.add_named(self.mobile_list_page, "list")
@@ -189,13 +190,13 @@ class ApplicationsPageController:
         self.sd_details_btn.connect("clicked", self._on_sourcedock_details)
         detail_actions.add(self.sd_details_btn)
 
-        self.permissions_btn = compact_button("")
+        self.permissions_btn = compact_button("", "security-high-symbolic")
         self.permissions_btn.set_no_show_all(True)
         self.permissions_btn.connect("clicked", self._on_view_permissions)
         detail_actions.add(self.permissions_btn)
         self.permissions_btn.get_parent().set_no_show_all(True)
 
-        self.startup_btn = compact_button("")
+        self.startup_btn = compact_button("", "system-run-symbolic")
         self.startup_btn.set_no_show_all(True)
         self.startup_btn.connect("clicked", lambda _b: self.window.open_startup_for_app(self.selected_app))
         detail_actions.add(self.startup_btn)
@@ -223,6 +224,14 @@ class ApplicationsPageController:
         self._mobile_mode = False
         self._set_mobile_mode(False)
 
+    def _show_mobile_list(self) -> None:
+        self.mobile_stack.set_visible_child_name("list")
+        self.filter_toolbar.show()
+
+    def _show_mobile_detail(self) -> None:
+        self.mobile_stack.set_visible_child_name("detail")
+        self.filter_toolbar.hide()
+
     def _set_mobile_mode(self, narrow: bool) -> None:
         if narrow == self._mobile_mode and self.responsive.get_visible_child_name() == ("mobile" if narrow else "wide"):
             return
@@ -232,17 +241,27 @@ class ApplicationsPageController:
             for button, label in self._detail_action_labels.items():
                 button.set_tooltip_text(label)
                 button.set_label("")
+                button.set_size_request(36, 36)
+            # Keep the compact mobile detail header readable and avoid
+            # ellipsizing the page title into an unusable fragment.
+            self.header.title_label.set_text(self._tr("Uygulamalar", "Applications"))
+            self.header.title_label.set_tooltip_text(self._tr("Uygulama Envanteri", "Application Inventory"))
             self.split.remove(self.stack)
             self.split.remove(self.detail_card)
             self.mobile_list_page.pack_start(self.stack, True, True, 0)
             self.mobile_detail_scroll.add(self.detail_card)
             self.responsive.set_visible_child_name("mobile")
-            self.mobile_stack.set_visible_child_name("detail" if self.selected_app is not None else "list")
+            if self.selected_app is not None:
+                self._show_mobile_detail()
+            else:
+                self._show_mobile_list()
         else:
             self.list_scroller.set_min_content_height(240)
             self.list_scroller.set_min_content_height(240)
             for button, label in self._detail_action_labels.items():
                 button.set_label(label)
+                button.set_size_request(-1, -1)
+            self.header.title_label.set_tooltip_text(None)
             if self.stack.get_parent() is self.mobile_list_page:
                 self.mobile_list_page.remove(self.stack)
             if self.detail_card.get_parent() is self.mobile_detail_scroll:
@@ -271,6 +290,9 @@ class ApplicationsPageController:
                 "Inspect installed apps, sources, and startup links. Package operations are delegated to SourceDock.",
             ),
         )
+        if self._mobile_mode:
+            self.header.title_label.set_text(self._tr("Uygulamalar", "Applications"))
+            self.header.title_label.set_tooltip_text(self._tr("Uygulama Envanteri", "Application Inventory"))
         refresh = self._tr("Uygulamaları yenile", "Refresh applications")
         self.refresh_btn.set_tooltip_text(refresh)
         self.refresh_btn.get_accessible().set_name(refresh)
@@ -285,6 +307,10 @@ class ApplicationsPageController:
         self.filter_buttons["autostart"].set_label(self._tr("Başlangıçta", "Autostart"))
         self.sd_details_btn.set_label(self._tr("SourceDock'ta Ayrıntılar", "Details in SourceDock"))
         self.sd_remove_btn.set_label(self._tr("SourceDock ile Kaldır", "Uninstall in SourceDock"))
+        if self._mobile_mode:
+            for button, label in self._detail_action_labels.items():
+                button.set_tooltip_text(label)
+                button.set_label("")
         self.render()
 
     def _on_refresh(self, _button: Gtk.Button) -> None:
@@ -505,7 +531,7 @@ class ApplicationsPageController:
         self.permissions_btn.get_parent().set_visible(can_view_permissions)
         self.detail_card.show()
         if self._mobile_mode:
-            self.mobile_stack.set_visible_child_name("detail")
+            self._show_mobile_detail()
 
     def _on_view_permissions(self, _button: Gtk.Button) -> None:
         app = self.selected_app

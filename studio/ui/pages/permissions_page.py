@@ -423,37 +423,70 @@ class PermissionsPageController:
         elbl.get_style_context().add_class("ds-card-title")
         edit_card.pack_start(elbl, False, False, 0)
 
-        form = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        fields = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self._draft_app_id = app.app_id
+        # Present manifest-supported permissions as understandable controls.
+        # Each toggle maps directly to the existing, confirmation-gated
+        # backend operation; no new permission capability is introduced.
+        categories = Gtk.Notebook()
+        categories.set_show_border(False)
+        category_values = {
+            "filesystem": tuple(snap.filesystems),
+            "socket": tuple(snap.sockets),
+            "device": tuple(snap.devices),
+            "share": (),
+        }
+        category_labels = (
+            ("filesystem", self._tr("Dosya erişimi", "File access")),
+            ("socket", self._tr("Ağ ve soket", "Network and sockets")),
+            ("device", self._tr("Cihazlar", "Devices")),
+            ("share", self._tr("Paylaşımlar", "Shares")),
+        )
+
+        def human_value(raw: str) -> str:
+            return raw.replace("xdg-", "XDG ").replace(";", ", ").replace("/", " / ")
+
+        for cat_id, cat_label in category_labels:
+            panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            panel.set_margin_top(6)
+            values = category_values[cat_id]
+            if values:
+                for raw in values:
+                    check = Gtk.CheckButton(label=human_value(raw))
+                    check.set_active(True)
+                    check.set_tooltip_text(raw)
+                    check.get_accessible().set_name(f"{cat_label}: {raw}")
+                    check.connect("toggled", lambda btn, c=cat_id, v=raw: self._apply_override(snap.app_id, c, v, btn.get_active()))
+                    panel.pack_start(check, False, False, 0)
+            else:
+                panel.pack_start(Gtk.Label(label=self._tr("Bu uygulama için tanımlı izin yok.", "No declared permissions for this category."), xalign=0), False, False, 0)
+            categories.append_page(panel, Gtk.Label(label=cat_label))
+        edit_card.pack_start(categories, False, False, 0)
+
+        # Values outside the known manifest categories remain available to
+        # advanced users through the same validated backend path.
+        advanced = Gtk.Expander(label=self._tr("Gelişmiş izin değeri", "Advanced permission value"))
+        advanced_form = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        fields = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         cat_combo = self._draft_category = Gtk.ComboBoxText()
-        for c_id, c_lbl in (
-            ("filesystem", self._tr("Dosya Sistemi", "Filesystem")),
-            ("socket", self._tr("Soket", "Socket")),
-            ("device", self._tr("Cihaz", "Device")),
-            ("share", self._tr("Ağ ve Paylaşım", "Network and Sharing")),
-        ):
+        for c_id, c_lbl in category_labels:
             cat_combo.append(c_id, c_lbl)
         cat_combo.set_active_id(category)
-        cat_combo.get_accessible().set_name(self._tr("İzin türü", "Permission type"))
+        val_entry = self._draft_value = Gtk.Entry(text=value, width_chars=16)
+        val_entry.set_placeholder_text(self._tr("Örn. host veya wayland", "e.g. host or wayland"))
         fields.pack_start(cat_combo, False, False, 0)
-
-        val_entry = self._draft_value = Gtk.Entry(text=value, width_chars=12)
-        val_entry.set_placeholder_text("xdg-documents, host, wayland, network")
-        val_entry.get_accessible().set_name(self._tr("İzin değeri", "Permission value"))
         fields.pack_start(val_entry, True, True, 0)
-        form.pack_start(fields, False, False, 0)
+        advanced_form.pack_start(fields, False, False, 0)
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-
-        allow_btn = Gtk.Button(label=self._tr("İzin Ver", "Allow"))
+        allow_btn = Gtk.Button(label=self._tr("İzin ver", "Allow"))
         allow_btn.get_style_context().add_class("suggested-action")
         deny_btn = Gtk.Button(label=self._tr("Kaldır", "Deny"))
         allow_btn.connect("clicked", lambda _b: self._apply_override(snap.app_id, cat_combo.get_active_id() or "filesystem", val_entry.get_text(), True))
         deny_btn.connect("clicked", lambda _b: self._apply_override(snap.app_id, cat_combo.get_active_id() or "filesystem", val_entry.get_text(), False))
         actions.pack_start(allow_btn, False, False, 0)
         actions.pack_start(deny_btn, False, False, 0)
-        form.pack_start(actions, False, False, 0)
-        edit_card.pack_start(form, False, False, 0)
+        advanced_form.pack_start(actions, False, False, 0)
+        advanced.add(advanced_form)
+        edit_card.pack_start(advanced, False, False, 0)
 
         reset_btn = Gtk.Button(label=self._tr("Varsayılan İzinleri Geri Yükle", "Reset User Overrides"))
         reset_btn.set_halign(Gtk.Align.START)

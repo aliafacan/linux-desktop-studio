@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -24,7 +25,12 @@ parser.add_argument("language", choices=("tr", "en"))
 parser.add_argument("theme", choices=("light", "dark"))
 parser.add_argument("width", type=int, nargs="?", default=1366)
 parser.add_argument("height", type=int, nargs="?", default=768)
-parser.add_argument("--pages", nargs="+", default=("overview", "disk_health", "extensions"))
+parser.add_argument("--pages", nargs="+", default=(
+    "overview", "system_information", "desktop_settings", "icon_settings",
+    "launchers", "layouts", "extensions", "applications", "startup", "services",
+    "permissions", "power", "maintenance", "diagnostics", "profiles", "history",
+    "help", "disk_health",
+))
 parser.add_argument("--timeout", type=float, default=20.0)
 parser.add_argument("--layout-report", action="store_true", help="Print allocated and preferred widget geometry.")
 parser.add_argument("--extension-detail", action="store_true", help="Also capture the selected extension detail view at narrow widths.")
@@ -108,7 +114,27 @@ def controller_ready(page: str) -> tuple[bool, str]:
         if controller.apps and controller.selected_snapshot is None:
             return False, "waiting for selected permission details"
         return True, "permission inventory and details ready"
-    return True, "no asynchronous page data gate"
+    # All remaining routes expose an explicit loaded/busy pair.  Do not take
+    # a screenshot of their transient spinner merely because the widget is
+    # mapped; unavailable and empty states are valid completed states.
+    controller_names = {
+        "system_information": "system_information_page",
+        "desktop_settings": "desktop_settings_page",
+        "power": "power_page",
+        "maintenance": "maintenance_page",
+        "diagnostics": "diagnostics_page",
+        "services": "services_page",
+        "startup": "startup_page",
+    }
+    name = controller_names.get(page)
+    controller = getattr(window, name, None) if name else None
+    if controller is not None:
+        loaded = bool(getattr(controller, "_has_loaded", True))
+        busy = bool(getattr(controller, "_busy", False) or getattr(controller, "_loading", False))
+        if busy or not loaded:
+            return False, f"waiting for {page} data"
+        return True, f"{page} completed state ready"
+    return True, "synchronous page mapped"
 
 
 def active_and_mapped(page: str) -> tuple[bool, Gtk.Widget | None]:
@@ -256,6 +282,21 @@ def finish_page(state: str) -> bool:
     filename = "disk_health_history_fixture.png" if pages[index] == "disk_health" and args.disk_history_fixture else f"{pages[index]}.png"
     path = args.output / filename
     pixbuf.savev(str(path), "png", [], [])
+    metadata = {
+        "image": str(path),
+        "route": pages[index],
+        "language": args.language,
+        "theme": args.theme,
+        "target_window": {"width": args.width, "height": args.height},
+        "actual_window": {"width": window_width, "height": window_height},
+        "root": {"width": root_width, "height": root_height},
+        "origin": {"x": origin[-2], "y": origin[-1]},
+        "content_allocation": {"width": widget.get_allocated_width(), "height": widget.get_allocated_height()},
+        "readiness": reason,
+        "loading": False,
+        "fixture": bool(args.application_fixture or args.disk_history_fixture),
+    }
+    path.with_suffix(".json").write_text(json.dumps(metadata, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if args.layout_report:
         report_layout(pages[index])
     fixture_note = "; deterministic fixture data" if filename.endswith("fixture.png") else ""
