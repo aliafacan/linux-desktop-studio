@@ -66,6 +66,7 @@ class LayoutsPageController:
             t(self._lang(), "layouts_subtitle"),
             actions=actions,
         )
+        self.header.set_stack_actions_on_narrow()
         self.container.pack_start(self.header, False, False, 0)
 
         self.stack = Gtk.Stack()

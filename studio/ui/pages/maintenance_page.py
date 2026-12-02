@@ -68,6 +68,7 @@ class MaintenancePageController:
             ),
             actions=actions,
         )
+        self.header.set_stack_actions_on_narrow()
         self.container.pack_start(self.header, False, False, 0)
 
         self.status = Gtk.Label(xalign=0, wrap=True)

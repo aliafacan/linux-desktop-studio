@@ -92,6 +92,7 @@ class ProfilesPageController:
             ),
             actions=actions,
         )
+        self.header.set_stack_actions_on_narrow()
         self.container.pack_start(self.header, False, False, 0)
 
         self.status_lbl = status_label("", role="info", language=self._lang())

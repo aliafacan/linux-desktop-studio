@@ -56,6 +56,7 @@ class StudioPageHeader(Gtk.Box):
         self._compact_labels: dict[Gtk.Widget, str] = {}
         self._compact_nested_labels: dict[Gtk.Button, str] = {}
         self._compact_generated_images: set[Gtk.Button] = set()
+        self.stack_actions_on_narrow = False
         self.connect("size-allocate", self._resize_header)
         self.set_actions(actions)
 
@@ -109,7 +110,7 @@ class StudioPageHeader(Gtk.Box):
         actions = self.action_box.get_children()
         nested_buttons = self._header_buttons()
         compact_single = allocation.width < 780 and len(actions) == 1 and not nested_buttons
-        stacked = allocation.width < 780 and (len(actions) > 1 or bool(nested_buttons))
+        stacked = allocation.width < 780 and (self.stack_actions_on_narrow or len(actions) > 1 or bool(nested_buttons))
         orientation = Gtk.Orientation.VERTICAL if stacked else Gtk.Orientation.HORIZONTAL
         if self.get_orientation() != orientation:
             self.set_orientation(orientation)
@@ -125,6 +126,10 @@ class StudioPageHeader(Gtk.Box):
 
     def set_compact_action_text(self, action: Gtk.Button, label: str) -> None:
         self._compact_labels[action] = label
+        self._resize_header(self, self.get_allocation())
+
+    def set_stack_actions_on_narrow(self, enabled: bool = True) -> None:
+        self.stack_actions_on_narrow = enabled
         self._resize_header(self, self.get_allocation())
 
     def set_texts(self, title: str, subtitle: str = "", **kwargs) -> None:
