@@ -142,6 +142,42 @@ def build_local_css(mode: str, scale: float) -> str:
 .kit-window checkbutton check:checked, .kit-window radiobutton radio:checked {{ background-color: @ds_accent; border-color: @ds_accent; color: @ds_on_accent; }}
 .kit-window listbox, .kit-window list, .kit-window flowbox, .kit-window treeview, .kit-window treeview.view {{ color: @ds_text; }}
 .kit-window popover, .kit-window menu, .kit-window tooltip {{ background-color: @ds_surface; color: @ds_text; border-color: @ds_border; }}
+.kit-window popover.background,
+popover.ds-popover,
+popover.ds-popover.background {{ background-color: @ds_surface; background-image: none; color: @ds_text; border: 1px solid @ds_border; border-radius: 10px; box-shadow: 0 6px 18px alpha(#000000, 0.22); }}
+popover.ds-popover > box {{ background-color: transparent; padding: 4px; }}
+popover.ds-popover separator {{ background-color: @ds_border; min-height: 1px; margin: 4px 2px; }}
+popover.ds-popover modelbutton,
+popover.ds-popover button.ds-menu-item {{ background-color: transparent; background-image: none; border: 0; border-radius: 6px; color: @ds_text; min-height: 30px; padding: 4px 10px; box-shadow: none; }}
+popover.ds-popover modelbutton label,
+popover.ds-popover button.ds-menu-item label {{ color: @ds_text; }}
+popover.ds-popover modelbutton:hover,
+popover.ds-popover modelbutton:focus,
+popover.ds-popover button.ds-menu-item:hover,
+popover.ds-popover button.ds-menu-item:focus {{ background-color: @ds_selected; background-image: none; color: @ds_text; }}
+popover.ds-popover modelbutton:active,
+popover.ds-popover button.ds-menu-item:active {{ background-color: alpha(@ds_accent, 0.28); color: @ds_text; }}
+popover.ds-popover modelbutton:disabled,
+popover.ds-popover button.ds-menu-item:disabled,
+popover.ds-popover modelbutton:disabled label,
+popover.ds-popover button.ds-menu-item:disabled label {{ color: @ds_muted; opacity: 0.65; }}
+popover.ds-popover button.ds-menu-item.ds-status-danger label,
+popover.ds-popover modelbutton.ds-status-danger label {{ color: @ds_danger; }}
+.kit-window menu {{ background-color: @ds_surface; background-image: none; border: 1px solid @ds_border; color: @ds_text; padding: 4px; }}
+.kit-window menu menuitem {{ background-color: transparent; color: @ds_text; padding: 5px 10px; border-radius: 6px; }}
+.kit-window menu menuitem:hover {{ background-color: @ds_selected; color: @ds_text; }}
+.kit-window menu menuitem:disabled {{ color: @ds_muted; opacity: 0.65; }}
+.kit-window .ds-toast {{ background-color: @ds_surface; color: @ds_text; border: 1px solid @ds_border; border-left: 4px solid @ds_accent; border-radius: 10px; padding: 8px 12px; box-shadow: 0 6px 18px alpha(#000000, 0.22); }}
+.kit-window .ds-toast-success {{ border-left-color: @ds_success; }}
+.kit-window .ds-toast-warning {{ border-left-color: @ds_warning; }}
+.kit-window .ds-toast-error,
+.kit-window .ds-toast-critical {{ border-left-color: @ds_danger; }}
+.kit-window .ds-toast-text {{ color: @ds_text; font-size: {pt('secondary')}pt; }}
+.kit-window button.ds-toast-action {{ min-height: 28px; padding: 2px 10px; border-radius: 6px; background-color: @ds_raised; color: @ds_accent; border: 1px solid @ds_border; }}
+.kit-window button.ds-toast-close {{ min-height: 24px; min-width: 24px; padding: 2px; border-radius: 6px; background-color: transparent; border: 0; color: @ds_secondary; }}
+.kit-window button.ds-toast-close:hover {{ background-color: @ds_raised; color: @ds_text; }}
+.kit-window .ds-mgmt-header {{ background-color: @ds_raised; border-bottom: 1px solid @ds_border; padding: 6px 12px; }}
+.kit-window .ds-mgmt-header label {{ color: @ds_secondary; font-size: {pt('secondary')}pt; font-weight: 600; }}
 .kit-window .ds-page-header {{ margin-bottom: {round(4*scale)}px; }}
 .kit-window .ds-chart {{ background-color: @ds_surface; color: @ds_accent; border-radius: 10px; }}
 .kit-window .ds-device-name {{ color: @ds_text; font-size: {round(16*scale, 2)}pt; font-weight: 600; }}

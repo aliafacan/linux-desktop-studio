@@ -54,6 +54,7 @@ from studio.ui.pages.storage_health_page import StorageHealthPageController
 from studio.ui.pages.shortcuts_page import ShortcutsPageController
 from studio.ui.pages.startup_page import StartupPageController
 from studio.ui.pages.system_information_page import SystemInformationPageController
+from studio.ui.presentation import ToastManager
 from studio.ui.theme_bridge import apply_studio_theme, build_studio_css
 from zorin_ui.core.tokens import load_tokens
 from backend import AuthRequiredError, BackendError, IconSettingsBackend, SessionState
@@ -626,11 +627,16 @@ class IconSettingsWindow(Gtk.Window):
         self.sourcedock_feedback_label = Gtk.Label(wrap=True, xalign=0)
         self.sourcedock_feedback.get_content_area().add(self.sourcedock_feedback_label)
         self.sourcedock_feedback_label.show()
-        main_area.pack_start(self.sourcedock_feedback, False, False, 0)
+        self.main_overlay = Gtk.Overlay()
         self.pages = Gtk.Stack()
         self.pages.set_homogeneous(False)
         self.pages.set_vhomogeneous(False)
-        main_area.pack_start(self.pages, True, True, 0)
+        self.main_overlay.add(self.pages)
+        self.toast_manager = ToastManager(language=self.preferences.language)
+        self.toast_manager.bind_preferences(lambda: self.preferences)
+        self.main_overlay.add_overlay(self.toast_manager.container)
+        self.main_overlay.set_overlay_pass_through(self.toast_manager.container, False)
+        main_area.pack_start(self.main_overlay, True, True, 0)
 
         self._page_builders: dict[str, Gtk.Box] = {}
         self._page_scrollers: dict[str, Gtk.ScrolledWindow] = {}
@@ -1202,6 +1208,8 @@ class IconSettingsWindow(Gtk.Window):
 
     def _refresh_texts(self) -> None:
         language = self.preferences.language
+        if hasattr(self, "toast_manager"):
+            self.toast_manager.set_language(language)
         if self._sourcedock_status:
             self.sourcedock_feedback_label.set_text(t(language, self._sourcedock_status))
         self.sidebar_toggle.set_tooltip_text(t(language, "sidebar_toggle_tooltip"))
@@ -2293,11 +2301,43 @@ class IconSettingsWindow(Gtk.Window):
             ),
         )
 
-    def _update_sourcedock_feedback(self, key: str, level: Gtk.MessageType) -> None:
+    def _update_sourcedock_feedback(
+        self,
+        key: str,
+        level: Gtk.MessageType,
+        *,
+        retry_cb: Callable[[], None] | None = None,
+    ) -> None:
         self._sourcedock_status = key
-        self.sourcedock_feedback_label.set_text(t(self.preferences.language, key))
+        msg = t(self.preferences.language, key)
+        self.sourcedock_feedback_label.set_text(msg)
         self.sourcedock_feedback.set_message_type(level)
-        self.sourcedock_feedback.show()
+        if hasattr(self, "toast_manager"):
+            severity = "info"
+            timeout_ms = 4000
+            if key == "sourcedock_accepted":
+                severity = "success"
+                timeout_ms = 3000
+            elif level == Gtk.MessageType.WARNING or key in {
+                "sourcedock_not_installed",
+                "sourcedock_start_failed",
+                "sourcedock_process_exited",
+                "sourcedock_invalid_request",
+            }:
+                severity = "warning" if key != "sourcedock_start_failed" else "error"
+                timeout_ms = 7000
+            action = (
+                (t(self.preferences.language, "sourcedock_retry"), retry_cb)
+                if retry_cb is not None
+                else None
+            )
+            self.toast_manager.notify(
+                msg,
+                severity=severity,
+                timeout_ms=timeout_ms,
+                action=action,
+                dedupe_key="sourcedock-status",
+            )
 
     def _finish_sourcedock_request(
         self, request_id: int, action: str, result: LaunchResult, feedback: Gtk.Label | None,
@@ -2308,9 +2348,15 @@ class IconSettingsWindow(Gtk.Window):
         key = f"sourcedock_{status}"
         _LOG.info("SourceDock request result action=%s status=%s elapsed_ms=%d", action, status, result.elapsed_ms)
         if request_id == self._sourcedock_request_id:
+            target_val = self._sourcedock_pending[1] if self._sourcedock_pending else None
             self._sourcedock_pending = None
             level = Gtk.MessageType.INFO if result.ok else Gtk.MessageType.WARNING
-            self._update_sourcedock_feedback(key, level)
+            retry_cb = (
+                (lambda a=action, tgt=target_val: self.request_sourcedock(a, tgt or None))
+                if not result.ok and status in {"start_failed", "process_exited"}
+                else None
+            )
+            self._update_sourcedock_feedback(key, level, retry_cb=retry_cb)
         if feedback is not None and feedback.get_parent() is not None:
             feedback.set_text(t(self.preferences.language, key))
         return GLib.SOURCE_REMOVE
@@ -2322,6 +2368,8 @@ class IconSettingsWindow(Gtk.Window):
 
     def _on_destroy(self, _window: Gtk.Window) -> None:
         self._destroyed = True
+        if hasattr(self, "toast_manager"):
+            self.toast_manager.cleanup()
         self.desktop_watcher.stop()
         if hasattr(self, "startup_page"):
             self.startup_page.stop_monitor()

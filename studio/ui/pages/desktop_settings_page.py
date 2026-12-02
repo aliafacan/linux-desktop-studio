@@ -15,6 +15,7 @@ from zorin_ui.gtk3 import empty_state, inline_banner, resolve_symbolic_icon
 
 from i18n import translate_desktop_settings_error
 from studio.core.history import ActionHistoryStore
+from studio.desktop_settings.cursor_diagnostics import collect_cursor_diagnostics
 from studio.desktop_settings.models import DesktopSettingDescriptor
 from studio.desktop_settings.service import DesktopSettingsService
 from studio.ui.components import section_title, setting_row, settings_group
@@ -240,6 +241,22 @@ class DesktopSettingsPageController:
             for desc, current_val in rows:
                 value = drafts.get(desc.setting_id, current_val)
                 group.pack_start(self._build_setting_row(desc, value), False, False, 0)
+            if cat_key == "appearance":
+                diag_btn = Gtk.Button(label=self._tr("Denetle", "Check"))
+                diag_btn.connect("clicked", lambda _b: self._open_cursor_diagnostics())
+                group.pack_start(
+                    setting_row(
+                        self._tr("İmleç uyumluluğu", "Cursor compatibility"),
+                        diag_btn,
+                        self._tr(
+                            "GNOME, XWayland ve GTK yapılandırmalarındaki imleç boyutunu denetleyin.",
+                            "Inspect cursor size across GNOME, XWayland, and GTK settings.",
+                        ),
+                    ),
+                    False,
+                    False,
+                    0,
+                )
             section.pack_start(group, False, False, 0)
             if left_weight <= right_weight:
                 left_col.pack_start(section, False, False, 0)
@@ -317,6 +334,70 @@ class DesktopSettingsPageController:
         self._undo_buttons[desc.setting_id] = undo
         actions.pack_start(undo, False, False, 0)
         return setting_row(title, actions, description)
+
+    def _open_cursor_diagnostics(self) -> None:
+        report = collect_cursor_diagnostics()
+        dlg = Gtk.Dialog(
+            title=self._tr("İmleç Uyumluluğu Tanılaması", "Cursor Compatibility Diagnostics"),
+            transient_for=self.window,
+            modal=True,
+            destroy_with_parent=True,
+        )
+        dlg.get_style_context().add_class("kit-window")
+        dlg.set_default_size(520, 360)
+        box = dlg.get_content_area()
+        box.set_spacing(8)
+        box.set_margin_top(12)
+        box.set_margin_bottom(12)
+        box.set_margin_start(14)
+        box.set_margin_end(14)
+
+        rows = [
+            (self._tr("Oturum Türü", "Session Type"), report.session_type),
+            (self._tr("GSettings İmleç Teması", "GSettings Cursor Theme"), report.gsettings_theme or "—"),
+            (self._tr("GSettings İmleç Boyutu", "GSettings Cursor Size"), f"{report.gsettings_size} px"),
+            (self._tr("Metin Ölçeği", "Text Scaling Factor"), f"{report.text_scaling_factor:.2f}"),
+            ("XWayland xrdb", ", ".join(f"{k}={v}" for k, v in report.xcursor_xrdb.items()) or self._tr("Tanımlı değil", "Not set")),
+            (
+                self._tr("Ortam Değişkenleri", "Environment Variables"),
+                ", ".join(f"{k}={v}" for k, v in report.env_vars.items()) or self._tr("Özel geçersiz kılma yok", "No overrides"),
+            ),
+        ]
+        group = settings_group()
+        for k, v in rows:
+            group.pack_start(setting_row(k, Gtk.Label(label=v, xalign=1, selectable=True)), False, False, 0)
+        box.pack_start(group, False, False, 0)
+
+        if report.conflicts:
+            box.pack_start(
+                inline_banner(
+                    self._tr("Çakışan imleç ayarları tespit edildi:\n", "Conflicting cursor settings detected:\n")
+                    + "\n".join(report.conflicts),
+                    role="warning",
+                    language=self._lang(),
+                ),
+                False,
+                False,
+                0,
+            )
+        else:
+            box.pack_start(
+                inline_banner(
+                    self._tr(
+                        "GNOME, XWayland ve GTK imleç boyutları tutarlı görünüyor. Wayland ve XWayland/Qt/Electron uygulamaları mantıksal ve fiziksel piksel ölçeklendirmesini farklı yorumlayabilir; değişiklikler için uygulamayı yeniden başlatmanız gerekebilir.",
+                        "GNOME, XWayland, and GTK cursor sizes are consistent. Wayland and XWayland/Qt/Electron apps may interpret logical vs physical scaling differently; an app restart may be required.",
+                    ),
+                    role="info",
+                    language=self._lang(),
+                ),
+                False,
+                False,
+                0,
+            )
+        dlg.add_button(self._tr("Kapat", "Close"), Gtk.ResponseType.CLOSE)
+        dlg.show_all()
+        dlg.run()
+        dlg.destroy()
 
     def _edit_titlebar_layout(self, desc: DesktopSettingDescriptor) -> None:
         current = next((str(value) for setting, value in self.supported if setting == desc), ":")

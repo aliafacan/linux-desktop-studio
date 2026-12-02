@@ -608,16 +608,115 @@ def content_width_tier(width: int) -> str:
 
 def format_decimal(value: float, decimals: int = 2, language: str = "en") -> str:
     """Format a floating-point metric with locale-appropriate decimal separator."""
-    formatted = f"{value:.{decimals}f}"
-    return formatted.replace(".", ",") if language == "tr" else formatted
+    formatted = f"{value:,.{decimals}f}"
+    if language == "tr":
+        return formatted.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+    return formatted
+
+
+def format_integer(value: int, language: str = "en") -> str:
+    """Format an integer with locale-appropriate thousands separator (1.142 in tr, 1,142 in en)."""
+    formatted = f"{int(value):,}"
+    return formatted.replace(",", ".") if language == "tr" else formatted
+
+
+def _populate_menu_box(
+    menu_box: Gtk.Box,
+    items: Iterable[tuple],
+    on_trigger: Callable[[Callable[[], None]], None],
+) -> list[tuple[str, Callable[[], None], bool, bool]]:
+    for child in list(menu_box.get_children()):
+        menu_box.remove(child)
+    parsed: list[tuple[str, Callable[[], None], bool, bool]] = []
+    for raw in items:
+        if raw is None or (isinstance(raw, str) and raw == "---") or (isinstance(raw, tuple) and raw[0] == "---"):
+            sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+            menu_box.pack_start(sep, False, False, 2)
+            continue
+        icon_name = ""
+        if len(raw) == 5:
+            label, callback, sensitive, destructive, icon_name = raw
+        elif len(raw) == 4:
+            label, callback, sensitive, destructive = raw
+        else:
+            label, callback, sensitive = raw
+            destructive = False
+        parsed.append((label, callback, bool(sensitive), bool(destructive)))
+        btn = Gtk.Button()
+        btn.set_relief(Gtk.ReliefStyle.NONE)
+        _class(btn, "ds-menu-item")
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        if icon_name:
+            img = Gtk.Image.new_from_icon_name(resolve_symbolic_icon(icon_name), Gtk.IconSize.MENU)
+            img.set_pixel_size(15)
+            row.pack_start(img, False, False, 0)
+        lbl = Gtk.Label(label=label, xalign=0)
+        row.pack_start(lbl, True, True, 0)
+        btn.add(row)
+        btn.set_sensitive(bool(sensitive))
+        if destructive:
+            _class(btn, "ds-status-danger")
+        btn.connect("clicked", lambda _b, cb=callback: on_trigger(cb))
+        menu_box.pack_start(btn, False, False, 0)
+    menu_box.show_all()
+    return parsed
+
+
+class ContextActionMenu:
+    """Shared right-click / keyboard contextual popover menu for management rows."""
+
+    def __init__(self, relative_to: Gtk.Widget | None = None) -> None:
+        self.popover = Gtk.Popover()
+        if relative_to is not None:
+            self.popover.set_relative_to(relative_to)
+        self.popover.set_modal(True)
+        self.popover.set_constrain_to(Gtk.PopoverConstraint.WINDOW)
+        _class(self.popover, "ds-popover")
+        _class(self.popover, "ds-overflow-popover")
+        self._menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin=4)
+        self.popover.add(self._menu_box)
+        self._items_data: list[tuple[str, Callable[[], None], bool, bool]] = []
+
+    def popup_for_widget(
+        self,
+        widget: Gtk.Widget,
+        items: Iterable[tuple],
+        *,
+        x: float | None = None,
+        y: float | None = None,
+    ) -> None:
+        self._items_data = _populate_menu_box(self._menu_box, items, self._on_item_clicked)
+        if not self._items_data:
+            return
+        self.popover.set_relative_to(widget)
+        if x is not None and y is not None:
+            rect = Gdk.Rectangle()
+            rect.x = int(x)
+            rect.y = int(y)
+            rect.width = 1
+            rect.height = 1
+            self.popover.set_pointing_to(rect)
+            self.popover.set_position(Gtk.PositionType.BOTTOM)
+        else:
+            self.popover.set_pointing_to(None)
+            self.popover.set_position(Gtk.PositionType.BOTTOM)
+        self.popover.popup()
+
+    def popdown(self) -> None:
+        self.popover.popdown()
+        self.popover.hide()
+
+    def _on_item_clicked(self, callback: Callable[[], None]) -> None:
+        self.popdown()
+        callback()
 
 
 class OverflowMenuButton(Gtk.MenuButton):
-    """Reliable GTK3 overflow menu button backed by a shown Gtk.Popover and Gtk.ModelButton rows."""
+    """Reliable GTK3 overflow menu button backed by a shown Gtk.Popover."""
 
     def __init__(
         self,
-        items: Iterable[tuple[str, Callable[[], None], bool] | tuple[str, Callable[[], None], bool, bool]] = (),
+        items: Iterable[tuple] = (),
         *,
         tooltip: str = "",
         accessible_name: str = "",
@@ -634,38 +733,21 @@ class OverflowMenuButton(Gtk.MenuButton):
             self.get_accessible().set_name(accessible_name or tooltip)
         self._menu_popover = Gtk.Popover.new(self)
         self._menu_popover.set_modal(True)
+        self._menu_popover.set_constrain_to(Gtk.PopoverConstraint.WINDOW)
         self._menu_popover.set_position(Gtk.PositionType.BOTTOM)
+        _class(self._menu_popover, "ds-popover")
         _class(self._menu_popover, "ds-overflow-popover")
-        self._menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin=6)
+        self._menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin=4)
         self._menu_popover.add(self._menu_box)
         self.set_popover(self._menu_popover)
         self._items_data: list[tuple[str, Callable[[], None], bool, bool]] = []
         self.set_items(items)
 
-    def set_items(
-        self,
-        items: Iterable[tuple[str, Callable[[], None], bool] | tuple[str, Callable[[], None], bool, bool]],
-    ) -> None:
-        for child in list(self._menu_box.get_children()):
-            self._menu_box.remove(child)
-        self._items_data = []
-        for raw in items:
-            if len(raw) == 4:
-                label, callback, sensitive, destructive = raw
-            else:
-                label, callback, sensitive = raw
-                destructive = False
-            self._items_data.append((label, callback, bool(sensitive), bool(destructive)))
-            btn = Gtk.ModelButton(label=label)
-            btn.set_sensitive(bool(sensitive))
-            if destructive:
-                _class(btn, "ds-status-danger")
-            btn.connect("clicked", self._on_item_clicked, callback)
-            self._menu_box.pack_start(btn, False, False, 0)
-        self._menu_box.show_all()
+    def set_items(self, items: Iterable[tuple]) -> None:
+        self._items_data = _populate_menu_box(self._menu_box, items, self._on_item_clicked)
         self.set_sensitive(any(sens for _l, _cb, sens, _d in self._items_data))
 
-    def _on_item_clicked(self, _btn: Gtk.ModelButton, callback: Callable[[], None]) -> None:
+    def _on_item_clicked(self, callback: Callable[[], None]) -> None:
         self.popdown()
         callback()
 
