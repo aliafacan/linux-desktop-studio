@@ -209,16 +209,19 @@ class HardwareCard(Gtk.Box):
         heading.pack_start(icon, False, False, 0)
         heading.pack_start(labels, True, True, 0)
         self.pack_start(heading, False, False, 0)
-        self.facts = Gtk.Grid(column_spacing=18, row_spacing=8)
+        self.facts = Gtk.Grid(column_spacing=18, row_spacing=10)
+        self.facts.set_column_homogeneous(True)
+        self.facts.set_hexpand(True)
         self.pack_start(self.facts, False, False, 0)
         self._fact_count = 0
 
     def add_fact(self, label: str, value: str, icon_name: str = "") -> None:
         row, col = divmod(self._fact_count, 2)
         caption = _label(label, "ds-secondary-text")
-        value_widget = _label(value)
+        value_widget = _label(value, "ds-hardware-value")
         value_widget.set_selectable(True)
         group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        group.set_hexpand(True)
         group.pack_start(caption, False, False, 0)
         group.pack_start(value_widget, False, False, 0)
         self.facts.attach(group, col, row, 1, 1)

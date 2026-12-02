@@ -42,23 +42,26 @@ class IconSettingsPageController:
         self.window.subtitle_label = Gtk.Label()
         self.window.settings_hint_label = Gtk.Label()
 
-        self.controls_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        self.controls_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         self.controls_box.set_margin_top(4)
         self.window.icon_controls_box = self.controls_box
 
-        # Passive Visual Preview Card
+        self.layout_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        self.controls_box.pack_start(self.layout_box, True, True, 0)
+
+        # Grid Visual Preview Card
         self.preview_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.preview_card.get_style_context().add_class("ds-surface")
         self.preview_title = section_title(
-            self._tr("Masaüstü Düzen Önizlemesi (Pasif)", "Desktop Grid Preview (Passive)")
+            self._tr("Masaüstü Yerleşim Önizlemesi", "Desktop Grid Preview")
         )
         self.preview_card.pack_start(self.preview_title, False, False, 0)
 
         self.preview_area = Gtk.DrawingArea()
-        self.preview_area.set_size_request(-1, 156)
+        self.preview_area.set_size_request(280, 220)
         self.preview_area.connect("draw", self._on_draw_preview)
-        self.preview_card.pack_start(self.preview_area, False, False, 0)
-        self.controls_box.pack_start(self.preview_card, False, False, 0)
+        self.preview_card.pack_start(self.preview_area, True, True, 0)
+        self.layout_box.pack_start(self.preview_card, True, True, 0)
 
         # Grouped Settings Card
         self.settings_card = settings_group()
@@ -113,7 +116,13 @@ class IconSettingsPageController:
         self.window.status.set_line_wrap(True)
         self.settings_card.pack_start(self.window.status, False, False, 0)
 
-        self.controls_box.pack_start(self.settings_card, False, False, 0)
+        self.layout_box.pack_start(self.settings_card, True, True, 0)
+        self.controls_box.connect(
+            "size-allocate",
+            lambda _w, alloc: self.layout_box.set_orientation(
+                Gtk.Orientation.VERTICAL if alloc.width < 840 else Gtk.Orientation.HORIZONTAL
+            ),
+        )
         self.container.pack_start(self.controls_box, False, False, 0)
 
         self.window.icon_backend_banner_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)

@@ -143,7 +143,15 @@ class DesktopSettingsPageController:
         self.container.pack_start(self.banner_slot, False, False, 0)
 
         self.content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        self.container.pack_start(self.content_box, True, True, 0)
+        self.content_box.set_hexpand(True)
+        clamp = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        clamp.set_size_request(360, -1)
+        clamp.pack_start(self.content_box, True, True, 0)
+        self.container.connect(
+            "size-allocate",
+            lambda _w, alloc: clamp.set_margin_end(max(0, alloc.width - 960)),
+        )
+        self.container.pack_start(clamp, True, True, 0)
 
     def _clear_box(self, box: Gtk.Box) -> None:
         for child in box.get_children():
@@ -273,6 +281,8 @@ class DesktopSettingsPageController:
             self._draft_entries[desc.setting_id] = control
 
         control.get_accessible().set_name(title)
+        if isinstance(control, (Gtk.ComboBoxText, Gtk.SpinButton, Gtk.Entry, Gtk.FontButton)):
+            control.set_size_request(180, -1)
         actions.pack_start(control, False, False, 0)
         undo = self._icon_action("edit-undo-symbolic", self._tr("Geri Al", "Undo"), self._revert, desc)
         undo.set_no_show_all(True)
