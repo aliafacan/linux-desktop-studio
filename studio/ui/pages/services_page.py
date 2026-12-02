@@ -28,7 +28,12 @@ from studio.startup.systemd_user import (
     run_user_unit_action,
 )
 from studio.ui.components import status_badge
-from studio.ui.presentation import OverflowMenuButton
+from studio.ui.presentation import (
+    ContextActionMenu,
+    OverflowMenuButton,
+    bind_row_context_menu,
+    copy_to_clipboard,
+)
 
 
 _ENABLEMENT_MAP = {
@@ -214,6 +219,14 @@ class ServicesPageController:
         self.listbox.get_style_context().add_class("kit-list-card")
         self.listbox.get_style_context().add_class("ds-surface")
         self.listbox.connect("row-selected", self._on_row_selected)
+        self._context_menu = ContextActionMenu(self.listbox)
+        bind_row_context_menu(
+            self.listbox,
+            self._context_menu,
+            lambda r: self._service_context_items(getattr(r, "unit_info", None))
+            if getattr(r, "unit_info", None) is not None
+            else [],
+        )
         scroll.add(self.listbox)
         self.list_stack.add_named(scroll, "list")
 
@@ -615,22 +628,34 @@ class ServicesPageController:
             box.pack_start(icon, False, False, 0)
 
             text_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            name_lbl = Gtk.Label(label=unit.name)
+            primary_text = unit.description if unit.description else unit.name
+            secondary_text = unit.name if unit.description else (
+                self._tr("Zamanlayıcı (timer)", "Timer") if unit.name.endswith(".timer") else self._tr("Servis", "Service")
+            )
+            name_lbl = Gtk.Label(label=primary_text)
             name_lbl.set_xalign(0)
             name_lbl.set_max_width_chars(38)
             name_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-            name_lbl.set_tooltip_text(unit.name)
+            name_lbl.set_tooltip_text(f"{unit.name}\n{unit.description or ''}".strip())
             name_lbl.get_style_context().add_class("ds-card-title")
 
-            desc_text = unit.description or self._tr("Açıklama yok", "No description")
-            desc_lbl = Gtk.Label(label=desc_text)
+            desc_lbl = Gtk.Label(label=secondary_text)
             desc_lbl.set_xalign(0)
+            desc_lbl.set_max_width_chars(44)
             desc_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-            desc_lbl.set_tooltip_text(desc_text)
+            desc_lbl.set_tooltip_text(unit.name)
             desc_lbl.get_style_context().add_class("dim-label")
             text_col.pack_start(name_lbl, False, False, 0)
             text_col.pack_start(desc_lbl, False, False, 0)
             box.pack_start(text_col, True, True, 0)
+
+            kind_lbl = Gtk.Label(
+                label=self._tr("Zamanlayıcı", "Timer") if unit.name.endswith(".timer") else self._tr("Servis", "Service"),
+                xalign=0,
+            )
+            kind_lbl.get_style_context().add_class("ds-technical-text")
+            kind_lbl.set_size_request(76, -1)
+            box.pack_start(kind_lbl, False, False, 0)
 
             badges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             badges.set_valign(Gtk.Align.CENTER)
@@ -639,22 +664,8 @@ class ServicesPageController:
             rt_text, rt_role = localize_runtime_state(unit.active_state, unit.sub_state, self._lang())
             badges.pack_start(status_badge(rt_text, rt_role), False, False, 0)
             badges.pack_start(status_badge(en_text, en_role), False, False, 0)
-            mutable, _reason = can_mutate_unit(unit)
-            is_running = unit.active_state == "active"
-            is_enabled = unit.unit_file_state.startswith("enabled")
             svc_menu = OverflowMenuButton(
-                [
-                    (self._tr("Başlat", "Start"), lambda u=unit: self._run_unit_menu_action(u, "start"), mutable and not is_running, False),
-                    (self._tr("Yeniden Başlat", "Restart"), lambda u=unit: self._run_unit_menu_action(u, "restart"), mutable and is_running, False),
-                    (self._tr("Durdur", "Stop"), lambda u=unit: self._run_unit_menu_action(u, "stop"), mutable and is_running, True),
-                    (
-                        self._tr("Devre Dışı Bırak", "Disable") if is_enabled else self._tr("Etkinleştir", "Enable"),
-                        lambda u=unit: self._toggle_unit_enable_from_menu(u),
-                        mutable,
-                        False,
-                    ),
-                    (self._tr("Günlükleri Görüntüle", "View Logs"), lambda u=unit, btn=None: self._open_unit_logs_from_menu(u), True, False),
-                ],
+                self._service_context_items(unit),
                 tooltip=self._tr("Servis işlemleri", "Service actions"),
                 accessible_name=self._tr(f"{unit.name} işlemleri", f"Actions for {unit.name}"),
             )
@@ -695,6 +706,100 @@ class ServicesPageController:
     def _toggle_unit_enable_from_menu(self, unit: SystemdUnitInfo) -> None:
         self.selected_unit = unit
         self._on_toggle_enable_clicked(self.toggle_enable_btn)
+
+    def _service_context_items(self, unit: SystemdUnitInfo) -> list[tuple]:
+        mutable, _reason = can_mutate_unit(unit)
+        is_running = unit.active_state == "active"
+        is_enabled = unit.unit_file_state.startswith("enabled")
+        is_timer = unit.name.endswith(".timer")
+        items: list[tuple] = [
+            (
+                self._tr("Başlat", "Start"),
+                lambda u=unit: self._run_unit_menu_action(u, "start"),
+                mutable and not is_running,
+                False,
+                "media-playback-start-symbolic",
+            ),
+            (
+                self._tr("Yeniden Başlat", "Restart"),
+                lambda u=unit: self._run_unit_menu_action(u, "restart"),
+                mutable and is_running and not is_timer,
+                False,
+                "view-refresh-symbolic",
+            ),
+            (
+                self._tr("Durdur", "Stop"),
+                lambda u=unit: self._run_unit_menu_action(u, "stop"),
+                mutable and is_running,
+                True,
+                "media-playback-stop-symbolic",
+            ),
+            (
+                self._tr("Devre Dışı Bırak", "Disable") if is_enabled else self._tr("Etkinleştir", "Enable"),
+                lambda u=unit: self._toggle_unit_enable_from_menu(u),
+                mutable,
+                False,
+                "preferences-system-symbolic",
+            ),
+            ("---", lambda: None, True, False),
+            (
+                self._tr("Günlükleri Görüntüle", "View Logs"),
+                lambda u=unit: self._open_unit_logs_from_menu(u),
+                True,
+                False,
+                "utilities-terminal-symbolic",
+            ),
+            (
+                self._tr("Teknik Ayrıntılar", "Technical Details"),
+                lambda u=unit: self._open_unit_details_from_menu(u),
+                True,
+                False,
+                "dialog-information-symbolic",
+            ),
+            (
+                self._tr("Unit Adını Kopyala", "Copy Unit Name"),
+                lambda u=unit: copy_to_clipboard(self.listbox, u.name),
+                True,
+                False,
+                "edit-copy-symbolic",
+            ),
+        ]
+        return items
+
+    def _open_unit_details_from_menu(self, unit: SystemdUnitInfo) -> None:
+        dlg = Gtk.Dialog(
+            title=unit.name,
+            transient_for=self.window,
+            modal=True,
+            destroy_with_parent=True,
+        )
+        dlg.get_style_context().add_class("kit-window")
+        dlg.set_default_size(500, 260)
+        box = dlg.get_content_area()
+        box.set_spacing(8)
+        box.set_margin_top(12)
+        box.set_margin_bottom(12)
+        box.set_margin_start(14)
+        box.set_margin_end(14)
+        for k, v in (
+            (self._tr("Unit Adı", "Unit Name"), unit.name),
+            (self._tr("Açıklama", "Description"), unit.description or "—"),
+            (self._tr("Kapsam", "Scope"), self._tr("Kullanıcı", "User") if unit.scope == "user" else self._tr("Sistem", "System")),
+            (self._tr("Çalışma Durumu", "Runtime State"), f"{unit.active_state} ({unit.sub_state})"),
+            (self._tr("Başlangıç Durumu", "Enablement"), unit.unit_file_state),
+        ):
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            kl = Gtk.Label(label=k, xalign=0)
+            kl.get_style_context().add_class("ds-secondary-text")
+            kl.set_size_request(130, -1)
+            vl = Gtk.Label(label=v, xalign=0, wrap=True, selectable=True)
+            row.pack_start(kl, False, False, 0)
+            row.pack_start(vl, True, True, 0)
+            box.pack_start(row, False, False, 0)
+        dlg.add_button(self._tr("Kapat", "Close"), Gtk.ResponseType.CLOSE)
+        dlg.show_all()
+        dlg.run()
+        dlg.destroy()
 
     def _open_unit_logs_from_menu(self, unit: SystemdUnitInfo) -> None:
         self.selected_unit = unit

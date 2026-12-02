@@ -22,6 +22,13 @@ from studio.core.app_inventory import (
 )
 from studio.core.atomic_io import atomic_write_text
 from studio.ui.components import compact_button, compact_toolbar, responsive_flowbox, status_badge
+from studio.ui.presentation import (
+    ContextActionMenu,
+    OverflowMenuButton,
+    StudioPageHeader,
+    bind_row_context_menu,
+    copy_to_clipboard,
+)
 
 _SOURCE_LABELS = {SOURCE_APT: "APT", SOURCE_FLATPAK: "Flatpak", SOURCE_SNAP: "Snap", SOURCE_APPIMAGE: "AppImage"}
 
@@ -153,6 +160,15 @@ class ApplicationsPageController:
         self.listbox.get_style_context().add_class("kit-list-card")
         self.listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.listbox.connect("row-selected", self._on_row_selected)
+        self.listbox.connect("row-activated", self._on_row_activated)
+        self._context_menu = ContextActionMenu(self.listbox)
+        bind_row_context_menu(
+            self.listbox,
+            self._context_menu,
+            lambda r: self._app_context_items(getattr(r, "_app_item", None))
+            if getattr(r, "_app_item", None) is not None
+            else [],
+        )
         scroller.add(self.listbox)
         self.stack.add_named(scroller, "list")
 
@@ -217,7 +233,18 @@ class ApplicationsPageController:
         detail_actions.add(self.sd_remove_btn)
 
         self.detail_card.pack_start(detail_actions, False, False, 0)
+        detail_actions.set_no_show_all(True)
+        detail_actions.hide()
         self.detail_actions = detail_actions
+        compact_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.detail_launch_btn = Gtk.Button(label=self._tr("Başlat", "Launch"))
+        self.detail_launch_btn.connect("clicked", self._on_launch_app)
+        compact_bar.pack_start(self.detail_launch_btn, False, False, 0)
+        self.detail_overflow = OverflowMenuButton(
+            tooltip=self._tr("Uygulama işlemleri", "Application actions"),
+        )
+        compact_bar.pack_start(self.detail_overflow, False, False, 0)
+        self.detail_card.pack_start(compact_bar, False, False, 0)
         self._detail_action_labels = {
             self.launch_btn: self._tr("Başlat", "Launch"),
             self.sd_details_btn: self._tr("SourceDock'ta Ayrıntılar", "Details in SourceDock"),
@@ -489,6 +516,16 @@ class ApplicationsPageController:
             hbox.pack_end(status_badge(source, role="neutral"), False, False, 0)
 
             row.add(hbox)
+            hbox.pack_end(
+                OverflowMenuButton(
+                    self._app_context_items(app),
+                    tooltip=self._tr("Uygulama işlemleri", "Application actions"),
+                    accessible_name=self._tr(f"{self._name(app)} işlemleri", f"Actions for {self._name(app)}"),
+                ),
+                False,
+                False,
+                0,
+            )
             self.listbox.add(row)
             if app.id == selected_id:
                 selected_row = row
@@ -566,9 +603,137 @@ class ApplicationsPageController:
         can_view_permissions = app.source == SOURCE_FLATPAK and hasattr(self.window, "permissions_page")
         self.permissions_btn.set_visible(can_view_permissions)
         self.permissions_btn.get_parent().set_visible(can_view_permissions)
+        self.detail_launch_btn.set_sensitive(bool(app.executable))
+        self.detail_overflow.set_items(self._app_context_items(app))
         self.detail_card.show()
         if self._mobile_mode:
             self._show_mobile_detail()
+
+    def _app_context_items(self, app: UnifiedApplication | None) -> list[tuple]:
+        if app is None:
+            return []
+        pkg_id = app.package_name or app.id
+        find_startup = getattr(self.window, "startup_entry_for_app", None)
+        has_startup = find_startup is not None and find_startup(app) is not None
+        can_perms = app.source == SOURCE_FLATPAK and hasattr(self.window, "permissions_page")
+        items: list[tuple] = [
+            (
+                self._tr("Başlat", "Launch"),
+                lambda a=app: self._launch_specific_app(a),
+                bool(app.executable),
+                False,
+                "media-playback-start-symbolic",
+            ),
+            (
+                self._tr("SourceDock'ta Aç", "Open in SourceDock"),
+                lambda a=app: self._sourcedock_details_for(a),
+                True,
+                False,
+                "system-software-install-symbolic",
+            ),
+            (
+                self._tr("Uygulama Ayrıntıları", "Application Details"),
+                lambda a=app: self._open_app_details_dialog(a),
+                True,
+                False,
+                "dialog-information-symbolic",
+            ),
+        ]
+        if can_perms:
+            items.append((
+                self._tr("Flatpak İzinlerini Yönet", "Manage Flatpak Permissions"),
+                lambda a=app: self._open_permissions_for(a),
+                True,
+                False,
+                "security-high-symbolic",
+            ))
+        if has_startup:
+            items.append((
+                self._tr("Başlangıç İlişkileri", "Startup Links"),
+                lambda a=app: self.window.open_startup_for_app(a),
+                True,
+                False,
+                "system-run-symbolic",
+            ))
+        items.append((
+            self._tr("Uygulama Kimliğini Kopyala", "Copy App ID"),
+            lambda pid=pkg_id: copy_to_clipboard(self.listbox, pid),
+            bool(pkg_id),
+            False,
+            "edit-copy-symbolic",
+        ))
+        items.append(("---", lambda: None, True, False))
+        items.append((
+            self._tr("Kaldır", "Uninstall"),
+            lambda a=app: self._sourcedock_uninstall_for(a),
+            True,
+            True,
+            "user-trash-symbolic",
+        ))
+        return items
+
+    def _on_row_activated(self, _lb: Gtk.ListBox, row: Gtk.ListBoxRow) -> None:
+        app = getattr(row, "_app_item", None)
+        if app is not None:
+            self._open_app_details_dialog(app)
+
+    def _launch_specific_app(self, app: UnifiedApplication) -> None:
+        if app.executable:
+            subprocess.Popen(
+                [app.executable],
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+
+    def _sourcedock_details_for(self, app: UnifiedApplication) -> None:
+        self.window.request_sourcedock("details", desktop_id_for_app(app))
+
+    def _sourcedock_uninstall_for(self, app: UnifiedApplication) -> None:
+        self.window.request_sourcedock("uninstall", desktop_id_for_app(app))
+
+    def _open_permissions_for(self, app: UnifiedApplication) -> None:
+        app_id = app.package_name or app.id.removeprefix(f"{SOURCE_FLATPAK}:")
+        self.window.permissions_page.open_app(app_id)
+        self.window._navigate_to("permissions")
+
+    def _open_app_details_dialog(self, app: UnifiedApplication) -> None:
+        dlg = Gtk.Dialog(
+            title=self._name(app),
+            transient_for=self.window,
+            modal=True,
+            destroy_with_parent=True,
+        )
+        dlg.get_style_context().add_class("kit-window")
+        dlg.set_default_size(480, 280)
+        box = dlg.get_content_area()
+        box.set_spacing(8)
+        box.set_margin_top(12)
+        box.set_margin_bottom(12)
+        box.set_margin_start(14)
+        box.set_margin_end(14)
+        source = _SOURCE_LABELS.get(app.source, app.source)
+        scope = self._tr("Kullanıcı", "User") if install_scope(app) == "user" else self._tr("Sistem", "System")
+        for k, v in (
+            (self._tr("Kaynak", "Source"), source),
+            (self._tr("Kapsam", "Scope"), scope),
+            (self._tr("Paket / Kimlik", "Package / ID"), app.package_name or app.id),
+            (self._tr("Sürüm", "Version"), app.version or "—"),
+            (self._tr("Masaüstü Dosyası", "Desktop File"), app.desktop_file or "—"),
+            (self._tr("Kurulum Yolu", "Install Path"), app.install_path or "—"),
+        ):
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            kl = Gtk.Label(label=k, xalign=0)
+            kl.get_style_context().add_class("ds-secondary-text")
+            kl.set_size_request(130, -1)
+            vl = Gtk.Label(label=v, xalign=0, wrap=True, selectable=True)
+            row.pack_start(kl, False, False, 0)
+            row.pack_start(vl, True, True, 0)
+            box.pack_start(row, False, False, 0)
+        dlg.add_button(self._tr("Kapat", "Close"), Gtk.ResponseType.CLOSE)
+        dlg.show_all()
+        dlg.run()
+        dlg.destroy()
 
     def _on_view_permissions(self, _button: Gtk.Button) -> None:
         app = self.selected_app

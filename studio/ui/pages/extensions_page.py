@@ -27,7 +27,14 @@ from studio.extensions.manager import (
 )
 from studio.extensions.models import ExtensionCatalogItem, ExtensionInfo
 from studio.ui.components import compact_toolbar, status_badge
-from studio.ui.presentation import EmptyState, OverflowMenuButton, StudioPageHeader
+from studio.ui.presentation import (
+    ContextActionMenu,
+    EmptyState,
+    OverflowMenuButton,
+    StudioPageHeader,
+    bind_row_context_menu,
+    copy_to_clipboard,
+)
 
 
 class ExtensionsPageController:
@@ -124,12 +131,20 @@ class ExtensionsPageController:
 
         self.installed_workspace = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         self.installed_workspace.set_wide_handle(True)
-        self._paned_positioned = False
+        self._last_paned_width = 0
         self._narrow_mode = False
         self.installed_list = Gtk.ListBox()
         self.installed_list.get_style_context().add_class("kit-list-card")
         self.installed_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.installed_list.connect("row-selected", self._on_extension_selected)
+        self._context_menu = ContextActionMenu(self.installed_list)
+        bind_row_context_menu(
+            self.installed_list,
+            self._context_menu,
+            lambda r: self._extension_context_items(self._extension_by_row[r])
+            if r in self._extension_by_row
+            else [],
+        )
         self.installed_scroll = Gtk.ScrolledWindow()
         self.installed_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.installed_scroll.set_propagate_natural_height(False)
@@ -316,10 +331,13 @@ class ExtensionsPageController:
         GLib.idle_add(lambda: (self.installed_scroll.get_vadjustment().set_value(scroll_value), False)[1])
 
     def _on_installed_resize(self, _widget, allocation) -> None:
-        narrow = allocation.width < 780
-        if not narrow and not self._paned_positioned and allocation.width > 0:
-            self.installed_workspace.set_position(min(650, max(600, int(allocation.width * .60))))
-            self._paned_positioned = True
+        if allocation is None or allocation.width <= 0:
+            return
+        narrow = allocation.width < 700
+        if not narrow and abs(allocation.width - self._last_paned_width) > 100:
+            pos = max(360, min(int(allocation.width * 0.57), allocation.width - 300))
+            self.installed_workspace.set_position(pos)
+            self._last_paned_width = allocation.width
         if narrow != self._narrow_mode:
             self._narrow_mode = narrow
             GLib.idle_add(self._sync_detail_layout)
@@ -395,6 +413,7 @@ class ExtensionsPageController:
             actions.pack_start(detail_more, False, False, 0)
         self.extension_detail.pack_start(actions, False, False, 0)
         technical = Gtk.Expander(label=self._tr("Teknik ayrıntılar", "Technical details"))
+        technical.set_expanded(False)
         technical_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=6)
         for label, value in (("UUID", ext.uuid), (self._tr("Konum", "Location"), ext.path)):
             if not value:
@@ -409,50 +428,113 @@ class ExtensionsPageController:
         self.extension_detail.show_all()
         self.back_to_extensions.set_visible(self._narrow_mode and self._detail_open)
 
+    def _extension_context_items(self, ext: ExtensionInfo) -> list[tuple]:
+        items: list[tuple] = []
+        if ext.has_prefs:
+            items.append((
+                self._tr("Ayarları aç", "Open settings"),
+                lambda u=ext.uuid: self._on_open_prefs(u),
+                True,
+                False,
+                "preferences-system-symbolic",
+            ))
+        toggle_lbl = self._tr("Devre dışı bırak", "Disable") if ext.enabled else self._tr("Etkinleştir", "Enable")
+        items.append((
+            toggle_lbl,
+            lambda e=ext: self._toggle_extension_from_menu(e),
+            True,
+            False,
+            "media-playback-pause-symbolic" if ext.enabled else "media-playback-start-symbolic",
+        ))
+        items.append((
+            self._tr("Ayrıntıları görüntüle", "View details"),
+            lambda u=ext.uuid: self._select_extension_by_uuid(u),
+            True,
+            False,
+            "dialog-information-symbolic",
+        ))
+        if ext.path and os.path.isdir(ext.path):
+            items.append((
+                self._tr("Klasörü aç", "Open folder"),
+                lambda p=ext.path: subprocess.Popen(["xdg-open", p]),
+                True,
+                False,
+                "folder-open-symbolic",
+            ))
+        items.append((
+            self._tr("UUID kopyala", "Copy UUID"),
+            lambda u=ext.uuid: copy_to_clipboard(self.installed_list, u),
+            True,
+            False,
+            "edit-copy-symbolic",
+        ))
+        if ext.scope == "user":
+            items.append(("---", lambda: None, True, False))
+            items.append((
+                self._tr("Kaldır", "Remove"),
+                lambda e=ext: self._on_uninstall_clicked(e),
+                True,
+                True,
+                "user-trash-symbolic",
+            ))
+        return items
+
+    def _toggle_extension_from_menu(self, ext: ExtensionInfo) -> None:
+        row = self._extension_rows.get(ext.uuid)
+        if row is not None:
+            for child in row.get_children():
+                if isinstance(child, Gtk.Box):
+                    for sub in child.get_children():
+                        if isinstance(sub, Gtk.Switch):
+                            sub.set_active(not ext.enabled)
+                            return
+
     def _build_extension_row(self, ext: ExtensionInfo) -> Gtk.Widget:
         row = Gtk.ListBoxRow()
         row.get_style_context().add_class("ds-management-row")
         card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         icon = Gtk.Image.new_from_icon_name("application-x-addon-symbolic", Gtk.IconSize.DIALOG)
-        icon.set_pixel_size(26)
+        icon.set_pixel_size(24)
         icon.get_style_context().add_class("ds-icon")
-        info_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        info_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         info_box.set_hexpand(True)
         name_lbl = Gtk.Label(label=ext.name, xalign=0)
         name_lbl.get_style_context().add_class("ds-card-title")
         name_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        name_lbl.set_tooltip_text(f"{ext.name}\n{ext.uuid}")
         short_description = " ".join((ext.description or self._tr("Açıklama yok", "No description")).split())
         desc_lbl = Gtk.Label(label=short_description, xalign=0)
         desc_lbl.get_style_context().add_class("ds-secondary-text")
-        desc_lbl.set_line_wrap(True)
         desc_lbl.set_lines(1)
         desc_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-        desc_lbl.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        scope = self._tr("Kullanıcı", "User") if ext.scope == "user" else self._tr("Sistem", "System")
-        compatibility = self._tr("Uyumlu", "Compatible") if ext.compatible else self._tr("Uyumsuz", "Incompatible")
-        metadata = Gtk.Label(label=f"{scope} · {compatibility}", xalign=0)
-        metadata.get_style_context().add_class("ds-technical-text")
+        desc_lbl.set_tooltip_text(short_description)
         info_box.pack_start(name_lbl, False, False, 0)
         info_box.pack_start(desc_lbl, False, False, 0)
-        info_box.pack_start(metadata, False, False, 0)
-        card.pack_start(icon, False, False, 0)
         card.pack_start(info_box, True, True, 0)
+
+        scope_text = self._tr("Kullanıcı", "User") if ext.scope == "user" else self._tr("Sistem", "System")
+        scope_badge = status_badge(scope_text, "neutral")
+        scope_badge.set_valign(Gtk.Align.CENTER)
+        card.pack_start(scope_badge, False, False, 0)
+
+        ver_lbl = Gtk.Label(label=f"v{ext.version}" if ext.version else "—", xalign=0.5)
+        ver_lbl.get_style_context().add_class("ds-technical-text")
+        ver_lbl.set_size_request(44, -1)
+        card.pack_start(ver_lbl, False, False, 0)
+
+        compat_text = self._tr("Uyumlu", "Compatible") if ext.compatible else self._tr("Uyumsuz", "Incompatible")
+        compat_badge = status_badge(compat_text, "success" if ext.compatible else "warning")
+        compat_badge.set_valign(Gtk.Align.CENTER)
+        card.pack_start(compat_badge, False, False, 0)
+
         sw = Gtk.Switch(valign=Gtk.Align.CENTER)
         sw.get_accessible().set_name(self._tr(f'{ext.name} eklentisi', f'{ext.name} extension'))
         sw.set_tooltip_text(self._tr("Eklentiyi etkinleştir veya devre dışı bırak", "Enable or disable extension"))
         sw.set_active(ext.enabled)
         sw._ds_state_handler = sw.connect("state-set", self._on_switch_toggled, ext.uuid)
         card.pack_end(sw, False, False, 0)
-        menu_items: list[tuple[str, object, bool, bool]] = []
-        if ext.has_prefs:
-            menu_items.append((self._tr("Ayarlar", "Settings"), lambda u=ext.uuid: self._on_open_prefs(u), True, False))
-        menu_items.append((self._tr("Ayrıntılar", "Details"), lambda u=ext.uuid: self._select_extension_by_uuid(u), True, False))
-        if ext.path and os.path.isdir(ext.path):
-            menu_items.append((self._tr("Klasörü aç", "Open folder"), lambda p=ext.path: subprocess.Popen(["xdg-open", p]), True, False))
-        if ext.scope == "user":
-            menu_items.append((self._tr("Kaldır", "Remove"), lambda e=ext: self._on_uninstall_clicked(e), True, True))
         menu = OverflowMenuButton(
-            menu_items,  # type: ignore[arg-type]
+            self._extension_context_items(ext),
             tooltip=self._tr("Diğer eylemler", "More actions"),
             accessible_name=self._tr(f"{ext.name} eylemleri", f"Actions for {ext.name}"),
         )

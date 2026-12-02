@@ -23,12 +23,13 @@ from .components import (
     format_decimal,
     format_integer,
 )
+from .management import ColumnHeader, bind_row_context_menu, copy_to_clipboard
 from .notifications import ToastManager
 
 __all__ = [
-    "ActionTile", "ContextActionMenu", "EmptyState", "HardwareCard", "HistoryChart", "ManagementRow",
+    "ActionTile", "ColumnHeader", "ContextActionMenu", "EmptyState", "HardwareCard", "HistoryChart", "ManagementRow",
     "MasterDetailLayout", "MetricCard", "OverflowMenuButton", "SelectableDriveCard", "SelectableProfileCard",
     "SectionGroup", "SettingsGroup", "SettingsRow", "StatusIndicator", "StatusRow", "StudioPageHeader",
     "ToastManager", "UsageRing",
-    "content_width_tier", "format_decimal", "format_integer",
+    "bind_row_context_menu", "content_width_tier", "copy_to_clipboard", "format_decimal", "format_integer",
 ]

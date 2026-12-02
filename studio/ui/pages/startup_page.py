@@ -27,7 +27,12 @@ from studio.startup.xdg_autostart import (
     user_autostart_dir,
 )
 from studio.ui.components import responsive_flowbox, status_badge
-from studio.ui.presentation import OverflowMenuButton
+from studio.ui.presentation import (
+    ContextActionMenu,
+    OverflowMenuButton,
+    bind_row_context_menu,
+    copy_to_clipboard,
+)
 
 
 def localize_autostart_issue(code: str, lang: str = "tr") -> tuple[str, str]:
@@ -163,6 +168,15 @@ class StartupPageController:
         self.listbox.get_style_context().add_class("kit-list-card")
         self.listbox.get_style_context().add_class("ds-surface")
         self.listbox.connect("row-selected", self._on_row_selected)
+        self.listbox.connect("row-activated", self._on_row_activated)
+        self._context_menu = ContextActionMenu(self.listbox)
+        bind_row_context_menu(
+            self.listbox,
+            self._context_menu,
+            lambda r: self._startup_context_items(getattr(r, "_entry", None))
+            if getattr(r, "_entry", None) is not None
+            else [],
+        )
         scroller.add(self.listbox)
         self.list_stack.add_named(scroller, "list")
 
@@ -417,62 +431,26 @@ class StartupPageController:
             title_lbl.set_ellipsize(Pango.EllipsizeMode.END)
             text_col.pack_start(title_lbl, False, False, 0)
 
-            # Do NOT show full Exec= in main list; show clean scope + comment if any
-            sub_parts = [self._scope_label(entry)]
-            if entry.comment:
-                sub_parts.append(entry.comment)
-            sub_lbl = Gtk.Label(label=" • ".join(sub_parts), xalign=0)
+            sub_lbl = Gtk.Label(label=entry.comment or entry.filename, xalign=0)
             sub_lbl.set_ellipsize(Pango.EllipsizeMode.END)
             sub_lbl.get_style_context().add_class("dim-label")
             text_col.pack_start(sub_lbl, False, False, 0)
             box.pack_start(text_col, True, True, 0)
 
+            scope_badge = status_badge(self._scope_label(entry), "neutral")
+            scope_badge.set_valign(Gtk.Align.CENTER)
+            box.pack_start(scope_badge, False, False, 0)
+
+            warning_slot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+            warning_slot.set_size_request(22, -1)
+            warning_slot.set_valign(Gtk.Align.CENTER)
             if is_blocking_issue(entry):
                 code = "broken_symlink" if entry.broken_symlink else entry.issues[0]
                 label, _role = localize_autostart_issue(code, self._lang())
                 warning = Gtk.Image.new_from_icon_name("dialog-warning-symbolic", Gtk.IconSize.MENU)
                 warning.set_tooltip_text(label)
                 warning.get_accessible().set_name(label)
-                box.pack_end(warning, False, False, 0)
-
-            menu_items = [
-                (
-                    self._tr("Düzenle", "Edit"),
-                    lambda e=entry: (setattr(self, "selected_entry", e), self._on_edit_entry(self.listbox)),
-                    not entry.is_studio_managed and not entry.broken_symlink,
-                    False,
-                ),
-                (
-                    self._tr("Test Çalıştır", "Test Launch"),
-                    lambda e=entry: (setattr(self, "selected_entry", e), self._on_test_entry(self.listbox)),
-                    bool(entry.exec_cmd) and not entry.broken_symlink,
-                    False,
-                ),
-                (
-                    self._tr("Dosyayı Aç", "Open File"),
-                    lambda e=entry: (setattr(self, "selected_entry", e), self._on_open_file(self.listbox)),
-                    entry.path.exists(),
-                    False,
-                ),
-                (
-                    self._tr("Uygulama Ayrıntıları", "App Details"),
-                    lambda e=entry: (setattr(self, "selected_entry", e), self._on_open_sourcedock(self.listbox)),
-                    self._associated_app(entry) is not None,
-                    False,
-                ),
-                (
-                    self._tr("Kaldır", "Remove"),
-                    lambda e=entry: (setattr(self, "selected_entry", e), self._on_remove_entry(self.listbox)),
-                    not entry.is_studio_managed and (not entry.is_system or entry.has_user_override),
-                    True,
-                ),
-            ]
-            menu_btn = OverflowMenuButton(
-                menu_items,
-                tooltip=self._tr("Girdi işlemleri", "Entry actions"),
-                accessible_name=self._tr(f"{entry.name} işlemleri", f"Actions for {entry.name}"),
-            )
-            box.pack_end(menu_btn, False, False, 0)
+                warning_slot.pack_start(warning, True, False, 0)
 
             switch = Gtk.Switch()
             switch.set_valign(Gtk.Align.CENTER)
@@ -482,7 +460,16 @@ class StartupPageController:
                 f"{entry.name} için otomatik başlatma", f"Start {entry.name} at sign-in",
             ))
             switch.connect("state-set", self._on_switch_state_set, entry)
+
+            menu_btn = OverflowMenuButton(
+                self._startup_context_items(entry),
+                tooltip=self._tr("Girdi işlemleri", "Entry actions"),
+                accessible_name=self._tr(f"{entry.name} işlemleri", f"Actions for {entry.name}"),
+            )
+
+            box.pack_end(menu_btn, False, False, 0)
             box.pack_end(switch, False, False, 0)
+            box.pack_end(warning_slot, False, False, 0)
 
             row.add(box)
             self.listbox.add(row)
@@ -635,8 +622,123 @@ class StartupPageController:
         self.test_btn.set_sensitive(bool(entry.exec_cmd) and not entry.broken_symlink)
         self.open_file_btn.set_sensitive(entry.path.exists())
         self.sourcedock_btn.set_sensitive(self._associated_app(entry) is not None)
-        self.detail_card.set_no_show_all(False)
-        self.detail_card.show_all()
+        self.detail_card.set_visible(False)
+
+    def _startup_context_items(self, entry: XdgAutostartEntry | None) -> list[tuple]:
+        if entry is None:
+            return []
+        can_edit = not entry.is_studio_managed and not entry.broken_symlink
+        can_remove = not entry.is_studio_managed and (not entry.is_system or entry.has_user_override)
+        items: list[tuple] = [
+            (
+                self._tr("Düzenle", "Edit"),
+                lambda e=entry: (setattr(self, "selected_entry", e), self._on_edit_entry(self.listbox)),
+                can_edit,
+                False,
+                "document-edit-symbolic",
+            ),
+            (
+                self._tr("Devre Dışı Bırak", "Disable") if entry.enabled else self._tr("Etkinleştir", "Enable"),
+                lambda e=entry: self._toggle_entry_from_menu(e),
+                not entry.broken_symlink,
+                False,
+                "media-playback-pause-symbolic" if entry.enabled else "media-playback-start-symbolic",
+            ),
+            (
+                self._tr("Test Çalıştır", "Test Launch"),
+                lambda e=entry: (setattr(self, "selected_entry", e), self._on_test_entry(self.listbox)),
+                bool(entry.exec_cmd) and not entry.broken_symlink,
+                False,
+                "system-run-symbolic",
+            ),
+            (
+                self._tr("Dosyayı Aç", "Open File"),
+                lambda e=entry: (setattr(self, "selected_entry", e), self._on_open_file(self.listbox)),
+                entry.path.exists(),
+                False,
+                "document-open-symbolic",
+            ),
+            (
+                self._tr("Uygulama Ayrıntıları", "App Details"),
+                lambda e=entry: (setattr(self, "selected_entry", e), self._on_open_sourcedock(self.listbox)),
+                self._associated_app(entry) is not None,
+                False,
+                "system-software-install-symbolic",
+            ),
+            (
+                self._tr("Teknik Ayrıntılar", "Technical Details"),
+                lambda e=entry: self._open_entry_details_dialog(e),
+                True,
+                False,
+                "dialog-information-symbolic",
+            ),
+            (
+                self._tr("Komutu Kopyala", "Copy Command"),
+                lambda e=entry: copy_to_clipboard(self.listbox, e.exec_cmd),
+                bool(entry.exec_cmd),
+                False,
+                "edit-copy-symbolic",
+            ),
+            ("---", lambda: None, True, False),
+            (
+                self._tr("Kaldır", "Remove"),
+                lambda e=entry: (setattr(self, "selected_entry", e), self._on_remove_entry(self.listbox)),
+                can_remove,
+                True,
+                "user-trash-symbolic",
+            ),
+        ]
+        return items
+
+    def _toggle_entry_from_menu(self, entry: XdgAutostartEntry) -> None:
+        for row in self.listbox.get_children():
+            if getattr(row, "_entry", None) is entry:
+                for box in row.get_children():
+                    if isinstance(box, Gtk.Box):
+                        for child in box.get_children():
+                            if isinstance(child, Gtk.Switch):
+                                child.set_active(not entry.enabled)
+                                return
+
+    def _on_row_activated(self, _lb: Gtk.ListBox, row: Gtk.ListBoxRow) -> None:
+        entry = getattr(row, "_entry", None)
+        if entry is not None:
+            self._open_entry_details_dialog(entry)
+
+    def _open_entry_details_dialog(self, entry: XdgAutostartEntry) -> None:
+        dlg = Gtk.Dialog(
+            title=entry.name,
+            transient_for=self.window,
+            modal=True,
+            destroy_with_parent=True,
+        )
+        dlg.get_style_context().add_class("kit-window")
+        dlg.set_default_size(500, 280)
+        box = dlg.get_content_area()
+        box.set_spacing(8)
+        box.set_margin_top(12)
+        box.set_margin_bottom(12)
+        box.set_margin_start(14)
+        box.set_margin_end(14)
+        for k, v in (
+            (self._tr("Kapsam", "Scope"), self._scope_label(entry)),
+            (self._tr("Durum", "Status"), self._tr("Etkin", "Enabled") if entry.enabled else self._tr("Devre dışı", "Disabled")),
+            (self._tr("Başlangıç Dosyası", "Desktop File"), str(entry.path)),
+            ("Exec", entry.exec_cmd or "—"),
+            (self._tr("Kullanıcı Override", "User Override"), self._tr("Evet", "Yes") if entry.has_user_override else self._tr("Hayır", "No")),
+        ):
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            kl = Gtk.Label(label=k, xalign=0)
+            kl.get_style_context().add_class("ds-secondary-text")
+            kl.set_size_request(130, -1)
+            vl = Gtk.Label(label=v, xalign=0, wrap=True, selectable=True)
+            row.pack_start(kl, False, False, 0)
+            row.pack_start(vl, True, True, 0)
+            box.pack_start(row, False, False, 0)
+        dlg.add_button(self._tr("Kapat", "Close"), Gtk.ResponseType.CLOSE)
+        dlg.show_all()
+        dlg.run()
+        dlg.destroy()
 
     def _show_detail_dialog(self, entry: XdgAutostartEntry) -> None:
         dialog = Gtk.Dialog(

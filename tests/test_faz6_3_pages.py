@@ -131,9 +131,9 @@ def test_startup_page_summary_hides_exec_and_switch_rollback(tmp_path: Path) -> 
         row_text = " ".join(_collect_labels(rows[0]))
         assert "--no-browser" not in row_text
 
-        # Selecting row opens detail card
+        # Selecting row keeps bottom raw panel hidden and populates metadata
         ctrl.listbox.select_row(rows[0])
-        assert ctrl.detail_card.get_visible()
+        assert not ctrl.detail_card.get_visible()
         assert "/usr/bin/syncthing" in ctrl.detail_meta.get_text()
 
         # Switch failure reverts state and shows error banner
