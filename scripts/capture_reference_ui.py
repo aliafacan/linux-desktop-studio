@@ -40,6 +40,10 @@ args.output.mkdir(parents=True, exist_ok=True)
 ApplicationRegistry.refresh_update_cache_silent = lambda self: None
 store = PreferencesStore()
 store.save(AppPreferences(language=args.language, theme=args.theme, scale="100"))
+# Fixture captures must not race the real provider worker started by the shell
+# constructor; the fixture itself is the complete, deterministic inventory.
+if args.application_fixture:
+    IconSettingsWindow.reload_applications_async = lambda self: None
 window = IconSettingsWindow(None, store)
 window.set_title("Desktop Studio")
 window.resize(args.width, args.height)
@@ -203,6 +207,9 @@ def finish_page(state: str) -> bool:
                                executable="/usr/bin/gnome-text-editor", install_path="/usr"),
         ]
         window.applications_loading = False
+        window.applications_busy = False
+        window.applications_status.set_text("")
+        window.applications_status.hide()
         window.applications_page.render()
         application_fixture_prepared = True
         stable_layouts = 0
