@@ -159,6 +159,9 @@ class MaintenancePageController:
         ):
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             card.get_style_context().add_class("ds-metric-card")
+            # Keep the four factual counts compact enough for the 640px
+            # layout; the surrounding box still expands them on wide views.
+            card.set_size_request(110, -1)
             title = Gtk.Label(label=self._tr(tr_label, en_label), xalign=0)
             title.get_style_context().add_class("ds-card-title")
             value = Gtk.Label(label=str(counts[key]), xalign=0)

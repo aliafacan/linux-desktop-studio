@@ -232,6 +232,15 @@ class PermissionsPageController:
         self.apps = apps
         self._render_app_list()
         if self.pending_app_id:
+            # Deep links may arrive before the ListBox has completed its
+            # first allocation.  Select the model entry directly as a
+            # deterministic fallback, then mirror the row selection.
+            target = next((entry for entry in apps if entry.app_id == self.pending_app_id), None)
+            if target is not None and self.selected_app is None:
+                self.selected_app = target
+                self.selected_snapshot = None
+                self._render_details()
+                self._load_permissions_async(target.app_id)
             self.select_app_by_id(self.pending_app_id)
             self.pending_app_id = ""
         return False

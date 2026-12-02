@@ -654,7 +654,7 @@ class IconSettingsWindow(Gtk.Window):
                 if reading_page:
                     page_widget = Gtk.ScrolledWindow()
                     page_widget.get_style_context().add_class("ds-page-viewport")
-                    page_widget.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+                    page_widget.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
                     page_widget.add(page_box)
                     if page_widget.get_child() is not None:
                         page_widget.get_child().get_style_context().add_class("ds-page-viewport-surface")
@@ -681,7 +681,7 @@ class IconSettingsWindow(Gtk.Window):
                     # The page owns its internal list/detail scrolling.  A
                     # natural-height request from a populated ListBox must
                     # never become the shell's window minimum.
-                    page_box.set_size_request(-1, 1)
+                    page_box.set_size_request(1, 1)
                     page_box.set_vexpand(True)
                     page_widget.add(page_box)
                     if page_widget.get_child() is not None:
