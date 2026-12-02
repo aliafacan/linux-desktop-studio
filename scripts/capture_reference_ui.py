@@ -150,11 +150,13 @@ def report_layout(page: str) -> None:
     def measure(name: str, widget: Gtk.Widget) -> None:
         minimum, natural = widget.get_preferred_width()
         hmin, hnat = widget.get_preferred_height()
+        request = widget.get_size_request()
         print(f"LAYOUT {page} {name}: allocated={widget.get_allocated_width()}x{widget.get_allocated_height()} "
               f"preferred_width={minimum}/{natural} preferred_height={hmin}/{hnat} hexpand={widget.get_hexpand()} vexpand={widget.get_vexpand()} "
-              f"halign={widget.get_halign().value_nick} valign={widget.get_valign().value_nick}")
+              f"request={request[0]}x{request[1]} halign={widget.get_halign().value_nick} valign={widget.get_valign().value_nick}")
 
     measure("page", window._page_builders[page])
+    measure("page_scroller", window._page_scrollers[page])
     if page == "overview":
         controller = window.overview_page
         for name in ("identity", "metrics_flow", "disk_rows", "quick_flow"):

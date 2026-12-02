@@ -531,9 +531,11 @@ class PowerPageController:
                 group = None
                 buttons = []
                 icons = {
-                    "balanced": "power-profile-balanced-symbolic",
-                    "performance": "power-profile-performance-symbolic",
-                    "power-saver": "power-profile-power-saver-symbolic",
+                    # Use distinct, widely available symbolic glyphs rather
+                    # than three theme aliases that collapse to one gauge.
+                    "balanced": "balance-symbolic",
+                    "performance": "rocket-symbolic",
+                    "power-saver": "battery-low-symbolic",
                 }
                 for profile in p.available_profiles:
                     title = self._tr(*profiles.get(profile, (profile, profile)))

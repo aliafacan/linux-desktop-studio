@@ -161,6 +161,7 @@ def test_diagnostics_page_classification_filters_and_navigation() -> None:
 
     ctrl._on_diag_loaded([d_err, d_warn, d_info])
     assert ctrl.diag_stack.get_visible_child_name() == "list"
+    assert not ctrl.diag_empty.get_visible()
     assert len(ctrl.diag_list.get_children()) == 3
     # Raw internal category codes must not leak into UI labels
     all_lbls = " ".join(_collect_labels(ctrl.diag_list))

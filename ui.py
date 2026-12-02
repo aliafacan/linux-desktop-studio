@@ -665,7 +665,11 @@ class IconSettingsWindow(Gtk.Window):
                     # management controllers own their independent inner scroll areas.
                     page_widget = Gtk.ScrolledWindow()
                     page_widget.get_style_context().add_class("ds-page-viewport")
-                    page_widget.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.NEVER)
+                    # Keep the shell viewport bounded when a populated
+                    # management list reports a tall natural height.  The
+                    # controller's inner list/detail scrollers still own
+                    # interaction; this outer scroll is only a sizing guard.
+                    page_widget.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
                     page_widget.set_propagate_natural_width(False)
                     page_widget.set_propagate_natural_height(False)
                     # Management pages own their scrolling.  Keep their
@@ -674,6 +678,11 @@ class IconSettingsWindow(Gtk.Window):
                     page_widget.set_size_request(1, 1)
                     page_widget.set_min_content_width(1)
                     page_widget.set_min_content_height(1)
+                    # The page owns its internal list/detail scrolling.  A
+                    # natural-height request from a populated ListBox must
+                    # never become the shell's window minimum.
+                    page_box.set_size_request(-1, 1)
+                    page_box.set_vexpand(True)
                     page_widget.add(page_box)
                     if page_widget.get_child() is not None:
                         page_widget.get_child().get_style_context().add_class("ds-page-viewport-surface")

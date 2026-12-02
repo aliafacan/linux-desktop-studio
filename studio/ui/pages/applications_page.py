@@ -165,13 +165,20 @@ class ApplicationsPageController:
         self.detail_card.set_margin_top(2)
         self.detail_card.set_margin_bottom(2)
 
+        detail_identity = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.detail_icon = Gtk.Image.new_from_icon_name("application-x-executable-symbolic", Gtk.IconSize.DIALOG)
+        self.detail_icon.set_pixel_size(32)
+        detail_identity.pack_start(self.detail_icon, False, False, 0)
+        detail_labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.detail_title = Gtk.Label(xalign=0)
         self.detail_title.get_style_context().add_class("ds-section-title")
-        self.detail_card.pack_start(self.detail_title, False, False, 0)
+        detail_labels.pack_start(self.detail_title, False, False, 0)
 
         self.detail_summary = Gtk.Label(xalign=0, wrap=True)
         self.detail_summary.get_style_context().add_class("dim-label")
-        self.detail_card.pack_start(self.detail_summary, False, False, 0)
+        detail_labels.pack_start(self.detail_summary, False, False, 0)
+        detail_identity.pack_start(detail_labels, True, True, 0)
+        self.detail_card.pack_start(detail_identity, False, False, 0)
         self.detail_meta = Gtk.Label(xalign=0)
         self.detail_meta.set_line_wrap(True)
         self.detail_meta.get_style_context().add_class("dim-label")
@@ -246,6 +253,8 @@ class ApplicationsPageController:
             # ellipsizing the page title into an unusable fragment.
             self.header.title_label.set_text(self._tr("Uygulamalar", "Applications"))
             self.header.title_label.set_tooltip_text(self._tr("Uygulama Envanteri", "Application Inventory"))
+            self.detail_card.set_valign(Gtk.Align.START)
+            self.detail_card.set_vexpand(False)
             self.split.remove(self.stack)
             self.split.remove(self.detail_card)
             self.mobile_list_page.pack_start(self.stack, True, True, 0)
@@ -262,6 +271,8 @@ class ApplicationsPageController:
                 button.set_label(label)
                 button.set_size_request(-1, -1)
             self.header.title_label.set_tooltip_text(None)
+            self.detail_card.set_valign(Gtk.Align.FILL)
+            self.detail_card.set_vexpand(True)
             if self.stack.get_parent() is self.mobile_list_page:
                 self.mobile_list_page.remove(self.stack)
             if self.detail_card.get_parent() is self.mobile_detail_scroll:
@@ -515,6 +526,10 @@ class ApplicationsPageController:
         )
         source = _SOURCE_LABELS.get(app.source, app.source)
         self.detail_title.set_text(self._name(app))
+        if app.icon and not Path(app.icon).is_file():
+            self.detail_icon.set_from_icon_name(app.icon, Gtk.IconSize.DIALOG)
+        else:
+            self.detail_icon.set_from_icon_name("application-x-executable-symbolic", Gtk.IconSize.DIALOG)
         scope = self._tr("Kullanıcı", "User") if install_scope(app) == "user" else self._tr("Sistem", "System")
         self.detail_summary.set_text(" · ".join(filter(None, (source, scope, app.version))))
         self.detail_meta.set_text(meta_text)

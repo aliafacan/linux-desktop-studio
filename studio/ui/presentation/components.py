@@ -54,13 +54,62 @@ class StudioPageHeader(Gtk.Box):
         self.action_box.set_valign(Gtk.Align.CENTER)
         self.pack_end(self.action_box, False, False, 0)
         self._compact_labels: dict[Gtk.Widget, str] = {}
+        self._compact_nested_labels: dict[Gtk.Button, str] = {}
+        self._compact_generated_images: set[Gtk.Button] = set()
         self.connect("size-allocate", self._resize_header)
         self.set_actions(actions)
 
+    def _header_buttons(self) -> list[Gtk.Button]:
+        """Return buttons inside direct or composed action toolbars."""
+        found: list[Gtk.Button] = []
+        def walk(widget: Gtk.Widget) -> None:
+            if isinstance(widget, Gtk.Button):
+                found.append(widget)
+                return
+            if isinstance(widget, Gtk.Container):
+                for child in widget.get_children():
+                    walk(child)
+        for child in self.action_box.get_children():
+            walk(child)
+        return found
+
+    @staticmethod
+    def _compact_icon(label: str) -> str:
+        text = label.casefold()
+        if any(word in text for word in ("refresh", "yenile", "rescan", "tara")):
+            return "view-refresh-symbolic"
+        if any(word in text for word in ("save", "kaydet", "export", "dışa")):
+            return "document-save-symbolic"
+        if any(word in text for word in ("import", "içe")):
+            return "document-open-symbolic"
+        if any(word in text for word in ("rollback", "geri")):
+            return "edit-undo-symbolic"
+        if any(word in text for word in ("new", "yeni")):
+            return "list-add-symbolic"
+        return "open-menu-symbolic"
+
+    @staticmethod
+    def _compact_text(label: str) -> str:
+        text = label.casefold()
+        if any(word in text for word in ("refresh", "yenile", "rescan", "tara")):
+            return "↻"
+        if any(word in text for word in ("save", "kaydet")):
+            return "Save"
+        if any(word in text for word in ("export", "dışa")):
+            return "Export"
+        if any(word in text for word in ("import", "içe")):
+            return "Import"
+        if any(word in text for word in ("rollback", "geri")):
+            return "Undo"
+        if any(word in text for word in ("new", "yeni")):
+            return "New"
+        return label[:10]
+
     def _resize_header(self, _widget, allocation) -> None:
         actions = self.action_box.get_children()
-        compact_single = allocation.width < 780 and len(actions) == 1
-        stacked = allocation.width < 780 and len(actions) > 1
+        nested_buttons = self._header_buttons()
+        compact_single = allocation.width < 780 and len(actions) == 1 and not nested_buttons
+        stacked = allocation.width < 780 and (len(actions) > 1 or bool(nested_buttons))
         orientation = Gtk.Orientation.VERTICAL if stacked else Gtk.Orientation.HORIZONTAL
         if self.get_orientation() != orientation:
             self.set_orientation(orientation)

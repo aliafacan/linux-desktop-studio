@@ -136,7 +136,10 @@ class DiagnosticsPageController:
         diag_box.pack_start(filter_bar, False, False, 0)
 
         self.diag_stack = Gtk.Stack()
-        self.diag_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        # Status pages must be mutually exclusive.  A cross-fade briefly
+        # paints the empty child over populated rows and can be captured as
+        # a false "No issues detected" state while data is already present.
+        self.diag_stack.set_transition_type(Gtk.StackTransitionType.NONE)
         diag_box.pack_start(self.diag_stack, True, True, 0)
 
         diag_scroller = Gtk.ScrolledWindow()
@@ -432,6 +435,7 @@ class DiagnosticsPageController:
             filtered.append((item, sev, mod))
 
         if not filtered:
+            self.diag_list.hide()
             for child in list(self.diag_empty.get_children()):
                 self.diag_empty.remove(child)
             self.diag_empty.pack_start(
@@ -536,6 +540,7 @@ class DiagnosticsPageController:
             self.diag_list.add(row)
 
         self.diag_list.show_all()
+        self.diag_empty.hide()
         self.diag_stack.set_visible_child_name("list")
 
     def _open_logs_for_unit(self, unit_name: str) -> None:
