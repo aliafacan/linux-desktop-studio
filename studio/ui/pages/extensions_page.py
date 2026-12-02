@@ -32,6 +32,8 @@ from studio.ui.presentation import (
     EmptyState,
     OverflowMenuButton,
     StudioPageHeader,
+    ManagementColumn,
+    ManagementList,
     bind_row_context_menu,
     copy_to_clipboard,
 )
@@ -151,7 +153,18 @@ class ExtensionsPageController:
         self.installed_scroll.set_propagate_natural_width(False)
         self.installed_scroll.set_min_content_width(1)
         self.installed_scroll.set_min_content_height(1)
-        self.installed_scroll.add(self.installed_list)
+        self.management_list = ManagementList(
+            (
+                ManagementColumn(self._tr("Eklenti", "Extension"), 0, True),
+                ManagementColumn(self._tr("Kapsam", "Scope"), 92, False),
+                ManagementColumn(self._tr("Sürüm", "Version"), 70, False),
+                ManagementColumn(self._tr("Uyumluluk", "Compatibility"), 116, False),
+                ManagementColumn(self._tr("Etkin", "Enabled"), 70, False),
+                ManagementColumn(self._tr("İşlemler", "Actions"), 48, False),
+            ),
+            self.installed_list,
+        )
+        self.installed_scroll.add(self.management_list)
         self.installed_workspace.pack1(self.installed_scroll, resize=True, shrink=True)
         self.extension_detail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.extension_detail.set_margin_start(20)
@@ -515,30 +528,29 @@ class ExtensionsPageController:
         scope_text = self._tr("Kullanıcı", "User") if ext.scope == "user" else self._tr("Sistem", "System")
         scope_badge = status_badge(scope_text, "neutral")
         scope_badge.set_valign(Gtk.Align.CENTER)
-        card.pack_start(scope_badge, False, False, 0)
+        card.pack_start(ManagementList.cell(scope_badge, 92), False, False, 0)
 
         ver_lbl = Gtk.Label(label=f"v{ext.version}" if ext.version else "—", xalign=0.5)
         ver_lbl.get_style_context().add_class("ds-technical-text")
-        ver_lbl.set_size_request(44, -1)
-        card.pack_start(ver_lbl, False, False, 0)
+        card.pack_start(ManagementList.cell(ver_lbl, 70), False, False, 0)
 
         compat_text = self._tr("Uyumlu", "Compatible") if ext.compatible else self._tr("Uyumsuz", "Incompatible")
         compat_badge = status_badge(compat_text, "success" if ext.compatible else "warning")
         compat_badge.set_valign(Gtk.Align.CENTER)
-        card.pack_start(compat_badge, False, False, 0)
+        card.pack_start(ManagementList.cell(compat_badge, 116), False, False, 0)
 
         sw = Gtk.Switch(valign=Gtk.Align.CENTER)
         sw.get_accessible().set_name(self._tr(f'{ext.name} eklentisi', f'{ext.name} extension'))
         sw.set_tooltip_text(self._tr("Eklentiyi etkinleştir veya devre dışı bırak", "Enable or disable extension"))
         sw.set_active(ext.enabled)
         sw._ds_state_handler = sw.connect("state-set", self._on_switch_toggled, ext.uuid)
-        card.pack_end(sw, False, False, 0)
+        card.pack_start(ManagementList.cell(sw, 70), False, False, 0)
         menu = OverflowMenuButton(
             self._extension_context_items(ext),
             tooltip=self._tr("Diğer eylemler", "More actions"),
             accessible_name=self._tr(f"{ext.name} eylemleri", f"Actions for {ext.name}"),
         )
-        card.pack_end(menu, False, False, 0)
+        card.pack_start(ManagementList.cell(menu, 48), False, False, 0)
         row.add(card)
         return row
 

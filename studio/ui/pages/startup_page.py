@@ -29,6 +29,8 @@ from studio.startup.xdg_autostart import (
 from studio.ui.components import responsive_flowbox, status_badge
 from studio.ui.presentation import (
     ContextActionMenu,
+    ManagementColumn,
+    ManagementList,
     OverflowMenuButton,
     bind_row_context_menu,
     copy_to_clipboard,
@@ -177,7 +179,17 @@ class StartupPageController:
             if getattr(r, "_entry", None) is not None
             else [],
         )
-        scroller.add(self.listbox)
+        self.management_list = ManagementList(
+            (
+                ManagementColumn(self._tr("Başlangıç girdisi", "Startup entry"), 0, True),
+                ManagementColumn(self._tr("Kapsam", "Scope"), 92, False, False),
+                ManagementColumn(self._tr("Durum", "Status"), 110, False, False),
+                ManagementColumn(self._tr("Etkin", "Enabled"), 70, False, False),
+                ManagementColumn(self._tr("İşlemler", "Actions"), 52, False, False),
+            ),
+            self.listbox,
+        )
+        scroller.add(self.management_list)
         self.list_stack.add_named(scroller, "list")
 
         self.empty_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -439,10 +451,10 @@ class StartupPageController:
 
             scope_badge = status_badge(self._scope_label(entry), "neutral")
             scope_badge.set_valign(Gtk.Align.CENTER)
-            box.pack_start(scope_badge, False, False, 0)
+            box.pack_start(ManagementList.cell(scope_badge, 92), False, False, 0)
 
             warning_slot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-            warning_slot.set_size_request(22, -1)
+            warning_slot.set_size_request(110, -1)
             warning_slot.set_valign(Gtk.Align.CENTER)
             if is_blocking_issue(entry):
                 code = "broken_symlink" if entry.broken_symlink else entry.issues[0]
@@ -467,9 +479,9 @@ class StartupPageController:
                 accessible_name=self._tr(f"{entry.name} işlemleri", f"Actions for {entry.name}"),
             )
 
-            box.pack_end(menu_btn, False, False, 0)
-            box.pack_end(switch, False, False, 0)
-            box.pack_end(warning_slot, False, False, 0)
+            box.pack_start(warning_slot, False, False, 0)
+            box.pack_start(ManagementList.cell(switch, 70), False, False, 0)
+            box.pack_start(ManagementList.cell(menu_btn, 52), False, False, 0)
 
             row.add(box)
             self.listbox.add(row)

@@ -24,6 +24,8 @@ from studio.core.atomic_io import atomic_write_text
 from studio.ui.components import compact_button, compact_toolbar, responsive_flowbox, status_badge
 from studio.ui.presentation import (
     ContextActionMenu,
+    ManagementColumn,
+    ManagementList,
     OverflowMenuButton,
     StudioPageHeader,
     bind_row_context_menu,
@@ -169,7 +171,17 @@ class ApplicationsPageController:
             if getattr(r, "_app_item", None) is not None
             else [],
         )
-        scroller.add(self.listbox)
+        self.management_list = ManagementList(
+            (
+                ManagementColumn(self._tr("Uygulama", "Application"), 0, True),
+                ManagementColumn(self._tr("Kaynak", "Source"), 88, False, False),
+                ManagementColumn(self._tr("Kapsam", "Scope"), 82, False, False),
+                ManagementColumn(self._tr("Sürüm", "Version"), 104, False, False),
+                ManagementColumn(self._tr("İşlemler", "Actions"), 52, False, False),
+            ),
+            self.listbox,
+        )
+        scroller.add(self.management_list)
         self.stack.add_named(scroller, "list")
 
         self.state_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -499,32 +511,30 @@ class ApplicationsPageController:
 
             scope_str = self._tr("Kullanıcı", "User") if install_scope(app) == "user" else self._tr("Sistem", "System")
             pkg_str = app.package_name or app.id
-            sub = Gtk.Label(label=scope_str, xalign=0)
-            sub.set_tooltip_text(pkg_str)
-            sub.set_ellipsize(Pango.EllipsizeMode.END)
-            sub.get_style_context().add_class("dim-label")
-            sub.get_style_context().add_class("ds-secondary-text")
-            col.pack_start(sub, False, False, 0)
+            name_lbl.set_tooltip_text(pkg_str)
             hbox.pack_start(col, True, True, 0)
 
-            if is_auto:
-                hbox.pack_end(status_badge(self._tr("Başlangıçta", "Autostart"), role="success"), False, False, 0)
-            if app.version:
-                ver_lbl = Gtk.Label(label=app.version)
-                ver_lbl.get_style_context().add_class("dim-label")
-                ver_lbl.set_max_width_chars(14)
-                ver_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-                hbox.pack_end(ver_lbl, False, False, 0)
             source = _SOURCE_LABELS.get(app.source, app.source)
-            hbox.pack_end(status_badge(source, role="neutral"), False, False, 0)
+            hbox.pack_start(ManagementList.cell(status_badge(source, role="neutral"), 88), False, False, 0)
+            scope_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            scope_box.set_size_request(82, -1)
+            scope_box.pack_start(status_badge(scope_str, role="neutral"), False, False, 0)
+            if is_auto:
+                scope_box.pack_start(status_badge(self._tr("Başlangıçta", "Autostart"), role="success"), False, False, 0)
+            hbox.pack_start(scope_box, False, False, 0)
+            ver_lbl = Gtk.Label(label=app.version or "—", xalign=0)
+            ver_lbl.get_style_context().add_class("dim-label")
+            ver_lbl.set_max_width_chars(14)
+            ver_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            hbox.pack_start(ManagementList.cell(ver_lbl, 104), False, False, 0)
 
             row.add(hbox)
-            hbox.pack_end(
-                OverflowMenuButton(
+            hbox.pack_start(
+                ManagementList.cell(OverflowMenuButton(
                     self._app_context_items(app),
                     tooltip=self._tr("Uygulama işlemleri", "Application actions"),
                     accessible_name=self._tr(f"{self._name(app)} işlemleri", f"Actions for {self._name(app)}"),
-                ),
+                ), 52),
                 False,
                 False,
                 0,

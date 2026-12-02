@@ -21,6 +21,7 @@ class HelpPageController:
         self.container = container
         self._selected_id = HELP_TOPICS[0].id
         self._topic_rows: dict[str, Gtk.ListBoxRow] = {}
+        self.search_text = ""
         self._build_ui()
 
     def _lang(self) -> str:
@@ -80,6 +81,11 @@ class HelpPageController:
         paned.set_vexpand(True)
         paned.set_position(310)
 
+        self.search_entry = Gtk.SearchEntry()
+        self.search_entry.set_placeholder_text(self._tr("Yardım konusu ara…", "Search help topics…"))
+        self.search_entry.connect("search-changed", self._on_search_changed)
+        self.container.pack_start(self.search_entry, False, False, 0)
+
         list_scroll = Gtk.ScrolledWindow()
         list_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         list_scroll.set_size_request(260, 260)
@@ -106,7 +112,12 @@ class HelpPageController:
         for ch in list(self.topic_list.get_children()):
             self.topic_list.remove(ch)
         self._topic_rows.clear()
-        for topic in HELP_TOPICS:
+        query = self.search_text.casefold()
+        topics = [
+            topic for topic in HELP_TOPICS
+            if not query or query in " ".join((topic.title_tr, topic.title_en, topic.summary_tr, topic.summary_en)).casefold()
+        ]
+        for topic in topics:
             row = Gtk.ListBoxRow()
             row._topic_id = topic.id  # type: ignore[attr-defined]
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -124,8 +135,19 @@ class HelpPageController:
             self.topic_list.add(row)
             self._topic_rows[topic.id] = row
         self.topic_list.show_all()
-        target_row = self._topic_rows.get(self._selected_id) or self._topic_rows[HELP_TOPICS[0].id]
+        if not topics:
+            empty = Gtk.ListBoxRow()
+            empty.add(Gtk.Label(label=self._tr("Eşleşen yardım konusu yok.", "No matching help topics."), xalign=0))
+            self.topic_list.add(empty)
+            self.topic_list.show_all()
+            self._render_topic(HELP_TOPICS[0])
+            return
+        target_row = self._topic_rows.get(self._selected_id) or self._topic_rows[topics[0].id]
         self.topic_list.select_row(target_row)
+
+    def _on_search_changed(self, entry: Gtk.SearchEntry) -> None:
+        self.search_text = entry.get_text().strip()
+        self._populate_topics()
 
     def _on_topic_selected(self, _lb: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         if row is None:
@@ -179,6 +201,7 @@ class HelpPageController:
                 "Zorin Desktop Studio user guides, technical limits, and project information.",
             ),
         )
+        self.search_entry.set_placeholder_text(self._tr("Yardım konusu ara…", "Search help topics…"))
         self.product_desc.set_text(
             self._tr(
                 "Bağımsız açık kaynak Linux masaüstü ve sistem yönetim merkezi (Ali Afacan). Resmi Zorin OS ürünü değildir.",

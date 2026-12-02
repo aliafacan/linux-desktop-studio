@@ -239,13 +239,19 @@ class PermissionsPageController:
             # first allocation.  Select the model entry directly as a
             # deterministic fallback, then mirror the row selection.
             target = next((entry for entry in apps if entry.app_id == self.pending_app_id), None)
-            if target is not None and self.selected_app is None:
+            if target is not None:
+                # The list renderer may select its first row while it is
+                # being populated. A deep link must win over that implicit
+                # selection and load the requested application's snapshot
+                # directly, even when another row was selected first.
                 self.selected_app = target
                 self.selected_snapshot = None
                 self._render_details()
                 self._load_permissions_async(target.app_id)
             self.select_app_by_id(self.pending_app_id)
-            self.pending_app_id = ""
+            # Keep the deep-link id until its permission snapshot arrives.
+            # Clearing it here makes a late provider callback indistinguishable
+            # from a stale result and leaves the detail view in a loading state.
         return False
 
     def open_app(self, app_id: str) -> None:

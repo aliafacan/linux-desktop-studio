@@ -48,6 +48,15 @@ class ManagementList(Gtk.Box):
         for child, column in zip(self.header._labels, self.columns):
             child.set_visible(not narrow or column.visible_narrow)
 
+    @staticmethod
+    def cell(widget: Gtk.Widget, width: int = 0, expand: bool = False) -> Gtk.Box:
+        """Place a row value in the same fixed geometry as its header."""
+        cell = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        if width > 0:
+            cell.set_size_request(width, -1)
+        cell.pack_start(widget, expand, expand, 0)
+        return cell
+
 
 class ColumnHeader(Gtk.Box):
     """Aligned column header strip paired with a management Gtk.ListBox."""

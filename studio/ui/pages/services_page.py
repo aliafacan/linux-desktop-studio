@@ -30,6 +30,8 @@ from studio.startup.systemd_user import (
 from studio.ui.components import status_badge
 from studio.ui.presentation import (
     ContextActionMenu,
+    ManagementColumn,
+    ManagementList,
     OverflowMenuButton,
     bind_row_context_menu,
     copy_to_clipboard,
@@ -227,7 +229,17 @@ class ServicesPageController:
             if getattr(r, "unit_info", None) is not None
             else [],
         )
-        scroll.add(self.listbox)
+        self.management_list = ManagementList(
+            (
+                ManagementColumn(self._tr("Servis", "Service"), 0, True),
+                ManagementColumn(self._tr("Tür", "Type"), 86, False, False),
+                ManagementColumn(self._tr("Çalışma durumu", "Runtime status"), 120, False, False),
+                ManagementColumn(self._tr("Başlangıç durumu", "Startup status"), 120, False, False),
+                ManagementColumn(self._tr("İşlemler", "Actions"), 52, False, False),
+            ),
+            self.listbox,
+        )
+        scroll.add(self.management_list)
         self.list_stack.add_named(scroll, "list")
 
         # Empty state
@@ -654,23 +666,20 @@ class ServicesPageController:
                 xalign=0,
             )
             kind_lbl.get_style_context().add_class("ds-technical-text")
-            kind_lbl.set_size_request(76, -1)
-            box.pack_start(kind_lbl, False, False, 0)
+            box.pack_start(ManagementList.cell(kind_lbl, 86), False, False, 0)
 
-            badges = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-            badges.set_valign(Gtk.Align.CENTER)
-            badges.set_halign(Gtk.Align.END)
             en_text, en_role = localize_enablement_state(unit.unit_file_state, self._lang())
             rt_text, rt_role = localize_runtime_state(unit.active_state, unit.sub_state, self._lang())
-            badges.pack_start(status_badge(rt_text, rt_role), False, False, 0)
-            badges.pack_start(status_badge(en_text, en_role), False, False, 0)
+            runtime_cell = ManagementList.cell(status_badge(rt_text, rt_role), 120)
+            startup_cell = ManagementList.cell(status_badge(en_text, en_role), 120)
             svc_menu = OverflowMenuButton(
                 self._service_context_items(unit),
                 tooltip=self._tr("Servis işlemleri", "Service actions"),
                 accessible_name=self._tr(f"{unit.name} işlemleri", f"Actions for {unit.name}"),
             )
-            box.pack_end(svc_menu, False, False, 0)
-            box.pack_end(badges, False, False, 0)
+            box.pack_start(runtime_cell, False, False, 0)
+            box.pack_start(startup_cell, False, False, 0)
+            box.pack_start(ManagementList.cell(svc_menu, 52), False, False, 0)
 
             row.add(box)
             self.listbox.add(row)
