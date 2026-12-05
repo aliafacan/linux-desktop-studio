@@ -15,13 +15,14 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import tempfile
 
 MODE_DIRS = (Path("/usr/share/gnome-shell/modes"), Path("/usr/local/share/gnome-shell/modes"))
 SHELL_ROOTS = (Path("/usr/share/gnome-shell"), Path("/usr/local/share/gnome-shell"))
 STATE_DIR = Path("/var/lib/zorin-icon-settings")
-STATE_PATH = STATE_DIR / "lock-screen-theme-state.json"
-LOCK_PATH = Path("/run/lock/zorin-icon-settings-lock-screen.lock")
+LOCK_PATH = Path("/run/zorin-icon-settings/lock-screen.lock")
+GRESOURCE = Path("/usr/bin/gresource")
 MODE_ID = re.compile(r"^[A-Za-z0-9_.-]+\.json$")
 
 
@@ -87,9 +88,12 @@ def _is_shell_theme(resource: Path) -> bool:
     # GNOME Shell resources expose this canonical path. Avoid spawning an
     # untrusted executable from a privileged process; inspect the binary only
     # when the optional system tool is already available at a fixed path.
-    inspector = Path("/usr/bin/gresource")
+    inspector = GRESOURCE
     if not inspector.is_file() or inspector.is_symlink():
-        return True
+        return False
+    inspector_stat = inspector.stat()
+    if inspector_stat.st_uid != 0 or inspector_stat.st_mode & 0o022:
+        return False
     import subprocess
     result = subprocess.run([str(inspector), "list", str(resource)], capture_output=True, text=True, timeout=5, check=False)
     if result.returncode != 0:
@@ -112,11 +116,18 @@ def _state_directory() -> None:
 def _transaction_lock():
     if LOCK_PATH.parent.exists() and LOCK_PATH.parent.is_symlink():
         raise ValueError("lock directory must not be a symbolic link")
-    lock_parent_stat = LOCK_PATH.parent.stat()
-    if lock_parent_stat.st_uid != 0 or lock_parent_stat.st_mode & 0o022:
+    runtime_parent_stat = LOCK_PATH.parent.parent.stat()
+    if runtime_parent_stat.st_uid != 0 or runtime_parent_stat.st_mode & 0o022:
         raise ValueError("lock parent is not trusted")
     LOCK_PATH.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    lock_parent_stat = LOCK_PATH.parent.stat()
+    if lock_parent_stat.st_uid != 0 or lock_parent_stat.st_mode & 0o022 or not LOCK_PATH.parent.is_dir():
+        raise ValueError("lock directory is not trusted")
     handle = LOCK_PATH.open("a+")
+    lock_stat = os.fstat(handle.fileno())
+    if lock_stat.st_uid != 0 or lock_stat.st_mode & 0o077 or not stat.S_ISREG(lock_stat.st_mode):
+        handle.close()
+        raise ValueError("lock file is not trusted")
     os.chown(LOCK_PATH, 0, 0)
     os.chmod(LOCK_PATH, 0o600)
     fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
@@ -155,8 +166,33 @@ def _atomic_write(mode: Path, payload: bytes, original_stat) -> None:
         staged.unlink(missing_ok=True)
 
 
-def _write_state(value: dict) -> None:
+def _state_path(mode_id: str) -> Path:
+    if not MODE_ID.fullmatch(mode_id):
+        raise ValueError("invalid state mode identifier")
+    return STATE_DIR / f"{mode_id}.state.json"
+
+
+def _read_state(mode_id: str) -> dict | None:
+    path = _state_path(mode_id)
+    try:
+        if path.is_symlink():
+            return None
+        stat = path.stat()
+        if stat.st_uid != 0 or stat.st_mode & 0o077:
+            return None
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(value, dict) or value.get("schema_version") != 1 or value.get("target_id") != mode_id:
+            return None
+        if value.get("status") not in {"pending", "committed"}:
+            return None
+        return value
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _write_state(mode_id: str, value: dict) -> None:
     _state_directory()
+    state_path = _state_path(mode_id)
     payload = (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     with tempfile.NamedTemporaryFile(dir=STATE_DIR, prefix=".lock-screen-state.", delete=False) as handle:
         staged = Path(handle.name)
@@ -166,7 +202,7 @@ def _write_state(value: dict) -> None:
     try:
         os.chmod(staged, 0o600)
         os.chown(staged, 0, 0)
-        os.replace(staged, STATE_PATH)
+        os.replace(staged, state_path)
         directory_fd = os.open(STATE_DIR, os.O_DIRECTORY)
         try:
             os.fsync(directory_fd)
@@ -182,46 +218,52 @@ def _apply(mode: Path, resource: str) -> None:
         raise ValueError("resource is not a GNOME Shell theme")
     original_stat = mode.stat()
     data, before = _read_json(mode)
-    previous = None
-    try:
-        previous = json.loads(STATE_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
-        pass
+    previous = _read_state(mode.name)
     if not isinstance(previous, dict) or previous.get("target_id") != mode.name:
         original_resource = data["themeResourceName"]
     else:
         original_resource = previous.get("original_resource", data["themeResourceName"])
     data["themeResourceName"] = resource
     payload = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    _atomic_write(mode, payload, original_stat)
-    _write_state({
+    pending = {
         "schema_version": 1,
+        "status": "pending",
         "target_id": mode.name,
         "target": str(mode),
         "original_resource": original_resource,
         "applied_resource": resource,
         "original_digest": hashlib.sha256(before).hexdigest(),
         "applied_digest": hashlib.sha256(payload).hexdigest(),
-    })
+    }
+    # Write-ahead: a crash after this point leaves enough trusted data for the
+    # next invocation to recover before accepting another change.
+    _write_state(mode.name, pending)
+    _atomic_write(mode, payload, original_stat)
+    pending["status"] = "committed"
+    _write_state(mode.name, pending)
 
 
 def _restore(mode: Path) -> None:
+    state = _read_state(mode.name)
+    if state is None:
+        raise ValueError("no trusted lock-screen transaction state")
+    if state.get("status") not in {"pending", "committed"}:
+        raise ValueError("lock-screen transaction state is invalid")
     try:
-        state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError) as exc:
+        original_resource = state["original_resource"]
+    except KeyError as exc:
         raise ValueError("no trusted lock-screen transaction state") from exc
-    if not isinstance(state, dict) or state.get("schema_version") != 1 or state.get("target_id") != mode.name:
-        raise ValueError("trusted transaction state does not match target")
-    original_resource = state.get("original_resource")
     if not isinstance(original_resource, str) or not original_resource:
         raise ValueError("trusted original resource is invalid")
-    _resource_path(original_resource)
+    original_path = _resource_path(original_resource)
+    if not _is_shell_theme(original_path):
+        raise ValueError("trusted original resource is not a GNOME Shell theme")
     original_stat = mode.stat()
     data, _before = _read_json(mode)
     data["themeResourceName"] = original_resource
     payload = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     _atomic_write(mode, payload, original_stat)
-    STATE_PATH.unlink(missing_ok=True)
+    _state_path(mode.name).unlink(missing_ok=True)
 
 
 def main() -> int:
@@ -230,9 +272,11 @@ def main() -> int:
     parser.add_argument("--mode-id", required=True)
     parser.add_argument("--resource")
     args = parser.parse_args()
-    mode = _mode_path(args.mode_id)
     lock = _transaction_lock()
     try:
+        # Resolve the target after taking the root-owned lock so a package
+        # update cannot swap the selected mode between validation and write.
+        mode = _mode_path(args.mode_id)
         if args.operation == "apply":
             if not args.resource:
                 raise ValueError("resource is required")

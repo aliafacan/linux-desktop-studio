@@ -22,9 +22,9 @@ def _service(tmp_path: Path) -> tuple[LockScreenThemeService, Path]:
     modes = tmp_path / "modes"
     modes.mkdir()
     mode = modes / "zorin.json"
-    mode.write_text(json.dumps({"themeResourceName": "theme/ZorinGrey-Light/gnome-shell-theme.gresource", "other": {"keep": True}}), encoding="utf-8")
+    mode.write_text(json.dumps({"themeResourceName": "theme/ZorinBlue-Light/gnome-shell-theme.gresource", "other": {"keep": True}}), encoding="utf-8")
     service = LockScreenThemeService(mode_dirs=(modes,), data_dir=tmp_path / "data")
-    service._themes = lambda current: (current, "theme/ZorinGrey-Light/gnome-shell-theme.gresource", "theme/ZorinBlue-Dark/gnome-shell-theme.gresource")  # type: ignore[method-assign]
+    service._themes = lambda current: (current, "theme/ZorinBlue-Light/gnome-shell-theme.gresource", "theme/ZorinBlue-Dark/gnome-shell-theme.gresource")  # type: ignore[method-assign]
     return service, mode
 
 
@@ -34,7 +34,7 @@ def test_lock_screen_theme_preserves_json_and_restores(tmp_path: Path) -> None:
     assert applied.current_resource.endswith("ZorinBlue-Dark/gnome-shell-theme.gresource")
     assert json.loads(mode.read_text(encoding="utf-8"))["other"] == {"keep": True}
     restored = service.restore()
-    assert restored.current_resource.endswith("ZorinGrey-Light/gnome-shell-theme.gresource")
+    assert restored.current_resource.endswith("ZorinBlue-Light/gnome-shell-theme.gresource")
 
 
 def test_unsupported_mode_is_read_only(tmp_path: Path) -> None:
@@ -54,7 +54,7 @@ def test_restore_preserves_package_updates_and_ignores_untrusted_backup(tmp_path
     service.state_path.write_text(json.dumps(state), encoding="utf-8")
     restored = service.restore()
     payload = json.loads(mode.read_text(encoding="utf-8"))
-    assert restored.current_resource.endswith("ZorinGrey-Light/gnome-shell-theme.gresource")
+    assert restored.current_resource.endswith("ZorinBlue-Light/gnome-shell-theme.gresource")
     assert payload["newPackageField"] is True
 
 
@@ -71,6 +71,7 @@ def test_injected_writer_is_local_only_for_fixtures(tmp_path: Path) -> None:
 def test_production_writer_is_read_only_without_trusted_helper(tmp_path: Path, monkeypatch) -> None:
     service, mode = _service(tmp_path)
     service._injected_mode_dirs = False
+    service._mode_path = lambda: mode  # type: ignore[method-assign]
     service._gnome_version = lambda: "46"  # type: ignore[method-assign]
     assert service.can_write(service.inspect()) is False
     called = False
@@ -121,6 +122,14 @@ def test_shell_theme_resource_accepts_gnome_canonical_css_path(monkeypatch, tmp_
     monkeypatch.setattr(lock_service, "which_binary", lambda name: "/usr/bin/gresource" if name == "gresource" else None)
     monkeypatch.setattr(lock_service, "run_command", lambda *_args, **_kwargs: type("Result", (), {"ok": True, "stdout": "/org/gnome/shell/theme/gnome-shell.css\n"})())
     assert lock_service.LockScreenThemeService._resource_is_shell_theme(tmp_path / "gnome-shell-theme.gresource") is True
+
+
+def test_helper_fails_closed_without_gresource(monkeypatch, tmp_path: Path) -> None:
+    helper = _helper_module()
+    resource = tmp_path / "gnome-shell-theme.gresource"
+    resource.write_bytes(b"not-a-resource")
+    monkeypatch.setattr(helper, "GRESOURCE", tmp_path / "missing-gresource")
+    assert helper._is_shell_theme(resource) is False
 
 
 def test_lock_power_config_rejects_malformed_values(tmp_path: Path, monkeypatch) -> None:

@@ -86,6 +86,16 @@ class LockScreenThemeService:
         candidates = []
         for directory in self.mode_dirs:
             candidates.extend(sorted(directory.glob("*.json")))
+        if not self._injected_mode_dirs:
+            preferred_names = {f"{distro}.json"}
+            if distro == "zorin":
+                preferred_names.add("zorin.json")
+            if distro == "ubuntu":
+                preferred_names.add("ubuntu.json")
+            preferred = [path for path in candidates if path.name in preferred_names]
+            if len(preferred) != 1:
+                return None
+            candidates = preferred
         # Zorin's mode is preferred, while Ubuntu/other GNOME variants are
         # supported only when their mode exposes the same safe key.
         candidates.sort(key=lambda path: (0 if path.stem == "zorin" and distro == "zorin" else 1, str(path)))
@@ -168,7 +178,7 @@ class LockScreenThemeService:
     def _paired_resource(self, themes: tuple[str, ...], current: str, colour: str) -> str:
         family = self._theme_family(current)
         candidates = [item for item in themes if colour in item.lower() and self._theme_family(item) == family]
-        return candidates[0] if candidates else self._colour_resource(themes, colour)
+        return candidates[0] if len(candidates) == 1 else ""
 
     def _read_state(self) -> LockScreenThemeState | None:
         try:
@@ -236,6 +246,8 @@ class LockScreenThemeService:
             return False
         if self._injected_mode_dirs and not status.mode_path.startswith(("/usr/", "/etc/")):
             return True
+        if which_binary("gresource") is None:
+            return False
         return self._trusted_helper()
 
     def _trusted_helper(self) -> bool:

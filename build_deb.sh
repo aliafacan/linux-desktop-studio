@@ -108,7 +108,7 @@ Version: ${VERSION}
 Section: utils
 Priority: optional
 Architecture: ${ARCH}
-Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, gir1.2-glib-2.0, python3-gi-cairo
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, gir1.2-glib-2.0, python3-gi-cairo, libglib2.0-bin
 Suggests: sourcedock, systemd, smartmontools, nvme-cli, udisks2
 Maintainer: Ali Afacan
 Description: Zorin Desktop Studio
