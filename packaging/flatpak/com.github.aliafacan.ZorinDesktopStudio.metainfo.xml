@@ -24,9 +24,9 @@
     <name>Ali Afacan</name>
   </developer>
 
-  <url type="homepage">https://github.com/aliafacan/zorin-desktop-studio</url>
-  <url type="bugtracker">https://github.com/aliafacan/zorin-desktop-studio/issues</url>
-  <url type="vcs-browser">https://github.com/aliafacan/zorin-desktop-studio</url>
+  <url type="homepage">https://github.com/aliafacan/linux-desktop-studio</url>
+  <url type="bugtracker">https://github.com/aliafacan/linux-desktop-studio/issues</url>
+  <url type="vcs-browser">https://github.com/aliafacan/linux-desktop-studio</url>
 
   <branding>
     <color type="primary" scheme_preference="light">#5BB8F0</color>
@@ -36,15 +36,15 @@
   <screenshots>
     <screenshot type="default">
       <caption>Icon Settings</caption>
-      <image>https://raw.githubusercontent.com/aliafacan/zorin-desktop-studio/main/docs/screenshot-icon-settings.png</image>
+      <image>https://raw.githubusercontent.com/aliafacan/linux-desktop-studio/main/docs/screenshot-icon-settings.png</image>
     </screenshot>
     <screenshot>
       <caption>Desktop Launchers</caption>
-      <image>https://raw.githubusercontent.com/aliafacan/zorin-desktop-studio/main/docs/screenshot-desktop-launchers.png</image>
+      <image>https://raw.githubusercontent.com/aliafacan/linux-desktop-studio/main/docs/screenshot-desktop-launchers.png</image>
     </screenshot>
     <screenshot>
       <caption>Desktop Layouts</caption>
-      <image>https://raw.githubusercontent.com/aliafacan/zorin-desktop-studio/main/docs/screenshot-desktop-layouts.png</image>
+      <image>https://raw.githubusercontent.com/aliafacan/linux-desktop-studio/main/docs/screenshot-desktop-layouts.png</image>
     </screenshot>
   </screenshots>
 

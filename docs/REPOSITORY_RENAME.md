@@ -1,15 +1,16 @@
 # Repository Rename Preparation
 
-The active repository remains:
+The repository is now active at:
 
-`https://github.com/aliafacan/zorin-desktop-studio`
+`https://github.com/aliafacan/linux-desktop-studio`
 
-The planned destination is `https://github.com/aliafacan/linux-desktop-studio`.
-This repository has not been renamed and no remote or branch was changed.
+The previous repository name was `zorin-desktop-studio`; GitHub redirects are
+expected to preserve historical links. The local `origin` remote points to the
+new repository. No other remote or branch was changed.
 
-After the GitHub rename is performed by the owner:
+After the GitHub rename:
 
-1. Confirm GitHub's redirect and update `origin` with `git remote set-url origin`.
+1. Confirm GitHub's redirect and keep `origin` pointed at the new repository.
 2. Update the README badges, clone/install commands, release and issue links.
 3. Update AppStream homepage, bugtracker, VCS, screenshot URLs, and Flatpak
    manifest source URLs.

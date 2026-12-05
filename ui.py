@@ -450,6 +450,8 @@ class IconSettingsWindow(Gtk.Window):
         self.application_filter_source = "all"
         self.application_search_text = ""
         self.applications_loading = False
+        self._applications_loaded = False
+        self._application_waiters: list[Callable[[], None]] = []
         self.applications_busy = False
         self._destroyed = False
         self._sourcedock_launcher = SourceDockLauncher()
@@ -926,7 +928,7 @@ class IconSettingsWindow(Gtk.Window):
         container.pack_start(identity, False, False, 0)
 
         self.help_links = []
-        repo = "https://github.com/aliafacan/zorin-desktop-studio"
+        repo = "https://github.com/aliafacan/linux-desktop-studio"
         for uri, label_key in (
             (repo, "help_repo"),
             (f"{repo}#readme", "help_documentation"),
@@ -1875,6 +1877,17 @@ class IconSettingsWindow(Gtk.Window):
         worker = threading.Thread(target=self._load_applications_worker, daemon=True)
         worker.start()
 
+    def ensure_applications_loaded_async(self, callback: Callable[[], None] | None = None) -> None:
+        """Load the shared snapshot on demand without coupling callers to Applications UI."""
+        if self._applications_loaded:
+            if callback is not None:
+                GLib.idle_add(callback)
+            return
+        if callback is not None:
+            self._application_waiters.append(callback)
+        if not self.applications_loading:
+            self.reload_applications_async()
+
     def _load_applications_worker(self) -> None:
         try:
             snapshot = self.application_registry.load()
@@ -1886,10 +1899,14 @@ class IconSettingsWindow(Gtk.Window):
         if self._destroyed:
             return False
         self.applications_loading = False
+        self._applications_loaded = True
         self.applications = snapshot.applications
         self.application_issues = snapshot.issues
         self.application_provider_errors = snapshot.provider_errors
         self._render_applications_list()
+        waiters, self._application_waiters = self._application_waiters, []
+        for waiter in waiters:
+            GLib.idle_add(waiter)
 
         if self.application_provider_errors and not self.applications:
             self._set_applications_status(t(self.preferences.language, "applications_load_partial"), "warning")

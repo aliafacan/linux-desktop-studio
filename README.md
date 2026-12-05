@@ -9,13 +9,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/aliafacan/zorin-desktop-studio/actions/workflows/ci.yml">
-    <img src="https://github.com/aliafacan/zorin-desktop-studio/actions/workflows/ci.yml/badge.svg?branch=feat/v3-ui-reference-redesign" alt="CI Status" />
+  <a href="https://github.com/aliafacan/linux-desktop-studio/actions/workflows/ci.yml">
+    <img src="https://github.com/aliafacan/linux-desktop-studio/actions/workflows/ci.yml/badge.svg?branch=feat/v3-ui-reference-redesign" alt="CI Status" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" />
   </a>
-  <a href="https://github.com/aliafacan/zorin-desktop-studio/releases">
+  <a href="https://github.com/aliafacan/linux-desktop-studio/releases">
     <img src="https://img.shields.io/badge/Latest%20Release-v2.1.0-green.svg" alt="Latest Stable Release v2.1.0" />
   </a>
   <img src="https://img.shields.io/badge/Next-v3.0.0--rc-orange.svg" alt="v3.0.0 Release Candidate" />
@@ -73,8 +73,8 @@ separate package-management application.
 ## Installation & Running from Source
 
 ```bash
-git clone https://github.com/aliafacan/zorin-desktop-studio.git
-cd zorin-desktop-studio
+git clone https://github.com/aliafacan/linux-desktop-studio.git
+cd linux-desktop-studio
 python3 main.py
 ```
 

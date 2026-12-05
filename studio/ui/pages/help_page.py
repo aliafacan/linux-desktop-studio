@@ -67,9 +67,9 @@ class HelpPageController:
         links_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         links_box.set_valign(Gtk.Align.CENTER)
         for tr_lbl, en_lbl, url in (
-            ("Kaynak Kodu", "Source Code", "https://github.com/aliafacan/zorin-desktop-studio"),
-            ("Sorun Bildir", "Report Issue", "https://github.com/aliafacan/zorin-desktop-studio/issues"),
-            ("Lisans (MIT)", "License (MIT)", "https://github.com/aliafacan/zorin-desktop-studio/blob/main/LICENSE"),
+            ("Kaynak Kodu", "Source Code", "https://github.com/aliafacan/linux-desktop-studio"),
+            ("Sorun Bildir", "Report Issue", "https://github.com/aliafacan/linux-desktop-studio/issues"),
+            ("Lisans (MIT)", "License (MIT)", "https://github.com/aliafacan/linux-desktop-studio/blob/main/LICENSE"),
         ):
             btn = Gtk.LinkButton.new_with_label(url, self._tr(tr_lbl, en_lbl))
             links_box.pack_start(btn, False, False, 0)
