@@ -41,12 +41,16 @@ class ManagementList(Gtk.Box):
         self.pack_start(self.header, False, False, 0)
         self.pack_start(list_widget, True, True, 0)
 
+    def set_sort_handler(self, handler: Callable[[int, bool], None]) -> None:
+        """Make column headers emit a stable index and direction."""
+        self.header.set_sort_handler(handler)
+
     def set_titles(self, titles: list[str]) -> None:
         self.header.set_titles(titles)
 
     def set_narrow(self, narrow: bool) -> None:
-        for child, column in zip(self.header._labels, self.columns):
-            child.set_visible(not narrow or column.visible_narrow)
+        for event, column in zip(self.header._events, self.columns):
+            event.set_visible(not narrow or column.visible_narrow)
 
     @staticmethod
     def cell(widget: Gtk.Widget, width: int = 0, expand: bool = False) -> Gtk.Box:
@@ -65,16 +69,39 @@ class ColumnHeader(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         _class(self, "ds-mgmt-header")
         self._labels: list[Gtk.Label] = []
+        self._events: list[Gtk.EventBox] = []
         for title, width_px, expand in columns:
             lbl = Gtk.Label(label=title, xalign=0)
             if width_px > 0 and not expand:
                 lbl.set_size_request(width_px, -1)
-            self.pack_start(lbl, expand, expand, 0)
+            event = Gtk.EventBox()
+            event.add(lbl)
+            event.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+            event.set_tooltip_text("Sort" if title else None)
+            self.pack_start(event, expand, expand, 0)
             self._labels.append(lbl)
+            self._events.append(event)
 
     def set_titles(self, titles: list[str]) -> None:
         for lbl, title in zip(self._labels, titles):
             lbl.set_text(title)
+
+    def set_sort_handler(self, handler: Callable[[int, bool], None]) -> None:
+        state = {"index": -1, "descending": False}
+
+        def clicked(_event_box, event, index: int) -> bool:
+            if event.button != 1:
+                return False
+            if state["index"] == index:
+                state["descending"] = not state["descending"]
+            else:
+                state["index"] = index
+                state["descending"] = False
+            handler(index, state["descending"])
+            return True
+
+        for index, event_box in enumerate(self._events):
+            event_box.connect("button-press-event", clicked, index)
 
 
 def copy_to_clipboard(widget: Gtk.Widget, text: str) -> None:

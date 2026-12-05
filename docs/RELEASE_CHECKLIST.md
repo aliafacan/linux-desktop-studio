@@ -8,3 +8,4 @@
 - [x] Unverified GRUB/initramfs writes disabled in Release Candidate (`PRIVILEGED_GRUB_WRITE_ENABLED = False`).
 - [ ] Full `flatpak-builder` build (manifest drafted; not yet built/verified in CI).
 - [ ] Real GNOME 46 / Wayland + X11 desktop install, upgrade from `v2.1.0`, and paired SourceDock manual QA.
+- [x] Capability matrix and repository rename preparation documented without changing the active remote or public URLs.

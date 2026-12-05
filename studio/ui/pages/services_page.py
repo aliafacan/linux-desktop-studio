@@ -116,6 +116,8 @@ class ServicesPageController:
         self._loading = False
         self._unavailable_reason = ""
         self._prev_samples: dict[int, tuple[ProcessSample | None, int | None]] = {}
+        self._sort_key = "name"
+        self._sort_descending = False
 
         self._build_ui()
 
@@ -240,6 +242,7 @@ class ServicesPageController:
             self.listbox,
         )
         scroll.add(self.management_list)
+        self.management_list.set_sort_handler(self._on_sort)
         self.list_stack.add_named(scroll, "list")
 
         # Empty state
@@ -551,7 +554,13 @@ class ServicesPageController:
                 if unit.unit_file_state != "disabled":
                     continue
             filtered.append(unit)
+        filtered.sort(key=lambda unit: str(getattr(unit, self._sort_key, "")).casefold(), reverse=self._sort_descending)
         return filtered
+
+    def _on_sort(self, index: int, descending: bool) -> None:
+        self._sort_key = ("name", "name", "active_state", "unit_file_state", "name")[index]
+        self._sort_descending = descending
+        self._render_list()
 
     def _render_summary(self) -> None:
         for child in list(self.summary_row.get_children()):

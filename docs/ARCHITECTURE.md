@@ -1,6 +1,6 @@
 # Architecture
 
-Zorin Desktop Studio v3.0.0-rc is a modular Python 3.10+ / GTK3 desktop and system management suite built on vendored **Zorin UI Kit** (`brand="desktop-studio"`, MIT):
+Desktop Studio v3.0.0-rc is an independent modular Python 3.10+ / GTK3 Linux desktop and system management suite, first developed for Zorin OS and built on vendored **Zorin UI Kit** (`brand="desktop-studio"`, MIT):
 
 - **Entrypoints**: `main.py` (`--restore-startup-layout`, `--watch-desktop`, `--page <key>`, `--app-id <id>`, `--integration-capabilities`) and `zorin-icon-settings.py`.
 - **Legacy Shims**: `layout_store.py`, `autostart.py`, `desktop_layouts.py`, `desktop_entries.py`, `preferences.py`, `backend.py`, `desktop_watcher.py` preserve existing contracts and file formats.
@@ -16,6 +16,7 @@ Zorin Desktop Studio v3.0.0-rc is a modular Python 3.10+ / GTK3 desktop and syst
 - **Profiles (`studio/profiles/`)**: `.zdsprofile` ZIP+JSON backup/import/diff/compatibility/write-ahead rollback/crash recovery and 9 category providers under `studio/profiles/providers/`.
 - **UI (`studio/ui/`)**: `navigation.py`, `theme_bridge.py`, `components.py`, and page controllers under `studio/ui/pages/`.
 - **Lock Screen (`studio/lock_screen/`)**: Dynamic GNOME mode/resource discovery, versioned user transaction state, serialized atomic updates, and a fixed-scope packaged helper for the only supported privileged write. Flatpak and unsupported sessions remain read-only.
+- **Capability boundary**: `studio/core/capabilities.py` detects binaries, session type, D-Bus/systemd, GNOME Shell, Flatpak, Polkit, SMART, NVMe, and SourceDock. GNOME-specific services are not selected on non-GNOME desktops; Zorin-specific desktop-icon adapters remain isolated in the legacy backend.
 
 ### Storage health
 

@@ -78,6 +78,8 @@ class StartupPageController:
         self.entries: list[XdgAutostartEntry] = []
         self.filtered_entries: list[XdgAutostartEntry] = []
         self.selected_entry: XdgAutostartEntry | None = None
+        self._sort_key = "name"
+        self._sort_descending = False
         self.filter_mode = "all"
         self.search_text = ""
         self._has_loaded = False
@@ -190,6 +192,7 @@ class StartupPageController:
             self.listbox,
         )
         scroller.add(self.management_list)
+        self.management_list.set_sort_handler(self._on_sort)
         self.list_stack.add_named(scroller, "list")
 
         self.empty_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -408,10 +411,11 @@ class StartupPageController:
         return self._tr("Doğrulanamadı", "Not Verified"), "neutral"
 
     def _render_list(self) -> None:
+        selected_filename = self.selected_entry.filename if self.selected_entry is not None else None
         for child in list(self.listbox.get_children()):
             self.listbox.remove(child)
         self.filtered_entries = [e for e in self.entries if self._matches_filter(e)]
-        self.selected_entry = None
+        self.filtered_entries.sort(key=lambda entry: str(getattr(entry, self._sort_key, "")).casefold(), reverse=self._sort_descending)
         self.detail_card.set_visible(False)
 
         if not self.filtered_entries:
@@ -431,6 +435,7 @@ class StartupPageController:
             self.list_stack.set_visible_child_name("empty")
             return
 
+        selected_row = None
         for entry in self.filtered_entries:
             row = Gtk.ListBoxRow()
             row._autostart_entry = entry  # type: ignore[attr-defined]
@@ -485,9 +490,18 @@ class StartupPageController:
 
             row.add(box)
             self.listbox.add(row)
+            if entry.filename == selected_filename:
+                selected_row = row
 
         self.listbox.show_all()
+        if selected_row is not None:
+            self.listbox.select_row(selected_row)
         self.list_stack.set_visible_child_name("list")
+
+    def _on_sort(self, index: int, descending: bool) -> None:
+        self._sort_key = ("name", "scope", "enabled", "enabled", "name")[index]
+        self._sort_descending = descending
+        self._render_list()
 
     def _on_row_menu_clicked(self, btn: Gtk.Button, entry: XdgAutostartEntry) -> None:
         self.selected_entry = entry

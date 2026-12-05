@@ -59,6 +59,8 @@ class ExtensionsPageController:
         self._selected_extension: ExtensionInfo | None = None
         self._detail_open = False
         self._programmatic_selection = False
+        self._sort_key = "name"
+        self._sort_descending = False
         self._extension_rows = {}
         self._extension_by_row = {}
         self._build_ui()
@@ -166,6 +168,7 @@ class ExtensionsPageController:
             self.installed_list,
         )
         self.installed_scroll.add(self.management_list)
+        self.management_list.set_sort_handler(self._on_sort)
         self.installed_workspace.pack1(self.installed_scroll, resize=True, shrink=True)
         self.extension_detail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.extension_detail.set_margin_start(20)
@@ -274,6 +277,11 @@ class ExtensionsPageController:
         self.search_query = entry.get_text().strip().lower()
         self._render_installed(self._supported)
 
+    def _on_sort(self, index: int, descending: bool) -> None:
+        self._sort_key = ("name", "scope", "version", "compatible", "enabled", "name")[index]
+        self._sort_descending = descending
+        self._render_installed(self._supported)
+
     def _on_filter_toggled(self, btn: Gtk.ToggleButton, key: str) -> None:
         if not btn.get_active():
             if self.scope_filter == key:
@@ -323,6 +331,7 @@ class ExtensionsPageController:
             if (self.scope_filter == "all" or e.scope == self.scope_filter)
             and (not self.search_query or self.search_query in e.name.lower() or self.search_query in e.uuid.lower())
         ]
+        filtered.sort(key=lambda ext: str(getattr(ext, self._sort_key, "")).casefold(), reverse=self._sort_descending)
         if not filtered:
             add_empty(self._tr("Eşleşen eklenti yok", "No matching extensions") if self.extensions else
                       self._tr("Kurulu eklenti yok", "No installed extensions"),
