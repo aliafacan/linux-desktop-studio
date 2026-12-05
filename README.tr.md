@@ -83,7 +83,7 @@ bash build_deb.sh
 ## Bilinen Sınırlamalar
 
 - `v3.0.0` henüz Release Candidate (`v3.0.0-rc`) aşamasındadır; son kararlı sürüm `v2.1.0`'dır.
-- Yerel doğrulamada mevcut test paketi **146 test** geçmiştir; gerçek GNOME oturumu QA'sı ayrıca gereklidir.
+- Yerel doğrulamada mevcut test paketi **147 test** geçmiştir; gerçek GNOME oturumu QA'sı ayrıca gereklidir.
 - Flatpak manifesti hazırlanmıştır ancak `flatpak-builder` derlemesi henüz CI'da doğrulanmamıştır.
 - GRUB/initramfs yazma işlemleri kök sahipli yedekleme altyapısı eklenene kadar RC'de salt okunur moda alınmıştır.
 

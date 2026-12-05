@@ -21,7 +21,7 @@ extension without shadowing or modifying an existing system extension UUID.
 
 ## Verification
 
-The repository test suite passes with GTK under Xvfb (146 tests). The managed extension also
+The repository test suite passes with GTK under Xvfb (147 tests). The managed extension also
 passes Node syntax validation and the Debian package build includes the helper
 with executable permissions.
 
