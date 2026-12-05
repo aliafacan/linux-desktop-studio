@@ -102,7 +102,7 @@ xvfb-run -a env PYTHONPATH=.:vendor:/usr/lib/python3/dist-packages pytest -v tes
 | Area | Status | Notes |
 |---|---|---|
 | Zorin OS 17 / 18 (GNOME 43–46) | Supported | Primary target; Wayland & X11 session info supported |
-| Automated Test Suite (Xvfb) | **144 passing** | Current local verification; CI runs the same suite |
+| Automated Test Suite (Xvfb) | **146 passing** | Current local verification; CI runs the same suite |
 | Debian `.deb` Packaging | Verified | Bundles vendored MIT `zorin_ui` |
 | Flatpak Manifest | Drafted | `flatpak-builder` build not yet verified; host theme writes remain disabled in the sandbox |
 | GRUB / initramfs Writes | Disabled in RC | Read-only hibernation diagnostics & power profiles active |

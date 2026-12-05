@@ -14,6 +14,9 @@
   opened.
 - Harden the privileged helper's root ownership, directory-chain, symlink, and
   replacement checks; expand regression tests and CI/package validation.
+- Rename the visible product to Desktop Studio while preserving the historical
+  package, launcher, config, Flatpak, extension, profile, and integration IDs;
+  add a capability matrix and repository-rename preparation guide.
 
 ## 3.0.0-rc (2026-12-01)
 
