@@ -132,6 +132,7 @@ find "${PKGDIR}" -type d -exec chmod 755 {} +
 find "${PKGDIR}" -type f -exec chmod 644 {} +
 chmod 755 "${PKGDIR}/DEBIAN/postinst"
 chmod 755 "${PKGDIR}/usr/bin/${NAME}"
+chmod 755 "${PKGDIR}/usr/bin/desktop-studio"
 chmod 755 "${PKGDIR}/usr/lib/${NAME}/zorin-icon-settings.py"
 chmod 755 "${PKGDIR}/usr/lib/${NAME}/zorin-lock-screen-helper"
 
