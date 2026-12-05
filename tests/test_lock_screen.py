@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import importlib.util
+import hashlib
+import os
 from pathlib import Path
 import pytest
 
@@ -130,6 +132,110 @@ def test_helper_fails_closed_without_gresource(monkeypatch, tmp_path: Path) -> N
     resource.write_bytes(b"not-a-resource")
     monkeypatch.setattr(helper, "GRESOURCE", tmp_path / "missing-gresource")
     assert helper._is_shell_theme(resource) is False
+
+
+def test_transaction_lock_creates_secure_file_under_umask_022(monkeypatch, tmp_path: Path) -> None:
+    helper = _helper_module()
+    lock_path = tmp_path / "run" / "zorin-desktop-studio" / "lock"
+    monkeypatch.setattr(helper, "LOCK_PATH", lock_path)
+    monkeypatch.setattr(helper, "_trusted_system_directory", lambda *_args: True)
+    real_fstat = os.fstat
+    monkeypatch.setattr(helper.os, "fstat", lambda fd: os.stat_result((*real_fstat(fd)[:4], 0, real_fstat(fd).st_gid, *real_fstat(fd)[6:])))
+    previous = os.umask(0o022)
+    try:
+        handle = helper._transaction_lock()
+    finally:
+        os.umask(previous)
+    try:
+        descriptor_stat = os.fstat(handle.fileno())
+        assert descriptor_stat.st_uid == 0
+        assert (descriptor_stat.st_mode & 0o777) == 0o600
+        assert not lock_path.is_symlink()
+    finally:
+        handle.close()
+
+
+def test_transaction_lock_accepts_existing_valid_lock(monkeypatch, tmp_path: Path) -> None:
+    helper = _helper_module()
+    lock_path = tmp_path / "run" / "zorin-desktop-studio" / "lock"
+    lock_path.parent.mkdir(parents=True)
+    lock_path.touch(mode=0o600)
+    os.chmod(lock_path, 0o600)
+    monkeypatch.setattr(helper, "LOCK_PATH", lock_path)
+    monkeypatch.setattr(helper, "_trusted_system_directory", lambda *_args: True)
+    real_fstat = os.fstat
+    monkeypatch.setattr(helper.os, "fstat", lambda fd: os.stat_result((*real_fstat(fd)[:4], 0, real_fstat(fd).st_gid, *real_fstat(fd)[6:])))
+    handle = helper._transaction_lock()
+    try:
+        assert (os.fstat(handle.fileno()).st_mode & 0o777) == 0o600
+    finally:
+        handle.close()
+
+
+def test_transaction_lock_rejects_existing_insecure_lock(monkeypatch, tmp_path: Path) -> None:
+    helper = _helper_module()
+    lock_path = tmp_path / "run" / "zorin-desktop-studio" / "lock"
+    lock_path.parent.mkdir(parents=True)
+    lock_path.touch(mode=0o644)
+    os.chmod(lock_path, 0o644)
+    monkeypatch.setattr(helper, "LOCK_PATH", lock_path)
+    monkeypatch.setattr(helper, "_trusted_system_directory", lambda *_args: True)
+    with pytest.raises(ValueError, match="lock file"):
+        helper._transaction_lock()
+    assert (lock_path.stat().st_mode & 0o777) == 0o644
+
+
+def test_transaction_lock_rejects_symbolic_link(monkeypatch, tmp_path: Path) -> None:
+    helper = _helper_module()
+    lock_path = tmp_path / "run" / "zorin-desktop-studio" / "lock"
+    lock_path.parent.mkdir(parents=True)
+    target = tmp_path / "real-lock"
+    target.touch(mode=0o600)
+    lock_path.symlink_to(target)
+    monkeypatch.setattr(helper, "LOCK_PATH", lock_path)
+    monkeypatch.setattr(helper, "_trusted_system_directory", lambda *_args: True)
+    with pytest.raises(ValueError, match="lock file"):
+        helper._transaction_lock()
+
+
+def test_root_restore_cleans_pending_transaction_without_rewriting_original(tmp_path: Path, monkeypatch) -> None:
+    helper = _helper_module()
+    mode = tmp_path / "zorin.json"
+    current = json.dumps({"themeResourceName": "theme/base/gnome-shell-theme.gresource", "package": "new"}, indent=2) + "\n"
+    mode.write_text(current, encoding="utf-8")
+    state_path = tmp_path / "state.json"
+    state_path.write_text("trusted", encoding="utf-8")
+    monkeypatch.setattr(helper, "_read_state", lambda _mode_id: {
+        "schema_version": 1,
+        "status": "pending",
+        "target_id": mode.name,
+        "original_resource": "theme/base/gnome-shell-theme.gresource",
+        "original_digest": hashlib.sha256(current.encode()).hexdigest(),
+        "applied_digest": "different",
+    })
+    monkeypatch.setattr(helper, "_resource_path", lambda resource: tmp_path / resource)
+    monkeypatch.setattr(helper, "_is_shell_theme", lambda _path: True)
+    monkeypatch.setattr(helper, "_state_path", lambda _mode_id: state_path)
+    monkeypatch.setattr(helper, "_atomic_write", lambda *_args: pytest.fail("pending original must not be rewritten"))
+    helper._restore(mode)
+    assert json.loads(mode.read_text(encoding="utf-8"))["package"] == "new"
+    assert not state_path.exists()
+
+
+@pytest.mark.parametrize("user_state", [None, "not-json", json.dumps({"schema_version": 1, "target": "old-mode"})])
+def test_production_restore_uses_root_helper_without_trusted_user_state(tmp_path: Path, monkeypatch, user_state: str | None) -> None:
+    service, mode = _service(tmp_path)
+    service._injected_mode_dirs = False
+    if user_state is not None:
+        service.state_path.parent.mkdir(parents=True, exist_ok=True)
+        service.state_path.write_text(user_state, encoding="utf-8")
+    status = type("Status", (), {"supported": True, "mode_path": str(mode), "message": ""})()
+    monkeypatch.setattr(service, "inspect", lambda: status)
+    calls = []
+    monkeypatch.setattr(service, "_write_privileged", lambda target, resource, content, **kwargs: calls.append((target, resource, content, kwargs)))
+    result = service._restore_locked()
+    assert result is status
+    assert calls == [(mode, "", "", {"restore": True})]
 
 
 def test_lock_power_config_rejects_malformed_values(tmp_path: Path, monkeypatch) -> None:

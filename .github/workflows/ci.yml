@@ -1,4 +1,4 @@
-name: Zorin Desktop Studio CI
+name: Desktop Studio CI
 
 on:
   push:

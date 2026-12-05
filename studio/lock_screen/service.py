@@ -317,11 +317,21 @@ class LockScreenThemeService:
         if not status.supported:
             raise RuntimeError(status.message or "Lock-screen theme is unsupported on this system.")
         state = self._read_state()
-        if state is None or state.target != status.mode_path or not state.original_resource:
-            raise RuntimeError("No verified lock-screen theme transaction is available to restore.")
-        data = json.loads(Path(status.mode_path).read_text(encoding="utf-8"))
-        data["themeResourceName"] = state.original_resource
-        content = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
-        self._write_privileged(Path(status.mode_path), state.original_resource, content, restore=True)
+        target = Path(status.mode_path)
+        if self._injected_mode_dirs:
+            if state is None or state.target != status.mode_path or not state.original_resource:
+                raise RuntimeError("No verified lock-screen theme transaction is available to restore.")
+        else:
+            # The root helper owns the authoritative transaction state.  A
+            # missing, stale, or malformed user-side cache must not prevent a
+            # safe restore through the fixed-scope privileged helper.
+            state = state if state and state.target == status.mode_path else None
+        if self._injected_mode_dirs:
+            data = json.loads(target.read_text(encoding="utf-8"))
+            data["themeResourceName"] = state.original_resource
+            content = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+            self._write_privileged(target, state.original_resource, content, restore=True)
+        else:
+            self._write_privileged(target, "", "", restore=True)
         self.state_path.unlink(missing_ok=True)
         return self.inspect()

@@ -44,6 +44,26 @@ def _trusted_directory(path: Path) -> bool:
     return True
 
 
+def _trusted_system_directory(path: Path, roots: tuple[Path, ...]) -> bool:
+    """Validate a root-owned directory and every parent up to an allowed root."""
+    try:
+        current = path.resolve(strict=True)
+    except OSError:
+        return False
+    if not current.is_dir() or not any(current == root or root in current.parents for root in roots):
+        return False
+    while True:
+        try:
+            entry = current.lstat()
+        except OSError:
+            return False
+        if not stat.S_ISDIR(entry.st_mode) or entry.st_uid != 0 or entry.st_mode & 0o022:
+            return False
+        if current in roots:
+            return True
+        current = current.parent
+
+
 def _mode_path(mode_id: str) -> Path:
     if not MODE_ID.fullmatch(mode_id):
         raise ValueError("invalid mode identifier")
@@ -106,9 +126,8 @@ def _state_directory() -> None:
     if STATE_DIR.exists() and STATE_DIR.is_symlink():
         raise ValueError("state directory must not be a symbolic link")
     STATE_DIR.mkdir(mode=0o755, parents=True, exist_ok=True)
-    parent_stat = STATE_DIR.parent.stat()
-    if parent_stat.st_uid != 0 or parent_stat.st_mode & 0o022:
-        raise ValueError("state parent is not trusted")
+    if not _trusted_system_directory(STATE_DIR, (Path("/var"),)):
+        raise ValueError("state directory is not trusted")
     os.chown(STATE_DIR, 0, 0)
     os.chmod(STATE_DIR, 0o755)
 
@@ -116,20 +135,27 @@ def _state_directory() -> None:
 def _transaction_lock():
     if LOCK_PATH.parent.exists() and LOCK_PATH.parent.is_symlink():
         raise ValueError("lock directory must not be a symbolic link")
-    runtime_parent_stat = LOCK_PATH.parent.parent.stat()
-    if runtime_parent_stat.st_uid != 0 or runtime_parent_stat.st_mode & 0o022:
+    if not _trusted_system_directory(LOCK_PATH.parent.parent, (Path("/run"), Path("/var/run"))):
         raise ValueError("lock parent is not trusted")
     LOCK_PATH.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-    lock_parent_stat = LOCK_PATH.parent.stat()
-    if lock_parent_stat.st_uid != 0 or lock_parent_stat.st_mode & 0o022 or not LOCK_PATH.parent.is_dir():
+    if not _trusted_system_directory(LOCK_PATH.parent, (Path("/run"), Path("/var/run"))):
         raise ValueError("lock directory is not trusted")
-    handle = LOCK_PATH.open("a+")
-    lock_stat = os.fstat(handle.fileno())
-    if lock_stat.st_uid != 0 or lock_stat.st_mode & 0o077 or not stat.S_ISREG(lock_stat.st_mode):
-        handle.close()
-        raise ValueError("lock file is not trusted")
-    os.chown(LOCK_PATH, 0, 0)
-    os.chmod(LOCK_PATH, 0o600)
+    try:
+        descriptor = os.open(
+            LOCK_PATH,
+            os.O_CREAT | os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW,
+            0o600,
+        )
+    except OSError as exc:
+        raise ValueError("lock file is not trusted") from exc
+    try:
+        lock_stat = os.fstat(descriptor)
+        if lock_stat.st_uid != 0 or stat.S_IMODE(lock_stat.st_mode) != 0o600 or not stat.S_ISREG(lock_stat.st_mode):
+            raise ValueError("lock file is not trusted")
+        handle = os.fdopen(descriptor, "a+")
+    except BaseException:
+        os.close(descriptor)
+        raise
     fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
     return handle
 
@@ -175,6 +201,7 @@ def _state_path(mode_id: str) -> Path:
 def _read_state(mode_id: str) -> dict | None:
     path = _state_path(mode_id)
     try:
+        _state_directory()
         if path.is_symlink():
             return None
         stat = path.stat()
@@ -259,7 +286,21 @@ def _restore(mode: Path) -> None:
     if not _is_shell_theme(original_path):
         raise ValueError("trusted original resource is not a GNOME Shell theme")
     original_stat = mode.stat()
-    data, _before = _read_json(mode)
+    data, before = _read_json(mode)
+    current_digest = hashlib.sha256(before).hexdigest()
+    original_digest = state.get("original_digest")
+    applied_digest = state.get("applied_digest")
+    # A pending transaction may have failed before the mode file was replaced.
+    # In that case remove only the trusted transaction record and preserve the
+    # package-provided JSON byte-for-byte.  Otherwise restore the trusted
+    # resource while retaining all unrelated fields from the current file.
+    if state.get("status") == "pending" and current_digest == original_digest:
+        _state_path(mode.name).unlink(missing_ok=True)
+        return
+    if state.get("status") == "pending" and applied_digest and current_digest not in {applied_digest, original_digest}:
+        # The package may have replaced the file while a transaction was
+        # pending.  The helper still restores only the trusted resource field.
+        pass
     data["themeResourceName"] = original_resource
     payload = (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     _atomic_write(mode, payload, original_stat)
