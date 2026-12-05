@@ -12,6 +12,7 @@ import json
 import os
 import fcntl
 from pathlib import Path
+import shlex
 from typing import Any
 
 from studio.core.atomic_io import atomic_write_json, atomic_write_text
@@ -76,6 +77,8 @@ class LockScreenThemeService:
     def _mode_path(self) -> Path | None:
         os_info = _read_os_release()
         distro = os_info.get("ID", "").lower()
+        if not self._injected_mode_dirs and not self._is_gnome_session():
+            return None
         # These distributions use the GNOME mode layout this service knows how
         # to validate. Unknown distributions remain read-only by design.
         if distro not in {"zorin", "ubuntu", "debian", "pop", "linuxmint", "fedora", "opensuse-tumbleweed", "elementary", "neon"}:
@@ -102,6 +105,11 @@ class LockScreenThemeService:
                 return path
         return None
 
+    @staticmethod
+    def _is_gnome_session() -> bool:
+        desktop = " ".join((os.environ.get("XDG_CURRENT_DESKTOP", ""), os.environ.get("XDG_SESSION_DESKTOP", ""))).lower()
+        return "gnome" in desktop or "zorin" in desktop or bool(which_binary("gnome-shell")) and not desktop
+
     def _themes(self, current: str) -> tuple[str, ...]:
         roots = (Path("/usr/share/gnome-shell"), Path("/usr/local/share/gnome-shell"))
         found: set[str] = {current} if current else set()
@@ -125,7 +133,24 @@ class LockScreenThemeService:
         if not result.ok:
             return False
         listing = result.stdout.lower()
-        return "shell-theme.css" in listing or "gnome-shell-theme" in listing
+        return "/org/gnome/shell/theme/gnome-shell.css" in listing or "shell-theme.css" in listing or "gnome-shell-theme" in listing
+
+    def _desktop_shell_resource(self, themes: tuple[str, ...]) -> str:
+        """Resolve the optional User Themes Shell resource, not GTK settings."""
+        binary = which_binary("gsettings")
+        if binary is None:
+            return ""
+        result = run_command([binary, "get", "org.gnome.shell.extensions.user-theme", "name"], timeout=5.0)
+        if not result.ok:
+            return ""
+        try:
+            theme_name = shlex.split(result.stdout.strip())[0]
+        except (IndexError, ValueError):
+            return ""
+        if not theme_name:
+            return ""
+        matches = [item for item in themes if theme_name.casefold() in Path(item).parent.name.casefold()]
+        return matches[0] if len(matches) == 1 else ""
 
     @staticmethod
     def _colour_resource(themes: tuple[str, ...], colour: str) -> str:
@@ -184,7 +209,7 @@ class LockScreenThemeService:
         applied_mode = state.mode if state and state.target == str(mode_path) and not reverted else "default"
         return LockScreenThemeStatus(True, distro_id, distro_name, self._gnome_version(), str(mode_path), current, original, themes, self._paired_resource(themes, current, "light"), self._paired_resource(themes, current, "dark"), applied_mode, reverted, "")
 
-    def _write_privileged(self, target: Path, resource: str, content: str) -> None:
+    def _write_privileged(self, target: Path, resource: str, content: str, *, restore: bool = False) -> None:
         # Injected temporary mode directories are used only by tests. Production
         # system paths require the packaged, fixed-scope root helper.
         if self._injected_mode_dirs and not str(target).startswith(("/usr/", "/etc/")):
@@ -193,7 +218,8 @@ class LockScreenThemeService:
         if not self._trusted_helper():
             raise PermissionError("The trusted lock-screen helper is not installed; system theme changes are read-only.")
         target_id = target.name
-        result = run_command(["pkexec", str(self.helper_path), "apply", "--mode-id", target_id, "--resource", resource], timeout=30.0)
+        command = ["pkexec", str(self.helper_path), "restore", "--mode-id", target_id] if restore else ["pkexec", str(self.helper_path), "apply", "--mode-id", target_id, "--resource", resource]
+        result = run_command(command, timeout=30.0)
         if not result.ok:
             raise PermissionError(result.stderr or result.stdout or "Authorization was cancelled.")
 
@@ -243,7 +269,7 @@ class LockScreenThemeService:
             raise RuntimeError(status.message or "Lock-screen theme is unsupported on this system.")
         if mode not in {"default", "desktop", "light", "dark"}:
             raise ValueError(f"Unknown lock-screen theme mode: {mode}")
-        resource = status.original_resource if mode == "default" else (status.current_resource if mode == "desktop" else (status.light_resource if mode == "light" else status.dark_resource))
+        resource = status.original_resource if mode == "default" else (self._desktop_shell_resource(status.themes) if mode == "desktop" else (status.light_resource if mode == "light" else status.dark_resource))
         if not resource:
             raise RuntimeError(f"No {mode} GNOME Shell theme resource was detected.")
         target = Path(status.mode_path)
@@ -284,6 +310,6 @@ class LockScreenThemeService:
         data = json.loads(Path(status.mode_path).read_text(encoding="utf-8"))
         data["themeResourceName"] = state.original_resource
         content = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
-        self._write_privileged(Path(status.mode_path), state.original_resource, content)
+        self._write_privileged(Path(status.mode_path), state.original_resource, content, restore=True)
         self.state_path.unlink(missing_ok=True)
         return self.inspect()

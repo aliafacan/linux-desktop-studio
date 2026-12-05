@@ -58,7 +58,7 @@ def test_restore_preserves_package_updates_and_ignores_untrusted_backup(tmp_path
     assert payload["newPackageField"] is True
 
 
-def test_system_writer_is_read_only_without_trusted_helper(tmp_path: Path, monkeypatch) -> None:
+def test_injected_writer_is_local_only_for_fixtures(tmp_path: Path) -> None:
     modes = tmp_path / "modes"
     modes.mkdir()
     mode = modes / "zorin.json"
@@ -66,6 +66,24 @@ def test_system_writer_is_read_only_without_trusted_helper(tmp_path: Path, monke
     service = LockScreenThemeService(mode_dirs=(modes,), data_dir=tmp_path / "data", helper_path=tmp_path / "missing-helper")
     service._themes = lambda current: (current, "theme/base/gnome-shell-theme.gresource", "theme/base-dark/gnome-shell-theme.gresource")  # type: ignore[method-assign]
     assert service.can_write(service.inspect()) is True  # injected test directories use atomic local writes
+
+
+def test_production_writer_is_read_only_without_trusted_helper(tmp_path: Path, monkeypatch) -> None:
+    service, mode = _service(tmp_path)
+    service._injected_mode_dirs = False
+    service._gnome_version = lambda: "46"  # type: ignore[method-assign]
+    assert service.can_write(service.inspect()) is False
+    called = False
+
+    def fail_if_called(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("privileged command must not start")
+
+    monkeypatch.setattr("studio.lock_screen.service.run_command", fail_if_called)
+    with pytest.raises(PermissionError, match="trusted lock-screen helper"):
+        service.apply("dark")
+    assert called is False
 
 
 def test_helper_rejects_paths_symlinks_and_untrusted_directories(tmp_path: Path, monkeypatch) -> None:
@@ -85,7 +103,8 @@ def test_helper_rejects_paths_symlinks_and_untrusted_directories(tmp_path: Path,
     monkeypatch.setattr(helper, "SHELL_ROOTS", (shell_root,))
     with pytest.raises(ValueError, match="root-owned"):
         helper._mode_path("demo.json")
-    assert helper._resource_path("theme/base/gnome-shell-theme.gresource") == resource
+    with pytest.raises(ValueError, match="missing or ambiguous"):
+        helper._resource_path("theme/base/gnome-shell-theme.gresource")
     with pytest.raises(ValueError):
         helper._resource_path("../gnome-shell-theme.gresource")
     mode.unlink()
@@ -94,6 +113,14 @@ def test_helper_rejects_paths_symlinks_and_untrusted_directories(tmp_path: Path,
         helper._mode_path("demo.json")
     monkeypatch.setattr(helper, "_trusted_directory", trusted)
     assert helper._trusted_directory(tmp_path) is False
+
+
+def test_shell_theme_resource_accepts_gnome_canonical_css_path(monkeypatch, tmp_path: Path) -> None:
+    from studio.lock_screen import service as lock_service
+
+    monkeypatch.setattr(lock_service, "which_binary", lambda name: "/usr/bin/gresource" if name == "gresource" else None)
+    monkeypatch.setattr(lock_service, "run_command", lambda *_args, **_kwargs: type("Result", (), {"ok": True, "stdout": "/org/gnome/shell/theme/gnome-shell.css\n"})())
+    assert lock_service.LockScreenThemeService._resource_is_shell_theme(tmp_path / "gnome-shell-theme.gresource") is True
 
 
 def test_lock_power_config_rejects_malformed_values(tmp_path: Path, monkeypatch) -> None:

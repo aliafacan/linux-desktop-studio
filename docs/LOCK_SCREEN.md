@@ -21,7 +21,10 @@ all of its own items on unlock or disable. `CanHibernate`, `CanReboot`, and
 disabled. Existing Suspend remains untouched.
 
 Production theme writes go through the packaged fixed-scope root helper via
-`pkexec`; missing helpers leave the controls read-only. The actions can still
+`pkexec`. The helper serializes operations with a root-owned `/run/lock` lock
+and stores trusted transaction metadata under `/var/lib/zorin-icon-settings`;
+user-owned state is never trusted for privileged restore. Missing helpers leave
+the controls read-only. The actions can still
 discard unsaved work. Desktop Studio does not weaken Polkit rules or override
 logind inhibitors. A sign-out/sign-in may be required after changing the GNOME
 Shell theme resource.

@@ -37,6 +37,8 @@ class LockScreenPageController:
         self._build_ui()
         self._loaded = False
         self._load_generation = 0
+        self._operation_generation = 0
+        self._operation_busy = False
 
     def _tr(self, tr_text: str, en_text: str) -> str:
         return tr_text if self.window.preferences.language == "tr" else en_text
@@ -56,8 +58,7 @@ class LockScreenPageController:
         self.container.pack_start(section_title(self._tr("Kilit ekranı teması", "Lock-screen theme")), False, False, 0)
         self.container.pack_start(self.theme_group, False, False, 0)
         self.theme_combo = Gtk.ComboBoxText()
-        for key, tr, en in (("default", "Sistem varsayılanı", "System default"), ("desktop", "Masaüstü temasını kullan", "Use desktop theme"), ("light", "Açık tema", "Light theme"), ("dark", "Koyu tema", "Dark theme")):
-            self.theme_combo.append(key, self._tr(tr, en))
+        self._set_theme_options(include_desktop=True)
         self.theme_combo.connect("changed", self._theme_changed)
         self.theme_group.pack_start(setting_row(self._tr("Tema", "Theme"), self.theme_combo, self._tr("Kaynaklar sistemden dinamik olarak algılanır.", "Resources are discovered dynamically from the system.")), False, False, 0)
         restore = Gtk.Button(label=self._tr("Varsayılana dön", "Restore default"))
@@ -88,8 +89,12 @@ class LockScreenPageController:
                 read_lock_power_config(),
                 query_lock_power_capabilities(),
                 get_lock_power_status(),
+                None,
             )
-        self.theme_status, config, capabilities, extension = collected
+        self.theme_status, config, capabilities, extension, desktop_resource = collected
+        if desktop_resource is None:
+            desktop_resource = self.theme_service._desktop_shell_resource(self.theme_status.themes)
+        self._set_theme_options(bool(desktop_resource))
         status = self.theme_status
         if not status.supported or not self.theme_service.can_write(status):
             self.theme_combo.set_sensitive(False)
@@ -121,6 +126,18 @@ class LockScreenPageController:
         self._building = False
         self._loaded = True
 
+    def _set_theme_options(self, include_desktop: bool) -> None:
+        selected = self.theme_combo.get_active_id() if hasattr(self, "theme_combo") else None
+        self.theme_combo.remove_all()
+        for key, tr, en in (("default", "Sistem varsayılanı", "System default"),):
+            self.theme_combo.append(key, self._tr(tr, en))
+        if include_desktop:
+            self.theme_combo.append("desktop", self._tr("Masaüstü temasını kullan", "Use desktop theme"))
+        for key, tr, en in (("light", "Açık tema", "Light theme"), ("dark", "Koyu tema", "Dark theme")):
+            self.theme_combo.append(key, self._tr(tr, en))
+        if selected and self.theme_combo.get_active_id() is None:
+            self.theme_combo.set_active_id(selected if selected != "desktop" or include_desktop else "default")
+
     def load_async(self, force: bool = False) -> None:
         if self._loaded and not force:
             return
@@ -134,18 +151,19 @@ class LockScreenPageController:
                 config = read_lock_power_config()
                 capabilities = query_lock_power_capabilities()
                 extension = get_lock_power_status()
-                GLib.idle_add(self._finish_async_load, generation, status, config, capabilities, extension)
+                desktop_resource = self.theme_service._desktop_shell_resource(status.themes)
+                GLib.idle_add(self._finish_async_load, generation, status, config, capabilities, extension, desktop_resource)
             except Exception as exc:
                 GLib.idle_add(self._finish_async_error, generation, str(exc))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _finish_async_load(self, generation, status, config, capabilities, extension) -> bool:
+    def _finish_async_load(self, generation, status, config, capabilities, extension, desktop_resource) -> bool:
         if generation != self._load_generation:
             return False
         # Keep the existing rendering path as the single source of truth, while
         # avoiding synchronous discovery during application startup.
-        self.reload((status, config, capabilities, extension))
+        self.reload((status, config, capabilities, extension, desktop_resource))
         return False
 
     def _finish_async_error(self, generation, message: str) -> bool:
@@ -154,7 +172,7 @@ class LockScreenPageController:
         return False
 
     def _theme_changed(self, combo: Gtk.ComboBoxText) -> None:
-        if self._building or not combo.get_active_id() or not self.theme_status or not self.theme_status.supported:
+        if self._building or self._operation_busy or not combo.get_active_id() or not self.theme_status or not self.theme_status.supported:
             return
         dialog = Gtk.MessageDialog(
             transient_for=self.window,
@@ -174,18 +192,52 @@ class LockScreenPageController:
             combo.set_active_id(self.theme_status.applied_mode)
             self._building = False
             return
-        try:
-            self.theme_service.apply(combo.get_active_id())
+        self._operation_busy = True
+        self._operation_generation += 1
+        generation = self._operation_generation
+        mode = combo.get_active_id()
+        combo.set_sensitive(False)
+        self.status.set_text(self._tr("Tema uygulanıyor…", "Applying theme…"))
+
+        def worker() -> None:
+            try:
+                result = self.theme_service.apply(mode)
+                GLib.idle_add(self._finish_theme_operation, generation, result, "")
+            except (OSError, RuntimeError, ValueError, PermissionError) as exc:
+                GLib.idle_add(self._finish_theme_operation, generation, None, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish_theme_operation(self, generation, result, error: str) -> bool:
+        if generation != self._operation_generation:
+            return False
+        self._operation_busy = False
+        if error:
+            self.status.set_text(error)
+            self.load_async(force=True)
+        else:
+            self.theme_status = result
+            self.theme_combo.set_active_id(result.applied_mode)
+            self.theme_combo.set_sensitive(True)
             self.status.set_text(self._tr("Tema uygulandı. Oturumu kapatıp yeniden açmanız gerekebilir.", "Theme applied. You may need to sign out and back in."))
-        except (OSError, RuntimeError, ValueError, PermissionError) as exc:
-            self.status.set_text(str(exc))
+        return False
 
     def _restore_theme(self, _button: Gtk.Button) -> None:
-        try:
-            self.theme_service.restore()
-            self.reload()
-        except (OSError, RuntimeError, ValueError, PermissionError) as exc:
-            self.status.set_text(str(exc))
+        if self._operation_busy:
+            return
+        self._operation_busy = True
+        self._operation_generation += 1
+        generation = self._operation_generation
+        self.status.set_text(self._tr("Tema geri yükleniyor…", "Restoring theme…"))
+
+        def worker() -> None:
+            try:
+                result = self.theme_service.restore()
+                GLib.idle_add(self._finish_theme_operation, generation, result, "")
+            except (OSError, RuntimeError, ValueError, PermissionError) as exc:
+                GLib.idle_add(self._finish_theme_operation, generation, None, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _power_changed(self, switch: Gtk.Switch, _state: bool) -> None:
         if self._building:
@@ -209,43 +261,58 @@ class LockScreenPageController:
         }
         for key in self.switches:
             config.setdefault(key, False)
-        extension = get_lock_power_status()
-        try:
-            if config.get("enabled") is True:
-                if not extension.installed:
-                    installed, message = install_lock_power_extension()
-                    if not installed:
-                        self.status.set_text(message)
-                        self.load_async(force=True)
-                        return
-                    extension = get_lock_power_status()
-                if not extension.compatible:
-                    self.status.set_text(self._tr("GNOME Shell sürümü bu eklentiyle uyumlu değil.", "This GNOME Shell version is not compatible with this extension."))
-                    self.load_async(force=True)
-                    return
-                write_lock_power_config(config)
-                if not extension.enabled:
-                    enabled, message = enable_extension_by_uuid(LOCK_POWER_EXT_UUID)
-                    if not enabled:
-                        write_lock_power_config(previous)
-                        self.status.set_text(message)
-                        self.load_async(force=True)
-                        return
-            else:
-                if extension.enabled:
-                    disabled, message = disable_extension_by_uuid(LOCK_POWER_EXT_UUID)
-                    if not disabled:
-                        self.status.set_text(message)
-                        self.load_async(force=True)
-                        return
-                write_lock_power_config(config)
-        except (OSError, RuntimeError, ValueError) as exc:
-            try:
-                write_lock_power_config(previous)
-            except OSError:
-                pass
-            self.status.set_text(str(exc))
-            self.load_async(force=True)
+        if self._operation_busy:
             return
+        self._operation_busy = True
+        self._operation_generation += 1
+        generation = self._operation_generation
+        self.status.set_text(self._tr("Güç eklentisi güncelleniyor…", "Updating power extension…"))
+        for switch in self.switches.values():
+            switch.set_sensitive(False)
+        self.enabled.set_sensitive(False)
+
+        def worker() -> None:
+            message = ""
+            success = False
+            try:
+                extension = get_lock_power_status()
+                if config.get("enabled") is True:
+                    if not extension.installed:
+                        installed, message = install_lock_power_extension()
+                        if not installed:
+                            raise RuntimeError(message)
+                        extension = get_lock_power_status()
+                    if not extension.compatible:
+                        raise RuntimeError(self._tr("GNOME Shell sürümü bu eklentiyle uyumlu değil.", "This GNOME Shell version is not compatible with this extension."))
+                    write_lock_power_config(config)
+                    if not extension.enabled:
+                        enabled, message = enable_extension_by_uuid(LOCK_POWER_EXT_UUID)
+                        if not enabled:
+                            raise RuntimeError(message)
+                else:
+                    if extension.enabled:
+                        disabled, message = disable_extension_by_uuid(LOCK_POWER_EXT_UUID)
+                        if not disabled:
+                            raise RuntimeError(message)
+                    write_lock_power_config(config)
+                success = True
+            except (OSError, RuntimeError, ValueError) as exc:
+                message = str(exc)
+                try:
+                    write_lock_power_config(previous)
+                except OSError:
+                    pass
+            GLib.idle_add(self._finish_power_operation, generation, success, message)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish_power_operation(self, generation: int, success: bool, message: str) -> bool:
+        if generation != self._operation_generation:
+            return False
+        self._operation_busy = False
         self.load_async(force=True)
-        self.status.set_text(self._tr("Eklenti ayarı kaydedildi; kilitleyip açarak doğrulayın.", "Extension setting saved; lock and unlock to verify."))
+        self.status.set_text(
+            self._tr("Eklenti ayarı kaydedildi; kilitleyip açarak doğrulayın.", "Extension setting saved; lock and unlock to verify.")
+            if success else message
+        )
+        return False
