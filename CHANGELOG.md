@@ -1,5 +1,12 @@
 # Changelog
 
+## Next
+
+- Add the Lock Screen page under Desktop Layout with dynamic GNOME theme-resource selection, atomic backup/restore, unsupported-mode safeguards, and package-update reversion detection.
+- Add the bundled MIT-managed `lock-power@aliafacan.dev` extension with independent hibernate/restart/power-off toggles, logind capability gating, and idempotent user-scope installation.
+- Move Lock Screen controls into Settings, hide the redundant Applications destination while preserving legacy deep links, and refresh settings labels consistently after language changes.
+- Resolve system-theme previews consistently for icon and layout previews.
+
 ## 3.0.0-rc (2026-12-01)
 
 - **Disk Health Center**: Physical drive SMART/NVMe monitoring, local measurement history, confirmed UDisks self-tests, and privacy-masked reports.

@@ -55,6 +55,8 @@ install -m 644 "${ROOT_DIR}/ui.py" "${PKGDIR}/usr/lib/${NAME}/ui.py"
 install -m 755 "${ROOT_DIR}/zorin-icon-settings.py" "${PKGDIR}/usr/lib/${NAME}/zorin-icon-settings.py"
 cp -r "${ROOT_DIR}/studio" "${PKGDIR}/usr/lib/${NAME}/studio"
 find "${PKGDIR}/usr/lib/${NAME}/studio" -type d -name "__pycache__" -prune -exec rm -rf {} +
+install -d "${PKGDIR}/usr/lib/${NAME}/vendor/managed_extensions"
+cp -r "${ROOT_DIR}/vendor/managed_extensions/lock-power@aliafacan.dev" "${PKGDIR}/usr/lib/${NAME}/vendor/managed_extensions/"
 install -m 644 "${ROOT_DIR}/LICENSE" "${PKGDIR}/usr/share/doc/${NAME}/LICENSE"
 
 # Bundle vendored zorin-ui-kit (MIT, core + gtk3 + _tokens only, no GTK4 dependency)

@@ -41,6 +41,7 @@
         "install -m 644 theme.py /app/share/zorin-desktop-studio/theme.py",
         "install -m 644 ui.py /app/share/zorin-desktop-studio/ui.py",
         "cp -r studio /app/share/zorin-desktop-studio/studio",
+        "install -d /app/share/zorin-desktop-studio/vendor/managed_extensions && cp -r vendor/managed_extensions/lock-power@aliafacan.dev /app/share/zorin-desktop-studio/vendor/managed_extensions/",
         "find /app/share/zorin-desktop-studio/studio -type d -name '__pycache__' -prune -exec rm -rf {} +",
         "cp -r vendor/zorin_ui /app/share/zorin-desktop-studio/zorin_ui",
         "find /app/share/zorin-desktop-studio/zorin_ui -type d -name '__pycache__' -prune -exec rm -rf {} +",

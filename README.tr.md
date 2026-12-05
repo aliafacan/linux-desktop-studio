@@ -48,11 +48,13 @@
   - Masaüstü simge boyut/aralık ayarları, `.desktop` kısayol düzenleyici ve yerleşim yedekleme/geri yükleme.
   - **Gelişmiş Masaüstü Ayarları:** Şema, anahtar, tür, aralık ve yazılabilirlik doğrulamalı GSettings kontrolleri.
   - **GNOME Eklenti Yöneticisi:** Kullanıcı ve sistem eklentileri, GNOME Shell sürüm uyumluluğu, çakışma uyarıları ve atomik arşiv kurulumu.
+  - **Kilit Ekranı:** Tema ve yönetilen kilit ekranı güç seçenekleri uygulama Ayarları altında gruplanır; uygulama/paket yönetimi SourceDock'a bırakılır.
 - **Sistem ve Tanılama:**
   - **Sistem ve Donanım Bilgileri:** İşletim sistemi, CPU, RAM/Swap/zram, çoklu GPU (`nvidia-smi` güvenli fallback), depolama, batarya sağlığı ve anonimleştirilmiş rapor dışa aktarımı.
   - **Uygulamalar, Başlangıç ve Kullanıcı Servisleri:** Birleşik envanter, XDG başlangıç girdileri ve `systemd --user` yönetimi.
   - **Flatpak Uygulama İzinleri:** Manifest vs `--user` override ayrımı, riskli izin uyarıları ve onaylı izin yönetimi.
   - **Güç Yönetimi:** Hazırda bekletme tanılaması, güç profilleri (`power-profiles-daemon` / TLP korumalı) ve uyku zamanlayıcıları. *(Ayrıcalıklı GRUB/initramfs yazma işlemleri güvenlik nedeniyle v3.0.0-rc sürümünde devre dışıdır.)*
+  - **Kilit Ekranı:** GNOME modundaki tema kaynaklarını dinamik algılama, JSON yedekleme/geri yükleme ve ayrı yönetilen `lock-power@aliafacan.dev` kullanıcı eklentisi. Sistem eklentileri değiştirilmez.
   - **Sistem Bakımı ve Tanılama:** Yapay puanlama olmadan gerçek sağlık kontrolleri ve onaylı önbellek temizliği.
 - **Çalışma Alanı Profilleri (`.zdsprofile`):** Taşınabilir profil yedekleme, diff önizleme, write-ahead rollback ve çökme kurtarma.
 - **SourceDock Entegrasyonu:** MIT vs GPL-3.0 sınırını koruyan sürümlendirilmiş CLI/JSON sözleşmesi (`contract_version: 2`, [docs/INTEGRATION.md](docs/INTEGRATION.md)).

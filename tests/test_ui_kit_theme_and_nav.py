@@ -14,7 +14,7 @@ def test_navigation_structure_complete():
         "desktop_settings",
         "desktop_layout",
         "extensions",
-        "applications",
+        "permissions",
         "startup_services",
         "power",
         "disk_health",

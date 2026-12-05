@@ -17,6 +17,7 @@ from studio.desktop_preview import (
     collect_desktop_preview_context,
 )
 from studio.ui.components import section_title, settings_group
+from studio.ui.theme_bridge import resolve_theme_mode
 
 
 class IconSettingsPageController:
@@ -333,7 +334,7 @@ class IconSettingsPageController:
     def _on_draw_preview(self, widget: Gtk.DrawingArea, cr) -> bool:
         alloc = widget.get_allocation()
         w, h = max(1, alloc.width), max(1, alloc.height)
-        is_dark = getattr(self.window.preferences, "theme", "light") == "dark"
+        is_dark = resolve_theme_mode(getattr(self.window.preferences, "theme", "system")) == "dark"
 
         if self._preview_mode == "screenshot" and self._screenshot_pixbuf is not None:
             scaled = self._screenshot_pixbuf.scale_simple(w, h, GdkPixbuf.InterpType.BILINEAR)

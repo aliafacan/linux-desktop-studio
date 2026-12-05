@@ -25,8 +25,7 @@ NAV_GROUPS = (
         NavItem("extensions", "nav_extensions", "application-x-addon-symbolic"),
     )),
     ("nav_group_system", (
-        NavItem("applications", "nav_applications", "view-app-grid-symbolic",
-                ("applications", "permissions")),
+        NavItem("permissions", "nav_permissions", "security-high-symbolic", ("permissions",)),
         NavItem("startup_services", "nav_startup_services", "system-run-symbolic",
                 ("startup", "services")),
         NavItem("power", "nav_power", "system-shutdown-symbolic"),
@@ -46,11 +45,15 @@ FOOTER_ITEMS = (
 )
 
 DESTINATIONS = tuple(item for _, items in NAV_GROUPS for item in items) + FOOTER_ITEMS
+INTERNAL_DESTINATIONS = (
+    # Kept out of the sidebar: SourceDock is the supported application manager.
+    # The page remains available for old deep links and profile compatibility.
+    NavItem("applications", "nav_applications", "view-app-grid-symbolic", ("applications",)),
+)
 TAB_LABEL_KEYS = {
     "icon_settings": "tab_icons",
     "launchers": "tab_shortcuts",
     "layouts": "tab_layouts",
-    "applications": "tab_installed",
     "permissions": "tab_permissions",
     "startup": "tab_startup",
     "services": "tab_services",
@@ -58,7 +61,9 @@ TAB_LABEL_KEYS = {
     "diagnostics": "tab_diagnostics",
 }
 _PAGE_DESTINATIONS = {
-    page: item for item in DESTINATIONS for page in (item.pages or (item.key,))
+    page: item
+    for item in (*DESTINATIONS, *INTERNAL_DESTINATIONS)
+    for page in (item.pages or (item.key,))
 }
 
 # Keep the historical order for callers that pass a page index.

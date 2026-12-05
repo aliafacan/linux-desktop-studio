@@ -24,6 +24,7 @@ from studio.core.capabilities import detect_capabilities
 from studio.core.commands import which_binary
 from studio.core.integration import CONTRACT_VERSION
 from studio.desktop_preview import probe_portal_capabilities
+from studio.ui.pages.lock_screen_page import LockScreenPageController
 from studio.ui.components import section_title, setting_row, settings_group, status_badge
 from studio.ui.presentation import StudioPageHeader
 
@@ -69,6 +70,7 @@ class SettingsPageController:
         self._build_notifications_monitoring_tab()
         self._build_integrations_tab()
         self._build_privacy_advanced_tab()
+        self._build_lock_screen_tab()
         self.refresh_values()
 
     def _make_two_col_tab(self, title_tr: str, title_en: str) -> tuple[Gtk.Box, Gtk.Box]:
@@ -105,7 +107,6 @@ class SettingsPageController:
             ("system_information", "Sistem Bilgileri", "System Information"),
             ("desktop_settings", "Masaüstü Ayarları", "Desktop Settings"),
             ("extensions", "GNOME Eklentileri", "GNOME Extensions"),
-            ("applications", "Uygulamalar", "Applications"),
             ("power", "Güç Yönetimi", "Power Management"),
             ("disk_health", "Disk Sağlığı", "Disk Health"),
         ):
@@ -458,6 +459,16 @@ class SettingsPageController:
         )
         right.pack_start(adv_group, False, False, 0)
 
+    def _build_lock_screen_tab(self) -> None:
+        """Keep lock-screen controls with the rest of the app configuration."""
+        self.lock_screen_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.lock_screen_box.set_margin_top(10)
+        self.notebook.append_page(
+            self.lock_screen_box,
+            Gtk.Label(label=self._tr("Kilit Ekranı", "Lock Screen")),
+        )
+        self.lock_screen_page = LockScreenPageController(self.window, self.lock_screen_box)
+
     def refresh_values(self) -> None:
         self._syncing = True
         p = self._prefs()
@@ -480,14 +491,13 @@ class SettingsPageController:
         self._syncing = False
 
     def refresh_texts(self) -> None:
-        self.header.set_texts(
-            self._tr("Ayarlar", "Settings"),
-            self._tr(
-                "Uygulama görünümünü, bildirimleri, disk izlemeyi, entegrasyonları ve yerel verileri yönetin.",
-                "Manage app appearance, notifications, disk monitoring, integrations, and local data.",
-            ),
-        )
-        self.refresh_values()
+        # Most settings labels are created from _tr() during construction.
+        # Rebuilding this self-contained page ensures a language change also
+        # updates tab labels, combo entries, descriptions, and lock-screen UI.
+        for child in list(self.container.get_children()):
+            self.container.remove(child)
+            child.destroy()
+        self._build_ui()
 
     def _on_bool_pref(self, attr: str):
         def handler(_sw: Gtk.Switch, state: bool) -> bool:

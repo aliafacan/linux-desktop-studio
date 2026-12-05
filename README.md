@@ -48,11 +48,13 @@
   - Desktop icon sizing/spacing, `.desktop` launcher editor, and workspace icon layout backup/restore.
   - **Advanced Desktop Settings:** Capability-gated GSettings controls (windows, appearance, input, workspaces) with schema/key/type/range/writability checks and revert/reset.
   - **GNOME Extensions Manager:** Inspect user & system extensions, verify GNOME Shell version compatibility, detect overlapping dock/keep-awake conflicts, and safely install/remove user extensions.
+  - **Lock Screen:** Theme and managed lock-screen power controls are grouped under the application Settings page; application/package management remains delegated to SourceDock.
 - **System & Diagnostics:**
   - **System & Hardware Information:** Read-only OS, CPU, RAM/Swap/zram, multi-GPU (safe `nvidia-smi` fallback), storage mounts, battery health, and anonymized Text/Markdown/JSON report export.
   - **Applications, Startup & User Services:** Unified inventory, XDG autostart management, and `systemd --user` service controls.
   - **Flatpak App Permissions:** Manifest vs `--user` override inspection, risky permission warnings (`host`, `x11`, `device=all`), and confirmation-gated overrides.
   - **Power Management:** Hibernation readiness diagnostics (`CanHibernate`, swap, resume, Secure Boot, NVIDIA), power profiles (`power-profiles-daemon` / TLP conflict guard), sleep timers, and Polkit rule inspection. *(Privileged GRUB/initramfs writes are disabled in the v3.0.0-rc build pending root-owned backup storage.)*
+  - **Lock Screen:** GNOME mode theme-resource discovery with JSON backups/restore, package-update reversion detection, and a separately managed `lock-power@aliafacan.dev` user extension. System extensions are never shadow-copied or modified.
   - **System Maintenance & Diagnostics:** Factual health checks (no artificial scores), redacted user journal viewer, and user-confirmed cache cleanup.
 - **Workspace Profiles (`.zdsprofile`):** Portable profile export/import, compatibility checks, diff preview, extension state restore, write-ahead rollback snapshots, and crash recovery.
 - **SourceDock Integration:** Versioned out-of-process CLI/JSON contract (`contract_version: 2`, [docs/INTEGRATION.md](docs/INTEGRATION.md)) preserving strict MIT vs GPL-3.0 boundaries. Works standalone when SourceDock is absent.

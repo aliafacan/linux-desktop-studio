@@ -1,0 +1,9 @@
+{
+  "uuid": "lock-power@aliafacan.dev",
+  "name": "Lock Screen Power Options",
+  "description": "Optional power actions in the GNOME lock-screen quick settings menu.",
+  "version": 1,
+  "shell-version": ["46"],
+  "session-modes": ["user", "unlock-dialog"],
+  "license": "MIT"
+}

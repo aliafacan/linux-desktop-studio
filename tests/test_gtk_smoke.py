@@ -57,7 +57,8 @@ def test_gtk_window_smoke_without_icon_backend(tmp_path, monkeypatch):
         assert destination is not None
         assert win.pages.get_visible_child_name() == destination.key
         assert win._page_scrollers[key].get_mapped()
-        assert win._nav_buttons[destination.key].get_active()
+        if destination.key in win._nav_buttons:
+            assert win._nav_buttons[destination.key].get_active()
 
     for cli_name, page_key in {
         "icons": "icon_settings",

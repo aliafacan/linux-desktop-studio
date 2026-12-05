@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,6 +17,8 @@ HIBERNATE_EXT_UUID = "hibernate-status@dromi"
 HIBERNATE_EXT_NAME = "Hibernate Status Button"
 HIBERNATE_EXT_LICENSE = "GPL-2.0"
 HIBERNATE_EXT_REPO = "https://github.com/arelange/gnome-shell-extension-hibernate-status"
+LOCK_POWER_EXT_UUID = "lock-power@aliafacan.dev"
+LOCK_POWER_EXT_SOURCE = Path(__file__).resolve().parents[2] / "vendor" / "managed_extensions" / LOCK_POWER_EXT_UUID
 EGO_INFO_URL = "https://extensions.gnome.org/extension-info/"
 EGO_BASE_URL = "https://extensions.gnome.org"
 
@@ -243,3 +246,125 @@ def uninstall_extension(user_dir: Path | None = None) -> tuple[bool, str]:
         shutil.rmtree(dest)
         return True, "removed"
     return False, "Extension is not installed in user directory."
+
+
+def lock_power_config_path() -> Path:
+    base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    return base / "zorin-desktop-studio" / "lock-power.json"
+
+
+def read_lock_power_config() -> dict[str, object]:
+    path = lock_power_config_path()
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_lock_power_config(config: dict[str, object]) -> None:
+    from studio.core.atomic_io import atomic_write_json
+
+    atomic_write_json(lock_power_config_path(), config, mode=0o600)
+
+
+def query_lock_power_capabilities() -> dict[str, str]:
+    """Read logind capabilities without changing policy or starting an action."""
+    capabilities = {"hibernate": "unavailable", "reboot": "unavailable", "poweroff": "unavailable"}
+    if not shutil.which("gdbus"):
+        return capabilities
+    methods = {"hibernate": "CanHibernate", "reboot": "CanReboot", "poweroff": "CanPowerOff"}
+    for key, method in methods.items():
+        result = subprocess.run(
+            ["gdbus", "call", "--system", "--dest", "org.freedesktop.login1", "--object-path", "/org/freedesktop/login1", "--method", f"org.freedesktop.login1.Manager.{method}"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        if result.returncode == 0:
+            raw = result.stdout.lower()
+            capabilities[key] = next((value for value in ("yes", "challenge", "no", "na") if value in raw), "unavailable")
+    return capabilities
+
+
+def get_lock_power_status(*, user_dir: Path | None = None, system_dir: Path | None = None) -> ExtensionStatus:
+    """Report only the separately managed user extension.
+
+    A same-UUID system extension is reported as a conflict; it is never copied
+    over or modified by this manager.
+    """
+    u_dir = (user_dir or user_extensions_dir()) / LOCK_POWER_EXT_UUID
+    s_dir = (system_dir or system_extensions_dir()) / LOCK_POWER_EXT_UUID
+    if not u_dir.is_dir():
+        return ExtensionStatus(LOCK_POWER_EXT_UUID, False, False, "conflict" if s_dir.is_dir() else "not_installed", "", detect_gnome_shell_version(), True, str(s_dir) if s_dir.is_dir() else "", s_dir.is_dir(), "A system extension uses this UUID." if s_dir.is_dir() else "")
+    enabled = False
+    if shutil.which("gnome-extensions"):
+        result = subprocess.run(["gnome-extensions", "info", LOCK_POWER_EXT_UUID], capture_output=True, text=True, timeout=5, check=False)
+        enabled = result.returncode == 0 and any("enabled" in line.lower() for line in result.stdout.splitlines() if "state" in line.lower())
+    return ExtensionStatus(LOCK_POWER_EXT_UUID, True, enabled, "enabled" if enabled else "disabled", "1", detect_gnome_shell_version(), True, str(u_dir), False)
+
+
+def install_lock_power_extension(*, source_dir: Path | None = None, target_dir: Path | None = None) -> tuple[bool, str]:
+    """Atomically install the bundled extension without touching system UUIDs."""
+    source = (source_dir or LOCK_POWER_EXT_SOURCE).resolve()
+    target_root = (target_dir or user_extensions_dir()).resolve()
+    system_target = system_extensions_dir() / LOCK_POWER_EXT_UUID
+    if system_target.is_dir():
+        return False, "A system extension already owns lock-power@aliafacan.dev; it was not modified."
+    metadata = source / "metadata.json"
+    if not source.is_dir() or not metadata.is_file():
+        return False, "Managed lock-power extension source is missing."
+    try:
+        parsed = json.loads(metadata.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False, "Managed lock-power metadata is invalid."
+    if parsed.get("uuid") != LOCK_POWER_EXT_UUID:
+        return False, "Managed lock-power metadata UUID mismatch."
+    target_root.mkdir(parents=True, exist_ok=True)
+    target = target_root / LOCK_POWER_EXT_UUID
+    staging = target_root / f".{LOCK_POWER_EXT_UUID}.staging"
+    backup = target_root / f".{LOCK_POWER_EXT_UUID}.bak"
+    lock = _ExtensionInstallLock(target_root, LOCK_POWER_EXT_UUID)
+    if not lock.acquire():
+        return False, "Concurrent lock-power installation is already in progress."
+    try:
+        shutil.rmtree(staging, ignore_errors=True)
+        shutil.copytree(source, staging)
+        shutil.rmtree(backup, ignore_errors=True)
+        if target.exists():
+            target.rename(backup)
+        staging.rename(target)
+        shutil.rmtree(backup, ignore_errors=True)
+    except OSError as exc:
+        if not target.exists() and backup.exists():
+            backup.rename(target)
+        shutil.rmtree(staging, ignore_errors=True)
+        return False, f"Lock-power installation failed: {exc}"
+    finally:
+        lock.release()
+    return True, f"Installed {LOCK_POWER_EXT_UUID}"
+
+
+def uninstall_lock_power_extension(*, user_dir: Path | None = None) -> tuple[bool, str]:
+    status = get_lock_power_status(user_dir=user_dir)
+    if not status.installed:
+        return False, "Managed lock-power extension is not installed."
+    disable_extension_by_uuid(LOCK_POWER_EXT_UUID)
+    target = (user_dir or user_extensions_dir()) / LOCK_POWER_EXT_UUID
+    try:
+        shutil.rmtree(target)
+    except OSError as exc:
+        return False, f"Lock-power removal failed: {exc}"
+    return True, "Managed lock-power extension removed."
+
+
+def enable_extension_by_uuid(uuid: str) -> tuple[bool, str]:
+    if not shutil.which("gnome-extensions"):
+        return False, "gnome-extensions command not found"
+    result = subprocess.run(["gnome-extensions", "enable", uuid], capture_output=True, text=True, timeout=5, check=False)
+    return (True, "enabled") if result.returncode == 0 else (False, (result.stderr or result.stdout or "failed").strip())
+
+
+def disable_extension_by_uuid(uuid: str) -> tuple[bool, str]:
+    if not shutil.which("gnome-extensions"):
+        return False, "gnome-extensions command not found"
+    result = subprocess.run(["gnome-extensions", "disable", uuid], capture_output=True, text=True, timeout=5, check=False)
+    return (True, "disabled") if result.returncode == 0 else (False, (result.stderr or result.stdout or "failed").strip())

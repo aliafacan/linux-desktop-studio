@@ -35,7 +35,7 @@ from studio.core.history import ActionHistoryStore
 from studio.core.sourcedock_launch import LaunchResult, SourceDockLauncher
 from studio.ui.components import information_row, setting_row, settings_group
 from studio.ui.navigation import (
-    DESTINATIONS, FOOTER_ITEMS, NAV_GROUPS, PAGE_ORDER, TAB_LABEL_KEYS, resolve_destination,
+    DESTINATIONS, FOOTER_ITEMS, INTERNAL_DESTINATIONS, NAV_GROUPS, PAGE_ORDER, TAB_LABEL_KEYS, resolve_destination,
 )
 from studio.ui.pages.diagnostics_page import DiagnosticsPageController
 from studio.ui.pages.history_page import HistoryPageController
@@ -639,8 +639,10 @@ class IconSettingsWindow(Gtk.Window):
 
         self._page_builders: dict[str, Gtk.Box] = {}
         self._page_scrollers: dict[str, Gtk.ScrolledWindow] = {}
-        for item in DESTINATIONS:
-            if item.pages:
+        for item in (*DESTINATIONS, *INTERNAL_DESTINATIONS):
+            is_internal = item in INTERNAL_DESTINATIONS
+            visible_pages = () if is_internal else item.pages
+            if visible_pages:
                 tabs = Gtk.Notebook(scrollable=True, name=item.key)
                 tabs.set_show_border(False)
                 tabs.set_size_request(1, 1)
@@ -685,14 +687,14 @@ class IconSettingsWindow(Gtk.Window):
                     page_widget = page_box
                 self._page_scrollers[page_key] = page_widget
                 self._page_builders[page_key] = page_box
-                if item.pages:
+                if visible_pages:
                     label = Gtk.Label()
                     self._tab_labels[page_key] = label
                     tabs.append_page(page_widget, label)
                 else:
                     self.pages.add_named(page_widget, item.key)
-            if item.pages:
-                tabs.connect("switch-page", self._on_destination_tab_changed, item.pages)
+            if visible_pages:
+                tabs.connect("switch-page", self._on_destination_tab_changed, visible_pages)
 
         self._build_overview_page(self._page_builders["overview"])
         self.system_information_page = SystemInformationPageController(self, self._page_builders["system_information"])
@@ -776,8 +778,8 @@ class IconSettingsWindow(Gtk.Window):
             btn.handler_block_by_func(self._on_nav_clicked)
             btn.set_active(key == destination_key)
             btn.handler_unblock_by_func(self._on_nav_clicked)
-        active_button = self._nav_buttons[destination_key]
-        if active_button.get_parent() is self.sidebar and active_button.get_mapped():
+        active_button = self._nav_buttons.get(destination_key)
+        if active_button is not None and active_button.get_parent() is self.sidebar and active_button.get_mapped():
             position = active_button.translate_coordinates(self.sidebar, 0, 0)
             if position is not None:
                 _, top = position

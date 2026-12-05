@@ -14,6 +14,7 @@ from zorin_ui.gtk3 import empty_state
 from i18n import t
 from layout_store import LayoutRecord
 from studio.ui.components import section_title, status_badge
+from studio.ui.theme_bridge import resolve_theme_mode
 
 
 def parse_layout_coordinates(layout: dict[str, str]) -> list[tuple[str, float, float]]:
@@ -345,7 +346,7 @@ class LayoutsPageController:
 
         alloc = widget.get_allocation()
         w, h = max(1, alloc.width), max(1, alloc.height)
-        is_dark = getattr(self.window.preferences, "theme", "light") == "dark"
+        is_dark = resolve_theme_mode(getattr(self.window.preferences, "theme", "system")) == "dark"
         if is_dark:
             cr.set_source_rgb(0.14, 0.16, 0.18)
         else:
