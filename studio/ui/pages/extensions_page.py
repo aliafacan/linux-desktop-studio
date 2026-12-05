@@ -375,7 +375,7 @@ class ExtensionsPageController:
             self.extension_workspace.hide()
             self.installed_scroll.show()
         self.installed_toolbar.set_visible(not (self._narrow_mode and self._detail_open))
-        self.back_to_extensions.set_visible(self._narrow_mode and self._detail_open)
+        self.back_to_extensions.set_visible(show_detail)
         return GLib.SOURCE_REMOVE
 
     def _show_extension_list(self) -> None:

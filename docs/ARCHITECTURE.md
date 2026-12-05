@@ -15,6 +15,7 @@ Zorin Desktop Studio v3.0.0-rc is a modular Python 3.10+ / GTK3 desktop and syst
 - **Startup & Services (`studio/startup/`)**: `xdg_autostart.py`, `systemd_user.py`, `process_metrics.py`, `journal_reader.py`, `diagnostics.py`.
 - **Profiles (`studio/profiles/`)**: `.zdsprofile` ZIP+JSON backup/import/diff/compatibility/write-ahead rollback/crash recovery and 9 category providers under `studio/profiles/providers/`.
 - **UI (`studio/ui/`)**: `navigation.py`, `theme_bridge.py`, `components.py`, and page controllers under `studio/ui/pages/`.
+- **Lock Screen (`studio/lock_screen/`)**: Dynamic GNOME mode/resource discovery, versioned user transaction state, serialized atomic updates, and a fixed-scope packaged helper for the only supported privileged write. Flatpak and unsupported sessions remain read-only.
 
 ### Storage health
 

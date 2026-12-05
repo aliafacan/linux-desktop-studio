@@ -2,6 +2,10 @@
 
 Both applications expose `--integration-capabilities` returning machine-readable JSON (`contract_version: 2`, backward-compatible with v1) and operate independently when the other is absent.
 
+Desktop Studio owns desktop/system settings and diagnostics. SourceDock owns
+package installation, removal, and update workflows; this repository does not
+copy SourceDock code or depend on its private modules.
+
 ## CLI Surface
 
 - **Desktop Studio (`zorin-icon-settings`)**:

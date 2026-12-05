@@ -12,6 +12,8 @@
 - Make lock-power D-Bus capability checks asynchronous and repeatable, and
   defer application inventory and lock-screen discovery until their pages are
   opened.
+- Harden the privileged helper's root ownership, directory-chain, symlink, and
+  replacement checks; expand regression tests and CI/package validation.
 
 ## 3.0.0-rc (2026-12-01)
 

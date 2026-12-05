@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/aliafacan/zorin-desktop-studio/actions/workflows/ci.yml">
-    <img src="https://github.com/aliafacan/zorin-desktop-studio/actions/workflows/ci.yml/badge.svg?branch=feat/v3-production-readiness" alt="CI Status" />
+    <img src="https://github.com/aliafacan/zorin-desktop-studio/actions/workflows/ci.yml/badge.svg?branch=feat/v3-ui-reference-redesign" alt="CI Status" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" />
@@ -51,7 +51,7 @@
   - **Lock Screen:** Theme and managed lock-screen power controls are grouped under the application Settings page; application/package management remains delegated to SourceDock.
 - **System & Diagnostics:**
   - **System & Hardware Information:** Read-only OS, CPU, RAM/Swap/zram, multi-GPU (safe `nvidia-smi` fallback), storage mounts, battery health, and anonymized Text/Markdown/JSON report export.
-  - **Applications, Startup & User Services:** Unified inventory, XDG autostart management, and `systemd --user` service controls.
+  - **Applications, Startup & User Services:** On-demand read-only inventory, XDG autostart management, and `systemd --user` service controls. Package operations remain in SourceDock.
   - **Flatpak App Permissions:** Manifest vs `--user` override inspection, risky permission warnings (`host`, `x11`, `device=all`), and confirmation-gated overrides.
   - **Power Management:** Hibernation readiness diagnostics (`CanHibernate`, swap, resume, Secure Boot, NVIDIA), power profiles (`power-profiles-daemon` / TLP conflict guard), sleep timers, and Polkit rule inspection. *(Privileged GRUB/initramfs writes are disabled in the v3.0.0-rc build pending root-owned backup storage.)*
   - **Lock Screen:** GNOME mode theme-resource discovery with JSON backups/restore, package-update reversion detection, and a separately managed `lock-power@aliafacan.dev` user extension. System extensions are never shadow-copied or modified.
@@ -84,7 +84,7 @@ sudo apt install ./dist/zorin-icon-settings_3.0.0_all.deb
 
 ```bash
 python3 -m compileall -q main.py ui.py studio tests
-xvfb-run -a env PYTHONPATH=. pytest -v tests/
+xvfb-run -a env PYTHONPATH=.:vendor:/usr/lib/python3/dist-packages pytest -v tests/
 ```
 
 - **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
@@ -97,9 +97,9 @@ xvfb-run -a env PYTHONPATH=. pytest -v tests/
 | Area | Status | Notes |
 |---|---|---|
 | Zorin OS 17 / 18 (GNOME 43–46) | Supported | Primary target; Wayland & X11 session info supported |
-| Automated Test Suite (Xvfb) | **92/92 passing** | Verified on clean checkout & CI |
+| Automated Test Suite (Xvfb) | **144 passing** | Current local verification; CI runs the same suite |
 | Debian `.deb` Packaging | Verified | Bundles vendored MIT `zorin_ui` |
-| Flatpak Manifest | Drafted | `flatpak-builder` build not yet verified in CI |
+| Flatpak Manifest | Drafted | `flatpak-builder` build not yet verified; host theme writes remain disabled in the sandbox |
 | GRUB / initramfs Writes | Disabled in RC | Read-only hibernation diagnostics & power profiles active |
 | Real-hardware Manual QA | Pending | `pkexec` Polkit, live `hibernate`, and paired SourceDock clicks require desktop testing |
 

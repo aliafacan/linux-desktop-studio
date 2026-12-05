@@ -190,7 +190,7 @@ class LockScreenThemeService:
         if self._injected_mode_dirs and not str(target).startswith(("/usr/", "/etc/")):
             atomic_write_text(target, content, mode=target.stat().st_mode & 0o777)
             return
-        if not self.helper_path.is_file() or not os.access(self.helper_path, os.X_OK):
+        if not self._trusted_helper():
             raise PermissionError("The trusted lock-screen helper is not installed; system theme changes are read-only.")
         target_id = target.name
         result = run_command(["pkexec", str(self.helper_path), "apply", "--mode-id", target_id, "--resource", resource], timeout=30.0)
@@ -210,7 +210,24 @@ class LockScreenThemeService:
             return False
         if self._injected_mode_dirs and not status.mode_path.startswith(("/usr/", "/etc/")):
             return True
-        return self.helper_path.is_file() and os.access(self.helper_path, os.X_OK)
+        return self._trusted_helper()
+
+    def _trusted_helper(self) -> bool:
+        """Accept only the root-owned packaged helper and trusted parents."""
+        try:
+            path = self.helper_path.resolve(strict=True)
+            stat = path.stat()
+            if stat.st_uid != 0 or stat.st_mode & 0o022 or not os.access(path, os.X_OK):
+                return False
+            parent = path.parent
+            while parent != Path("/"):
+                parent_stat = parent.stat()
+                if parent_stat.st_uid != 0 or parent_stat.st_mode & 0o022:
+                    return False
+                parent = parent.parent
+            return path == Path("/usr/lib/zorin-icon-settings/zorin-lock-screen-helper")
+        except OSError:
+            return False
 
     def apply(self, mode: str) -> LockScreenThemeStatus:
         lock = self._transaction()

@@ -1,10 +1,21 @@
 from __future__ import annotations
 
 import json
+import importlib.util
 from pathlib import Path
+import pytest
 
 from studio.lock_screen.service import LockScreenThemeService
 from studio.power import extension_manager
+
+
+def _helper_module():
+    path = Path(__file__).parents[1] / "packaging" / "lock-screen-helper.py"
+    spec = importlib.util.spec_from_file_location("lock_screen_helper", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _service(tmp_path: Path) -> tuple[LockScreenThemeService, Path]:
@@ -55,6 +66,46 @@ def test_system_writer_is_read_only_without_trusted_helper(tmp_path: Path, monke
     service = LockScreenThemeService(mode_dirs=(modes,), data_dir=tmp_path / "data", helper_path=tmp_path / "missing-helper")
     service._themes = lambda current: (current, "theme/base/gnome-shell-theme.gresource", "theme/base-dark/gnome-shell-theme.gresource")  # type: ignore[method-assign]
     assert service.can_write(service.inspect()) is True  # injected test directories use atomic local writes
+
+
+def test_helper_rejects_paths_symlinks_and_untrusted_directories(tmp_path: Path, monkeypatch) -> None:
+    helper = _helper_module()
+    mode_dir = tmp_path / "modes"
+    shell_root = tmp_path / "shell"
+    mode_dir.mkdir()
+    shell_root.mkdir()
+    mode = mode_dir / "demo.json"
+    mode.write_text(json.dumps({"themeResourceName": "theme/base/gnome-shell-theme.gresource"}), encoding="utf-8")
+    resource = shell_root / "theme/base/gnome-shell-theme.gresource"
+    resource.parent.mkdir(parents=True)
+    resource.write_bytes(b"resource")
+    trusted = helper._trusted_directory
+    monkeypatch.setattr(helper, "_trusted_directory", lambda _path: True)
+    monkeypatch.setattr(helper, "MODE_DIRS", (mode_dir,))
+    monkeypatch.setattr(helper, "SHELL_ROOTS", (shell_root,))
+    with pytest.raises(ValueError, match="root-owned"):
+        helper._mode_path("demo.json")
+    assert helper._resource_path("theme/base/gnome-shell-theme.gresource") == resource
+    with pytest.raises(ValueError):
+        helper._resource_path("../gnome-shell-theme.gresource")
+    mode.unlink()
+    mode.symlink_to(tmp_path / "elsewhere.json")
+    with pytest.raises(ValueError):
+        helper._mode_path("demo.json")
+    monkeypatch.setattr(helper, "_trusted_directory", trusted)
+    assert helper._trusted_directory(tmp_path) is False
+
+
+def test_lock_power_config_rejects_malformed_values(tmp_path: Path, monkeypatch) -> None:
+    config = tmp_path / "lock-power.json"
+    monkeypatch.setattr(extension_manager, "lock_power_config_path", lambda: config)
+    config.write_text(json.dumps({"schema_version": 1, "enabled": "yes", "hibernate": True}), encoding="utf-8")
+    assert extension_manager.read_lock_power_config() == {}
+    config.write_text(json.dumps({"schema_version": 1, "enabled": True, "hibernate": "yes", "labels": {"reboot": "x" * 100}}), encoding="utf-8")
+    value = extension_manager.read_lock_power_config()
+    assert value["enabled"] is True
+    assert "hibernate" not in value
+    assert len(value["labels"]["reboot"]) == 80
 
 
 def test_managed_extension_refuses_system_uuid(tmp_path: Path, monkeypatch) -> None:

@@ -32,13 +32,25 @@ jobs:
             gir1.2-gtk-3.0 \
             gir1.2-glib-2.0 \
             xvfb \
-            dpkg
+            dpkg \
+            nodejs
 
       - name: Syntax check
-        run: /usr/bin/python3 -m compileall -q main.py ui.py studio tests
+        run: |
+          /usr/bin/python3 -m compileall -q main.py ui.py studio tests packaging/lock-screen-helper.py
+          node --check vendor/managed_extensions/lock-power@aliafacan.dev/extension.js
+          /usr/bin/python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path('vendor/managed_extensions/lock-power@aliafacan.dev/metadata.json')
+          m = json.loads(p.read_text())
+          assert m['uuid'] == 'lock-power@aliafacan.dev'
+          assert m['version'] >= 2
+          assert 'unlock-dialog' in m['session-modes']
+          PY
 
       - name: Run unit, security, and GTK smoke tests
-        run: xvfb-run -a env PYTHONPATH=. /usr/bin/python3 -m pytest -v tests/
+        run: xvfb-run -a env PYTHONPATH=.:vendor:/usr/lib/python3/dist-packages /usr/bin/python3 -m pytest -v tests/
 
       - name: Build and inspect Debian package
         run: |
@@ -46,7 +58,18 @@ jobs:
           dpkg-deb -I dist/zorin-icon-settings_*.deb
           dpkg-deb -c dist/zorin-icon-settings_*.deb > /tmp/deb-contents.txt
           grep -q "zorin_ui/__init__.py" /tmp/deb-contents.txt
+          grep -q "zorin-lock-screen-helper" /tmp/deb-contents.txt
+          test "$(dpkg-deb -c dist/zorin-icon-settings_*.deb | awk '/zorin-lock-screen-helper$/{print $1}')" = "-rwxr-xr-x"
           head -n 40 /tmp/deb-contents.txt
+
+      - name: Extracted Debian runtime smoke test
+        run: |
+          mkdir -p /tmp/zds-package
+          dpkg-deb -x dist/zorin-icon-settings_*.deb /tmp/zds-package
+          test -x /tmp/zds-package/usr/bin/zorin-icon-settings
+          grep -q '/usr/lib/zorin-icon-settings/main.py' /tmp/zds-package/usr/bin/zorin-icon-settings
+          cd /tmp
+          xvfb-run -a timeout 15s env PYTHONPATH=/tmp/zds-package/usr/lib/zorin-icon-settings:/tmp/zds-package/usr/lib/zorin-icon-settings/vendor /usr/bin/python3 /tmp/zds-package/usr/lib/zorin-icon-settings/main.py --integration-capabilities
 
       - name: Upload Debian package artifact
         uses: actions/upload-artifact@v4

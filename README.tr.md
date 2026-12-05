@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/aliafacan/zorin-desktop-studio/actions/workflows/ci.yml">
-    <img src="https://github.com/aliafacan/zorin-desktop-studio/actions/workflows/ci.yml/badge.svg?branch=feat/v3-production-readiness" alt="CI Durumu" />
+    <img src="https://github.com/aliafacan/zorin-desktop-studio/actions/workflows/ci.yml/badge.svg?branch=feat/v3-ui-reference-redesign" alt="CI Durumu" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/Lisans-MIT-blue.svg" alt="MIT Lisansı" />
@@ -51,7 +51,7 @@
   - **Kilit Ekranı:** Tema ve yönetilen kilit ekranı güç seçenekleri uygulama Ayarları altında gruplanır; uygulama/paket yönetimi SourceDock'a bırakılır.
 - **Sistem ve Tanılama:**
   - **Sistem ve Donanım Bilgileri:** İşletim sistemi, CPU, RAM/Swap/zram, çoklu GPU (`nvidia-smi` güvenli fallback), depolama, batarya sağlığı ve anonimleştirilmiş rapor dışa aktarımı.
-  - **Uygulamalar, Başlangıç ve Kullanıcı Servisleri:** Birleşik envanter, XDG başlangıç girdileri ve `systemd --user` yönetimi.
+  - **Uygulamalar, Başlangıç ve Kullanıcı Servisleri:** İhtiyaç anında yüklenen salt-okunur uygulama envanteri, XDG başlangıç girdileri ve `systemd --user` yönetimi. Paket işlemleri SourceDock'a aittir.
   - **Flatpak Uygulama İzinleri:** Manifest vs `--user` override ayrımı, riskli izin uyarıları ve onaylı izin yönetimi.
   - **Güç Yönetimi:** Hazırda bekletme tanılaması, güç profilleri (`power-profiles-daemon` / TLP korumalı) ve uyku zamanlayıcıları. *(Ayrıcalıklı GRUB/initramfs yazma işlemleri güvenlik nedeniyle v3.0.0-rc sürümünde devre dışıdır.)*
   - **Kilit Ekranı:** GNOME modundaki tema kaynaklarını dinamik algılama, JSON yedekleme/geri yükleme ve ayrı yönetilen `lock-power@aliafacan.dev` kullanıcı eklentisi. Sistem eklentileri değiştirilmez.
@@ -71,13 +71,14 @@ Testler ve `.deb` paketi:
 
 ```bash
 python3 -m compileall -q main.py ui.py studio tests
-xvfb-run -a env PYTHONPATH=. pytest -v tests/
+xvfb-run -a env PYTHONPATH=.:vendor:/usr/lib/python3/dist-packages pytest -v tests/
 bash build_deb.sh
 ```
 
 ## Bilinen Sınırlamalar
 
 - `v3.0.0` henüz Release Candidate (`v3.0.0-rc`) aşamasındadır; son kararlı sürüm `v2.1.0`'dır.
+- Yerel doğrulamada mevcut test paketi **144 test** geçmiştir; gerçek GNOME oturumu QA'sı ayrıca gereklidir.
 - Flatpak manifesti hazırlanmıştır ancak `flatpak-builder` derlemesi henüz CI'da doğrulanmamıştır.
 - GRUB/initramfs yazma işlemleri kök sahipli yedekleme altyapısı eklenene kadar RC'de salt okunur moda alınmıştır.
 

@@ -90,8 +90,8 @@ cat > "${PKGDIR}/usr/share/applications/${NAME}.desktop" << EOF
 [Desktop Entry]
 Name=Zorin Desktop Studio
 Name[tr]=Zorin Masaüstü Stüdyo
-Comment=Adjust desktop icon size and edit desktop launchers
-Comment[tr]=Masaüstü simge boyutlarını ayarla ve masaüstü kısayollarını düzenle
+Comment=Manage Zorin desktop settings, GNOME extensions, power, and diagnostics
+Comment[tr]=Zorin masaüstü ayarlarını, GNOME eklentilerini, gücü ve tanılamayı yönet
 Exec=${NAME}
 Icon=zorin-desktop-studio
 Terminal=false
@@ -109,10 +109,10 @@ Priority: optional
 Architecture: ${ARCH}
 Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, gir1.2-glib-2.0, python3-gi-cairo
 Suggests: sourcedock, systemd, smartmontools, nvme-cli, udisks2
-Maintainer: Ali <ali@example.com>
-Description: Desktop tools suite for Zorin OS
- GTK-based utility for icon tuning, desktop launcher editing, and
- desktop layout save/restore workflows on Zorin OS.
+Maintainer: Ali Afacan
+Description: Zorin Desktop Studio
+ GTK3 desktop and system management center for desktop settings, GNOME
+ extensions, power management, permissions, diagnostics, and profiles.
 EOF
 
 cat > "${PKGDIR}/DEBIAN/postinst" << 'EOF'

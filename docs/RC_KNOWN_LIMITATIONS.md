@@ -12,3 +12,8 @@
 - Flatpak theme writes are read-only because host system files are outside the
   sandbox. Wayland and X11 use the same logind path; shell reload behavior is
   desktop-session dependent.
+- `flatpak-builder` is not installed in the current verification environment;
+  the manifests were inspected but no Flatpak artifact is claimed as verified.
+- Automated headless startup timing was inconclusive because the GTK window
+  title was not discoverable through the X11 polling probe. Real desktop timing
+  remains manual QA.

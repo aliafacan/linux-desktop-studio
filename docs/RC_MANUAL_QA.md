@@ -20,3 +20,6 @@
 - Verify a system extension with the same UUID is reported as a conflict and is
   never copied over.
 - Verify the Flatpak build reports host theme writes as read-only.
+- Record startup, Settings, Lock Screen, and Applications page timings on a
+  real GNOME 46 desktop; headless timing is intentionally not treated as a
+  release measurement.
