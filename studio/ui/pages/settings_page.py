@@ -71,7 +71,12 @@ class SettingsPageController:
         self._build_integrations_tab()
         self._build_privacy_advanced_tab()
         self._build_lock_screen_tab()
+        self.notebook.connect("switch-page", self._on_settings_tab_changed)
         self.refresh_values()
+
+    def _on_settings_tab_changed(self, _notebook, _page, page_num: int) -> None:
+        if page_num == self._lock_screen_tab_index and hasattr(self, "lock_screen_page"):
+            self.lock_screen_page.load_async()
 
     def _make_two_col_tab(self, title_tr: str, title_en: str) -> tuple[Gtk.Box, Gtk.Box]:
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -463,7 +468,7 @@ class SettingsPageController:
         """Keep lock-screen controls with the rest of the app configuration."""
         self.lock_screen_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.lock_screen_box.set_margin_top(10)
-        self.notebook.append_page(
+        self._lock_screen_tab_index = self.notebook.append_page(
             self.lock_screen_box,
             Gtk.Label(label=self._tr("Kilit Ekranı", "Lock Screen")),
         )
@@ -615,6 +620,21 @@ class SettingsPageController:
                 )
 
     def _on_reset_preferences(self, _btn: Gtk.Button) -> None:
+        dialog = Gtk.MessageDialog(
+            transient_for=self.window,
+            flags=Gtk.DialogFlags.MODAL,
+            message_type=Gtk.MessageType.WARNING,
+            buttons=Gtk.ButtonsType.OK_CANCEL,
+            text=self._tr("Uygulama tercihleri sıfırlansın mı?", "Reset application preferences?"),
+        )
+        dialog.format_secondary_text(self._tr(
+            "Dil, tema ve görünüm tercihleri varsayılana döner. Sistem dosyaları, profiller ve eklenti ayarları değiştirilmez.",
+            "Language, theme, and appearance preferences will be reset. System files, profiles, and extension settings are not changed.",
+        ))
+        response = dialog.run()
+        dialog.destroy()
+        if response != Gtk.ResponseType.OK:
+            return
         lang = self._lang()
         self.window.preferences = AppPreferences(language=lang)
         self._save()

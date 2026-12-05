@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import gi
+import threading
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
 
 from studio.core.history import ActionHistoryStore
 from studio.lock_screen.service import LockScreenThemeService, LockScreenThemeStatus
@@ -15,13 +16,11 @@ from studio.power.extension_manager import (
     enable_extension_by_uuid,
     get_lock_power_status,
     install_lock_power_extension,
-    lock_power_config_path,
     query_lock_power_capabilities,
     read_lock_power_config,
-    uninstall_lock_power_extension,
     write_lock_power_config,
 )
-from studio.ui.components import information_row, section_title, setting_row, settings_group, status_badge
+from studio.ui.components import section_title, setting_row, settings_group
 from studio.ui.presentation import StudioPageHeader
 
 
@@ -36,7 +35,8 @@ class LockScreenPageController:
         self.theme_status: LockScreenThemeStatus | None = None
         self._building = False
         self._build_ui()
-        self.reload()
+        self._loaded = False
+        self._load_generation = 0
 
     def _tr(self, tr_text: str, en_text: str) -> str:
         return tr_text if self.window.preferences.language == "tr" else en_text
@@ -44,7 +44,7 @@ class LockScreenPageController:
     def _build_ui(self) -> None:
         refresh = Gtk.Button(label=self._tr("Yenile", "Refresh"))
         refresh.get_style_context().add_class("kit-secondary-action")
-        refresh.connect("clicked", lambda _button: self.reload())
+        refresh.connect("clicked", lambda _button: self.load_async(force=True))
         self.container.pack_start(StudioPageHeader(
             self._tr("Kilit Ekranı", "Lock Screen"),
             self._tr("Kilit ekranı temasını ve güvenli güç seçeneklerini yönetin.", "Manage the lock-screen theme and safe power options."),
@@ -80,13 +80,25 @@ class LockScreenPageController:
         self.power_note.get_style_context().add_class("dim-label")
         self.container.pack_start(self.power_note, False, False, 0)
 
-    def reload(self) -> None:
+    def reload(self, collected=None) -> None:
         self._building = True
-        self.theme_status = self.theme_service.inspect()
+        if collected is None:
+            collected = (
+                self.theme_service.inspect(),
+                read_lock_power_config(),
+                query_lock_power_capabilities(),
+                get_lock_power_status(),
+            )
+        self.theme_status, config, capabilities, extension = collected
         status = self.theme_status
-        if not status.supported:
+        if not status.supported or not self.theme_service.can_write(status):
             self.theme_combo.set_sensitive(False)
-            self.status.set_text(self._tr("Bu dağıtım/GNOME modu desteklenmiyor; sistem dosyası değiştirilmedi.", "This distribution/GNOME mode is unsupported; no system file was modified."))
+            message = (
+                self._tr("Bu dağıtım/GNOME modu desteklenmiyor; sistem dosyası değiştirilmedi.", "This distribution/GNOME mode is unsupported; no system file was modified.")
+                if not status.supported
+                else self._tr("Güvenilir kilit ekranı yardımcısı kurulu değil; tema değişikliği salt okunur.", "The trusted lock-screen helper is not installed; theme changes are read-only.")
+            )
+            self.status.set_text(message)
         else:
             self.theme_combo.set_sensitive(True)
             self.theme_combo.set_active_id(status.applied_mode)
@@ -94,10 +106,7 @@ class LockScreenPageController:
             if status.reverted_by_update:
                 detail += self._tr(" · Paket güncellemesi değişikliği geri almış olabilir.", " · A package update may have reverted the change.")
             self.status.set_text(detail)
-        config = read_lock_power_config()
-        capabilities = query_lock_power_capabilities()
         config["capabilities"] = capabilities
-        extension = get_lock_power_status()
         self.enabled.set_active(bool(config.get("enabled", False)) and extension.installed)
         for key, switch in self.switches.items():
             switch.set_active(bool(config.get(key, False)))
@@ -110,9 +119,60 @@ class LockScreenPageController:
             note += " " + self._tr("İzin verilmeyen seçenekler pasif bırakıldı: ", "Unavailable options are disabled: ") + ", ".join(unavailable)
         self.power_note.set_text(note)
         self._building = False
+        self._loaded = True
+
+    def load_async(self, force: bool = False) -> None:
+        if self._loaded and not force:
+            return
+        self._load_generation += 1
+        generation = self._load_generation
+        self.status.set_text(self._tr("Kilit ekranı durumu yükleniyor…", "Loading lock-screen status…"))
+
+        def worker() -> None:
+            try:
+                status = self.theme_service.inspect()
+                config = read_lock_power_config()
+                capabilities = query_lock_power_capabilities()
+                extension = get_lock_power_status()
+                GLib.idle_add(self._finish_async_load, generation, status, config, capabilities, extension)
+            except Exception as exc:
+                GLib.idle_add(self._finish_async_error, generation, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish_async_load(self, generation, status, config, capabilities, extension) -> bool:
+        if generation != self._load_generation:
+            return False
+        # Keep the existing rendering path as the single source of truth, while
+        # avoiding synchronous discovery during application startup.
+        self.reload((status, config, capabilities, extension))
+        return False
+
+    def _finish_async_error(self, generation, message: str) -> bool:
+        if generation == self._load_generation:
+            self.status.set_text(message)
+        return False
 
     def _theme_changed(self, combo: Gtk.ComboBoxText) -> None:
         if self._building or not combo.get_active_id() or not self.theme_status or not self.theme_status.supported:
+            return
+        dialog = Gtk.MessageDialog(
+            transient_for=self.window,
+            flags=Gtk.DialogFlags.MODAL,
+            message_type=Gtk.MessageType.WARNING,
+            buttons=Gtk.ButtonsType.OK_CANCEL,
+            text=self._tr("Kilit ekranı teması değiştirilsin mi?", "Change the lock-screen theme?"),
+        )
+        dialog.format_secondary_text(self._tr(
+            "Sistem yapılandırması yedeklenerek güncellenir. Değişiklik için oturumu kapatıp açmanız gerekebilir.",
+            "The system configuration will be backed up before updating. You may need to sign out and back in.",
+        ))
+        response = dialog.run()
+        dialog.destroy()
+        if response != Gtk.ResponseType.OK:
+            self._building = True
+            combo.set_active_id(self.theme_status.applied_mode)
+            self._building = False
             return
         try:
             self.theme_service.apply(combo.get_active_id())
@@ -130,15 +190,16 @@ class LockScreenPageController:
     def _power_changed(self, switch: Gtk.Switch, _state: bool) -> None:
         if self._building:
             return
-        self._save_power(enabled=switch.get_active())
+        self._save_power(enabled=bool(_state))
 
     def _option_changed(self, switch: Gtk.Switch, _state: bool, key: str) -> None:
         if self._building:
             return
-        self._save_power(**{key: switch.get_active()})
+        self._save_power(**{key: bool(_state)})
 
     def _save_power(self, **changes: object) -> None:
-        config = read_lock_power_config()
+        previous = read_lock_power_config()
+        config = dict(previous)
         config.update(changes)
         config.setdefault("enabled", False)
         config["labels"] = {
@@ -146,18 +207,45 @@ class LockScreenPageController:
             "reboot": self._tr("Yeniden Başlat", "Restart"),
             "poweroff": self._tr("Gücü Kapat", "Power off"),
         }
-        for key, switch in self.switches.items():
-            config.setdefault(key, switch.get_active())
-        if config.get("enabled"):
-            installed, message = install_lock_power_extension()
-            if not installed:
-                self.status.set_text(message)
-                return
-            enabled, message = enable_extension_by_uuid(LOCK_POWER_EXT_UUID)
-            if not enabled:
-                self.status.set_text(message)
-                return
-        else:
-            disable_extension_by_uuid(LOCK_POWER_EXT_UUID)
-        write_lock_power_config(config)
+        for key in self.switches:
+            config.setdefault(key, False)
+        extension = get_lock_power_status()
+        try:
+            if config.get("enabled") is True:
+                if not extension.installed:
+                    installed, message = install_lock_power_extension()
+                    if not installed:
+                        self.status.set_text(message)
+                        self.load_async(force=True)
+                        return
+                    extension = get_lock_power_status()
+                if not extension.compatible:
+                    self.status.set_text(self._tr("GNOME Shell sürümü bu eklentiyle uyumlu değil.", "This GNOME Shell version is not compatible with this extension."))
+                    self.load_async(force=True)
+                    return
+                write_lock_power_config(config)
+                if not extension.enabled:
+                    enabled, message = enable_extension_by_uuid(LOCK_POWER_EXT_UUID)
+                    if not enabled:
+                        write_lock_power_config(previous)
+                        self.status.set_text(message)
+                        self.load_async(force=True)
+                        return
+            else:
+                if extension.enabled:
+                    disabled, message = disable_extension_by_uuid(LOCK_POWER_EXT_UUID)
+                    if not disabled:
+                        self.status.set_text(message)
+                        self.load_async(force=True)
+                        return
+                write_lock_power_config(config)
+        except (OSError, RuntimeError, ValueError) as exc:
+            try:
+                write_lock_power_config(previous)
+            except OSError:
+                pass
+            self.status.set_text(str(exc))
+            self.load_async(force=True)
+            return
+        self.load_async(force=True)
         self.status.set_text(self._tr("Eklenti ayarı kaydedildi; kilitleyip açarak doğrulayın.", "Extension setting saved; lock and unlock to verify."))

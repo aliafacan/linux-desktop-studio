@@ -10,8 +10,8 @@ from dataclasses import dataclass
 import hashlib
 import json
 import os
+import fcntl
 from pathlib import Path
-import tempfile
 from typing import Any
 
 from studio.core.atomic_io import atomic_write_json, atomic_write_text
@@ -21,11 +21,15 @@ from studio.core.commands import run_command, which_binary
 
 @dataclass(frozen=True)
 class LockScreenThemeState:
+    schema_version: int
     mode: str
     target: str
+    target_id: str
     original_resource: str
     applied_resource: str
-    backup_path: str
+    original_digest: str
+    applied_digest: str
+    backup_path: str = ""
 
 
 @dataclass(frozen=True)
@@ -48,7 +52,8 @@ class LockScreenThemeStatus:
 class LockScreenThemeService:
     """Discover, backup, change, and restore the lock-screen shell resource."""
 
-    def __init__(self, *, mode_dirs: tuple[Path, ...] | None = None, data_dir: Path | None = None):
+    def __init__(self, *, mode_dirs: tuple[Path, ...] | None = None, data_dir: Path | None = None, helper_path: Path | None = None):
+        self._injected_mode_dirs = mode_dirs is not None
         self.mode_dirs = mode_dirs or (
             Path("/usr/share/gnome-shell/modes"),
             Path("/usr/local/share/gnome-shell/modes"),
@@ -59,6 +64,8 @@ class LockScreenThemeService:
         self.data_dir = data_dir
         self.state_path = data_dir / "theme-state.json"
         self.backup_dir = data_dir / "backups"
+        self.lock_path = data_dir / ".theme.lock"
+        self.helper_path = helper_path or Path("/usr/lib/zorin-icon-settings/zorin-lock-screen-helper")
 
     def _gnome_version(self) -> str:
         if which_binary("gnome-shell") is None:
@@ -80,6 +87,13 @@ class LockScreenThemeService:
         # supported only when their mode exposes the same safe key.
         candidates.sort(key=lambda path: (0 if path.stem == "zorin" and distro == "zorin" else 1, str(path)))
         for path in candidates:
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                if path.resolve().parent not in {directory.resolve() for directory in self.mode_dirs}:
+                    continue
+            except OSError:
+                continue
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
@@ -93,18 +107,60 @@ class LockScreenThemeService:
         found: set[str] = {current} if current else set()
         for root in roots:
             if root.is_dir():
-                found.update(str(path.relative_to(root)) for path in root.rglob("*.gresource"))
+                for path in root.rglob("*.gresource"):
+                    if path.is_symlink() or not path.is_file() or path.name != "gnome-shell-theme.gresource":
+                        continue
+                    relative = str(path.relative_to(root))
+                    if self._resource_is_shell_theme(path):
+                        found.add(relative)
         return tuple(sorted(item for item in found if item))
+
+    @staticmethod
+    def _resource_is_shell_theme(path: Path) -> bool:
+        """Reject unrelated gresources when GLib's gresource inspector is available."""
+        inspector = which_binary("gresource")
+        if inspector is None:
+            return True
+        result = run_command([inspector, "list", str(path)], timeout=5.0)
+        if not result.ok:
+            return False
+        listing = result.stdout.lower()
+        return "shell-theme.css" in listing or "gnome-shell-theme" in listing
 
     @staticmethod
     def _colour_resource(themes: tuple[str, ...], colour: str) -> str:
         candidates = [item for item in themes if colour in item.lower()]
         return candidates[0] if candidates else ""
 
+    @staticmethod
+    def _theme_family(resource: str) -> str:
+        value = resource.rsplit("/", 2)[-2] if "/" in resource else resource
+        for suffix in ("-light", "-dark", "_light", "_dark"):
+            if value.lower().endswith(suffix):
+                return value[: -len(suffix)].lower()
+        return value.lower()
+
+    def _paired_resource(self, themes: tuple[str, ...], current: str, colour: str) -> str:
+        family = self._theme_family(current)
+        candidates = [item for item in themes if colour in item.lower() and self._theme_family(item) == family]
+        return candidates[0] if candidates else self._colour_resource(themes, colour)
+
     def _read_state(self) -> LockScreenThemeState | None:
         try:
             raw = json.loads(self.state_path.read_text(encoding="utf-8"))
-            return LockScreenThemeState(**{key: str(raw.get(key, "")) for key in LockScreenThemeState.__dataclass_fields__})
+            if not isinstance(raw, dict) or int(raw.get("schema_version", 0)) != 2:
+                return None
+            return LockScreenThemeState(
+                schema_version=2,
+                mode=str(raw.get("mode", "default")),
+                target=str(raw.get("target", "")),
+                target_id=str(raw.get("target_id", "")),
+                original_resource=str(raw.get("original_resource", "")),
+                applied_resource=str(raw.get("applied_resource", "")),
+                original_digest=str(raw.get("original_digest", "")),
+                applied_digest=str(raw.get("applied_digest", "")),
+                backup_path=str(raw.get("backup_path", "")),
+            )
         except (OSError, ValueError, TypeError):
             return None
 
@@ -126,26 +182,45 @@ class LockScreenThemeService:
         reverted = bool(applied and current != applied)
         original = state.original_resource if state and state.target == str(mode_path) else current
         applied_mode = state.mode if state and state.target == str(mode_path) and not reverted else "default"
-        return LockScreenThemeStatus(True, distro_id, distro_name, self._gnome_version(), str(mode_path), current, original, themes, self._colour_resource(themes, "light"), self._colour_resource(themes, "dark"), applied_mode, reverted, "")
+        return LockScreenThemeStatus(True, distro_id, distro_name, self._gnome_version(), str(mode_path), current, original, themes, self._paired_resource(themes, current, "light"), self._paired_resource(themes, current, "dark"), applied_mode, reverted, "")
 
-    def _write_privileged(self, target: Path, content: str) -> None:
-        if os.access(target, os.W_OK):
+    def _write_privileged(self, target: Path, resource: str, content: str) -> None:
+        # Injected temporary mode directories are used only by tests. Production
+        # system paths require the packaged, fixed-scope root helper.
+        if self._injected_mode_dirs and not str(target).startswith(("/usr/", "/etc/")):
             atomic_write_text(target, content, mode=target.stat().st_mode & 0o777)
             return
+        if not self.helper_path.is_file() or not os.access(self.helper_path, os.X_OK):
+            raise PermissionError("The trusted lock-screen helper is not installed; system theme changes are read-only.")
+        target_id = target.name
+        result = run_command(["pkexec", str(self.helper_path), "apply", "--mode-id", target_id, "--resource", resource], timeout=30.0)
+        if not result.ok:
+            raise PermissionError(result.stderr or result.stdout or "Authorization was cancelled.")
+
+    def _transaction(self):
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=self.data_dir, delete=False) as handle:
-            staged = Path(handle.name)
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        try:
-            result = run_command(["pkexec", "install", "-m", "0644", str(staged), str(target)], timeout=30.0)
-            if not result.ok:
-                raise PermissionError(result.stderr or result.stdout or "Authorization was cancelled.")
-        finally:
-            staged.unlink(missing_ok=True)
+        handle = self.lock_path.open("a+")
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        return handle
+
+    def can_write(self, status: LockScreenThemeStatus | None = None) -> bool:
+        """Return whether this service has a safe writer for the target."""
+        status = status or self.inspect()
+        if not status.supported:
+            return False
+        if self._injected_mode_dirs and not status.mode_path.startswith(("/usr/", "/etc/")):
+            return True
+        return self.helper_path.is_file() and os.access(self.helper_path, os.X_OK)
 
     def apply(self, mode: str) -> LockScreenThemeStatus:
+        lock = self._transaction()
+        try:
+            return self._apply_locked(mode)
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            lock.close()
+
+    def _apply_locked(self, mode: str) -> LockScreenThemeStatus:
         status = self.inspect()
         if not status.supported:
             raise RuntimeError(status.message or "Lock-screen theme is unsupported on this system.")
@@ -156,32 +231,42 @@ class LockScreenThemeService:
             raise RuntimeError(f"No {mode} GNOME Shell theme resource was detected.")
         target = Path(status.mode_path)
         data: dict[str, Any] = json.loads(target.read_text(encoding="utf-8"))
-        if not self.state_path.exists() or self._read_state() is None or self._read_state().target != str(target):
+        previous = self._read_state()
+        if previous is None or previous.target != str(target):
             self.backup_dir.mkdir(parents=True, exist_ok=True)
             digest = hashlib.sha256(target.read_bytes()).hexdigest()[:16]
             backup = self.backup_dir / f"{target.name}.{digest}.json"
             atomic_write_text(backup, target.read_text(encoding="utf-8"))
             original = status.current_resource
             backup_path = str(backup)
+            original_digest = digest
         else:
-            previous = self._read_state()
             original, backup_path = previous.original_resource, previous.backup_path
+            original_digest = previous.original_digest
         data["themeResourceName"] = resource
-        self._write_privileged(target, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
-        atomic_write_json(self.state_path, {"mode": mode, "target": str(target), "original_resource": original, "applied_resource": resource, "backup_path": backup_path})
+        content = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+        self._write_privileged(target, resource, content)
+        atomic_write_json(self.state_path, {"schema_version": 2, "mode": mode, "target": str(target), "target_id": target.name, "original_resource": original, "applied_resource": resource, "original_digest": original_digest, "applied_digest": hashlib.sha256(content.encode("utf-8")).hexdigest(), "backup_path": backup_path})
         return self.inspect()
 
     def restore(self) -> LockScreenThemeStatus:
+        lock = self._transaction()
+        try:
+            return self._restore_locked()
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            lock.close()
+
+    def _restore_locked(self) -> LockScreenThemeStatus:
         status = self.inspect()
         if not status.supported:
             raise RuntimeError(status.message or "Lock-screen theme is unsupported on this system.")
         state = self._read_state()
-        if state and state.backup_path and Path(state.backup_path).is_file():
-            content = Path(state.backup_path).read_text(encoding="utf-8")
-        else:
-            data = json.loads(Path(status.mode_path).read_text(encoding="utf-8"))
-            data["themeResourceName"] = status.original_resource or status.current_resource
-            content = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
-        self._write_privileged(Path(status.mode_path), content)
+        if state is None or state.target != status.mode_path or not state.original_resource:
+            raise RuntimeError("No verified lock-screen theme transaction is available to restore.")
+        data = json.loads(Path(status.mode_path).read_text(encoding="utf-8"))
+        data["themeResourceName"] = state.original_resource
+        content = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+        self._write_privileged(Path(status.mode_path), state.original_resource, content)
         self.state_path.unlink(missing_ok=True)
         return self.inspect()

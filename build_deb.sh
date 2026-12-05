@@ -53,6 +53,7 @@ install -m 644 "${ROOT_DIR}/preferences.py" "${PKGDIR}/usr/lib/${NAME}/preferenc
 install -m 644 "${ROOT_DIR}/theme.py" "${PKGDIR}/usr/lib/${NAME}/theme.py"
 install -m 644 "${ROOT_DIR}/ui.py" "${PKGDIR}/usr/lib/${NAME}/ui.py"
 install -m 755 "${ROOT_DIR}/zorin-icon-settings.py" "${PKGDIR}/usr/lib/${NAME}/zorin-icon-settings.py"
+install -m 755 "${ROOT_DIR}/packaging/lock-screen-helper.py" "${PKGDIR}/usr/lib/${NAME}/zorin-lock-screen-helper"
 cp -r "${ROOT_DIR}/studio" "${PKGDIR}/usr/lib/${NAME}/studio"
 find "${PKGDIR}/usr/lib/${NAME}/studio" -type d -name "__pycache__" -prune -exec rm -rf {} +
 install -d "${PKGDIR}/usr/lib/${NAME}/vendor/managed_extensions"
@@ -131,6 +132,7 @@ find "${PKGDIR}" -type f -exec chmod 644 {} +
 chmod 755 "${PKGDIR}/DEBIAN/postinst"
 chmod 755 "${PKGDIR}/usr/bin/${NAME}"
 chmod 755 "${PKGDIR}/usr/lib/${NAME}/zorin-icon-settings.py"
+chmod 755 "${PKGDIR}/usr/lib/${NAME}/zorin-lock-screen-helper"
 
 run_dpkg_deb --build --root-owner-group "${PKGDIR}"
 cp "${TMPBUILD}/${PKG}.deb" "${OUTDIR}/${PKG}.deb"

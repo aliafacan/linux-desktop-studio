@@ -486,7 +486,6 @@ class IconSettingsWindow(Gtk.Window):
         self._apply_theme()
         self._refresh_texts()
         self._set_status(t(self.preferences.language, "status_ready"), "info")
-        self.reload_applications_async()
 
     def _ask_sudo_password(
         self,
@@ -786,6 +785,8 @@ class IconSettingsWindow(Gtk.Window):
                 self.sidebar_scroller.get_vadjustment().clamp_page(top, top + active_button.get_allocated_height())
         if page_key == "services" and hasattr(self, "services_page") and not self.services_page._has_loaded:
             self.services_page.reload_async()
+        elif page_key == "applications" and not self.applications and not self.applications_loading:
+            self.reload_applications_async()
         elif page_key == "system_information" and hasattr(self, "system_information_page") and not self.system_information_page._has_loaded:
             self.system_information_page.reload_async()
         elif page_key == "desktop_settings" and hasattr(self, "desktop_settings_page") and not self.desktop_settings_page._has_loaded:

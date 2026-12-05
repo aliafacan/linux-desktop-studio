@@ -6,6 +6,12 @@
 - Add the bundled MIT-managed `lock-power@aliafacan.dev` extension with independent hibernate/restart/power-off toggles, logind capability gating, and idempotent user-scope installation.
 - Move Lock Screen controls into Settings, hide the redundant Applications destination while preserving legacy deep links, and refresh settings labels consistently after language changes.
 - Resolve system-theme previews consistently for icon and layout previews.
+- Harden lock-screen writes with a fixed-scope privileged helper, serialized
+  transactions, verified state, package-update preservation, and explicit
+  confirmation dialogs.
+- Make lock-power D-Bus capability checks asynchronous and repeatable, and
+  defer application inventory and lock-screen discovery until their pages are
+  opened.
 
 ## 3.0.0-rc (2026-12-01)
 

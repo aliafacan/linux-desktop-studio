@@ -257,15 +257,31 @@ def read_lock_power_config() -> dict[str, object]:
     path = lock_power_config_path()
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-        return value if isinstance(value, dict) else {}
+        if not isinstance(value, dict) or value.get("schema_version", 1) != 1:
+            return {}
+        if not isinstance(value.get("enabled", False), bool):
+            return {}
+        result: dict[str, object] = {"schema_version": 1, "enabled": value.get("enabled", False)}
+        for key in ("hibernate", "reboot", "poweroff"):
+            if isinstance(value.get(key, False), bool):
+                result[key] = value.get(key, False)
+        labels = value.get("labels")
+        if isinstance(labels, dict):
+            result["labels"] = {key: str(labels[key])[:80] for key in ("hibernate", "reboot", "poweroff") if isinstance(labels.get(key), str)}
+        return result
     except (OSError, ValueError):
         return {}
 
 
 def write_lock_power_config(config: dict[str, object]) -> None:
     from studio.core.atomic_io import atomic_write_json
-
-    atomic_write_json(lock_power_config_path(), config, mode=0o600)
+    clean: dict[str, object] = {"schema_version": 1, "enabled": config.get("enabled") is True}
+    for key in ("hibernate", "reboot", "poweroff"):
+        clean[key] = config.get(key) is True
+    labels = config.get("labels")
+    if isinstance(labels, dict):
+        clean["labels"] = {key: str(labels[key])[:80] for key in ("hibernate", "reboot", "poweroff") if isinstance(labels.get(key), str)}
+    atomic_write_json(lock_power_config_path(), clean, mode=0o600)
 
 
 def query_lock_power_capabilities() -> dict[str, str]:
@@ -293,13 +309,28 @@ def get_lock_power_status(*, user_dir: Path | None = None, system_dir: Path | No
     """
     u_dir = (user_dir or user_extensions_dir()) / LOCK_POWER_EXT_UUID
     s_dir = (system_dir or system_extensions_dir()) / LOCK_POWER_EXT_UUID
+    g_ver = detect_gnome_shell_version()
+    if s_dir.is_dir():
+        return ExtensionStatus(LOCK_POWER_EXT_UUID, False, False, "conflict", "", g_ver, False, str(s_dir), True, "A system extension uses this UUID; the managed extension will not shadow it.")
     if not u_dir.is_dir():
-        return ExtensionStatus(LOCK_POWER_EXT_UUID, False, False, "conflict" if s_dir.is_dir() else "not_installed", "", detect_gnome_shell_version(), True, str(s_dir) if s_dir.is_dir() else "", s_dir.is_dir(), "A system extension uses this UUID." if s_dir.is_dir() else "")
+        return ExtensionStatus(LOCK_POWER_EXT_UUID, False, False, "not_installed", "", g_ver, bool(g_ver), "", False, "")
+    meta = u_dir / "metadata.json"
+    installed_version = ""
+    compatible = False
+    try:
+        data = json.loads(meta.read_text(encoding="utf-8"))
+        installed_version = str(data.get("version", ""))
+        compatible = bool(g_ver) and any(str(v).split(".", 1)[0] == g_ver.split(".", 1)[0] for v in data.get("shell-version", []))
+        if data.get("uuid") != LOCK_POWER_EXT_UUID:
+            compatible = False
+    except (OSError, ValueError, TypeError):
+        return ExtensionStatus(LOCK_POWER_EXT_UUID, True, False, "error", "", g_ver, False, str(u_dir), False, "Invalid managed extension metadata.")
     enabled = False
     if shutil.which("gnome-extensions"):
         result = subprocess.run(["gnome-extensions", "info", LOCK_POWER_EXT_UUID], capture_output=True, text=True, timeout=5, check=False)
         enabled = result.returncode == 0 and any("enabled" in line.lower() for line in result.stdout.splitlines() if "state" in line.lower())
-    return ExtensionStatus(LOCK_POWER_EXT_UUID, True, enabled, "enabled" if enabled else "disabled", "1", detect_gnome_shell_version(), True, str(u_dir), False)
+    state = "enabled" if enabled and compatible else "disabled" if compatible else "out_of_date"
+    return ExtensionStatus(LOCK_POWER_EXT_UUID, True, enabled and compatible, state, installed_version, g_ver, compatible, str(u_dir), False)
 
 
 def install_lock_power_extension(*, source_dir: Path | None = None, target_dir: Path | None = None) -> tuple[bool, str]:
@@ -320,6 +351,13 @@ def install_lock_power_extension(*, source_dir: Path | None = None, target_dir: 
         return False, "Managed lock-power metadata UUID mismatch."
     target_root.mkdir(parents=True, exist_ok=True)
     target = target_root / LOCK_POWER_EXT_UUID
+    if target.is_dir() and not target.is_symlink():
+        try:
+            installed = json.loads((target / "metadata.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            installed = None
+        if installed == parsed and (target / "extension.js").is_file():
+            return True, "Managed lock-power extension is already up to date."
     staging = target_root / f".{LOCK_POWER_EXT_UUID}.staging"
     backup = target_root / f".{LOCK_POWER_EXT_UUID}.bak"
     lock = _ExtensionInstallLock(target_root, LOCK_POWER_EXT_UUID)
@@ -329,6 +367,8 @@ def install_lock_power_extension(*, source_dir: Path | None = None, target_dir: 
         shutil.rmtree(staging, ignore_errors=True)
         shutil.copytree(source, staging)
         shutil.rmtree(backup, ignore_errors=True)
+        if target.is_symlink():
+            return False, "Refusing to replace a symbolic-link extension directory."
         if target.exists():
             target.rename(backup)
         staging.rename(target)
@@ -345,9 +385,11 @@ def install_lock_power_extension(*, source_dir: Path | None = None, target_dir: 
 
 def uninstall_lock_power_extension(*, user_dir: Path | None = None) -> tuple[bool, str]:
     status = get_lock_power_status(user_dir=user_dir)
-    if not status.installed:
+    if not status.installed or status.is_system:
         return False, "Managed lock-power extension is not installed."
-    disable_extension_by_uuid(LOCK_POWER_EXT_UUID)
+    disabled, message = disable_extension_by_uuid(LOCK_POWER_EXT_UUID)
+    if not disabled:
+        return False, f"Could not disable lock-power extension: {message}"
     target = (user_dir or user_extensions_dir()) / LOCK_POWER_EXT_UUID
     try:
         shutil.rmtree(target)
@@ -359,6 +401,8 @@ def uninstall_lock_power_extension(*, user_dir: Path | None = None) -> tuple[boo
 def enable_extension_by_uuid(uuid: str) -> tuple[bool, str]:
     if not shutil.which("gnome-extensions"):
         return False, "gnome-extensions command not found"
+    if uuid != LOCK_POWER_EXT_UUID:
+        return False, "Refusing to manage an unknown extension UUID."
     result = subprocess.run(["gnome-extensions", "enable", uuid], capture_output=True, text=True, timeout=5, check=False)
     return (True, "enabled") if result.returncode == 0 else (False, (result.stderr or result.stdout or "failed").strip())
 
@@ -366,5 +410,7 @@ def enable_extension_by_uuid(uuid: str) -> tuple[bool, str]:
 def disable_extension_by_uuid(uuid: str) -> tuple[bool, str]:
     if not shutil.which("gnome-extensions"):
         return False, "gnome-extensions command not found"
+    if uuid != LOCK_POWER_EXT_UUID:
+        return False, "Refusing to manage an unknown extension UUID."
     result = subprocess.run(["gnome-extensions", "disable", uuid], capture_output=True, text=True, timeout=5, check=False)
     return (True, "disabled") if result.returncode == 0 else (False, (result.stderr or result.stdout or "failed").strip())
