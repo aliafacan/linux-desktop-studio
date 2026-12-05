@@ -80,6 +80,7 @@ class StartupPageController:
         self.selected_entry: XdgAutostartEntry | None = None
         self._sort_key: str | None = None
         self._sort_descending = False
+        self._inventory_waiting = False
         self.filter_mode = "all"
         self.search_text = ""
         self._has_loaded = False
@@ -411,6 +412,10 @@ class StartupPageController:
         return self._tr("Doğrulanamadı", "Not Verified"), "neutral"
 
     def _render_list(self) -> None:
+        ensure_inventory = getattr(self.window, "ensure_applications_loaded_async", None)
+        if ensure_inventory is not None and not getattr(self.window, "_applications_loaded", False) and not self._inventory_waiting:
+            self._inventory_waiting = True
+            ensure_inventory(self._on_inventory_ready)
         selected_filename = self.selected_entry.filename if self.selected_entry is not None else None
         for child in list(self.listbox.get_children()):
             self.listbox.remove(child)
@@ -498,6 +503,11 @@ class StartupPageController:
         if selected_row is not None:
             self.listbox.select_row(selected_row)
         self.list_stack.set_visible_child_name("list")
+
+    def _on_inventory_ready(self) -> bool:
+        self._inventory_waiting = False
+        self._render_list()
+        return False
 
     def _on_sort(self, index: int, descending: bool) -> None:
         self._sort_key = ("name", "scope", "enabled", "enabled", "name")[index]

@@ -33,10 +33,12 @@ jobs:
             gir1.2-glib-2.0 \
             xvfb \
             dpkg \
-            nodejs
+            nodejs \
+            libglib2.0-bin
 
       - name: Syntax check
         run: |
+          set -euo pipefail
           /usr/bin/python3 -m compileall -q main.py ui.py studio tests packaging/lock-screen-helper.py
           node --check vendor/managed_extensions/lock-power@aliafacan.dev/extension.js
           /usr/bin/python3 - <<'PY'
@@ -54,6 +56,7 @@ jobs:
 
       - name: Build and inspect Debian package
         run: |
+          set -euo pipefail
           bash build_deb.sh
           dpkg-deb -I dist/zorin-icon-settings_*.deb
           dpkg-deb -c dist/zorin-icon-settings_*.deb > /tmp/deb-contents.txt
@@ -64,6 +67,7 @@ jobs:
 
       - name: Extracted Debian runtime smoke test
         run: |
+          set -euo pipefail
           mkdir -p /tmp/zds-package
           dpkg-deb -x dist/zorin-icon-settings_*.deb /tmp/zds-package
           test -x /tmp/zds-package/usr/bin/zorin-icon-settings

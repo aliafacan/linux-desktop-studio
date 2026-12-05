@@ -56,6 +56,8 @@ class ApplicationsPageController:
         self.selected_app: UnifiedApplication | None = None
         self.filter_source = "all"
         self.search_text = ""
+        self._sort_key: str | None = None
+        self._sort_descending = False
         self._build_ui()
 
     def _lang(self) -> str:
@@ -182,6 +184,7 @@ class ApplicationsPageController:
             self.listbox,
         )
         scroller.add(self.management_list)
+        self.management_list.set_sort_handler(self._on_sort)
         self.stack.add_named(scroller, "list")
 
         self.state_holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -488,6 +491,18 @@ class ApplicationsPageController:
             self.stack.set_visible_child_name("state")
             return
 
+        if self._sort_key is not None:
+            def sort_value(item):
+                app, is_auto = item
+                if self._sort_key == "source":
+                    return app.source.casefold()
+                if self._sort_key == "scope":
+                    return install_scope(app)
+                if self._sort_key == "version":
+                    return tuple(int(part) if part.isdigit() else part.casefold() for part in (app.version or "").replace("-", ".").split("."))
+                return self._name(app).casefold()
+            filtered.sort(key=sort_value, reverse=self._sort_descending)
+
         selected_id = self.selected_app.id if self.selected_app else None
         selected_row = None
         for child in self.listbox.get_children():
@@ -551,6 +566,13 @@ class ApplicationsPageController:
             # explicit selection when filters or deep links are active.
             self.listbox.select_row(self.listbox.get_children()[0])
         self.stack.set_visible_child_name("list")
+
+    def _on_sort(self, index: int, descending: bool) -> None:
+        if index >= 4:
+            return
+        self._sort_key = ("name", "source", "scope", "version")[index]
+        self._sort_descending = descending
+        self.render()
 
     def _build_app_icon(self, icon_name: str, size: int = 32) -> Gtk.Image:
         theme = Gtk.IconTheme.get_default()

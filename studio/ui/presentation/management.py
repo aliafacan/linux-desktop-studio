@@ -70,7 +70,9 @@ class ColumnHeader(Gtk.Box):
         _class(self, "ds-mgmt-header")
         self._labels: list[Gtk.Label] = []
         self._events: list[Gtk.EventBox] = []
+        self._titles: list[str] = []
         for title, width_px, expand in columns:
+            self._titles.append(title)
             lbl = Gtk.Label(label=title, xalign=0)
             if width_px > 0 and not expand:
                 lbl.set_size_request(width_px, -1)
@@ -83,7 +85,8 @@ class ColumnHeader(Gtk.Box):
             self._events.append(event)
 
     def set_titles(self, titles: list[str]) -> None:
-        for lbl, title in zip(self._labels, titles):
+        self._titles = list(titles)
+        for lbl, title in zip(self._labels, self._titles):
             lbl.set_text(title)
 
     def set_sort_handler(self, handler: Callable[[int, bool], None]) -> None:
@@ -97,6 +100,9 @@ class ColumnHeader(Gtk.Box):
             else:
                 state["index"] = index
                 state["descending"] = False
+            for label, base_title in zip(self._labels, self._titles):
+                label.set_text(base_title)
+            self._labels[index].set_text(self._titles[index] + (" ↓" if state["descending"] else " ↑"))
             handler(index, state["descending"])
             return True
 
