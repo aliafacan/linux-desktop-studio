@@ -78,7 +78,7 @@ class StartupPageController:
         self.entries: list[XdgAutostartEntry] = []
         self.filtered_entries: list[XdgAutostartEntry] = []
         self.selected_entry: XdgAutostartEntry | None = None
-        self._sort_key = "name"
+        self._sort_key: str | None = None
         self._sort_descending = False
         self.filter_mode = "all"
         self.search_text = ""
@@ -415,7 +415,8 @@ class StartupPageController:
         for child in list(self.listbox.get_children()):
             self.listbox.remove(child)
         self.filtered_entries = [e for e in self.entries if self._matches_filter(e)]
-        self.filtered_entries.sort(key=lambda entry: str(getattr(entry, self._sort_key, "")).casefold(), reverse=self._sort_descending)
+        if self._sort_key is not None:
+            self.filtered_entries.sort(key=lambda entry: str(getattr(entry, self._sort_key, "")).casefold(), reverse=self._sort_descending)
         self.detail_card.set_visible(False)
 
         if not self.filtered_entries:

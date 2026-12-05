@@ -116,7 +116,7 @@ class ServicesPageController:
         self._loading = False
         self._unavailable_reason = ""
         self._prev_samples: dict[int, tuple[ProcessSample | None, int | None]] = {}
-        self._sort_key = "name"
+        self._sort_key: str | None = None
         self._sort_descending = False
 
         self._build_ui()
@@ -554,7 +554,8 @@ class ServicesPageController:
                 if unit.unit_file_state != "disabled":
                     continue
             filtered.append(unit)
-        filtered.sort(key=lambda unit: str(getattr(unit, self._sort_key, "")).casefold(), reverse=self._sort_descending)
+        if self._sort_key is not None:
+            filtered.sort(key=lambda unit: str(getattr(unit, self._sort_key, "")).casefold(), reverse=self._sort_descending)
         return filtered
 
     def _on_sort(self, index: int, descending: bool) -> None:
