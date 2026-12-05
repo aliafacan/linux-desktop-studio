@@ -14,7 +14,7 @@ from studio.profiles.schema import strip_sensitive_fields
 # Verified real config paths and whitelisted safe preference keys:
 TOOL_SPECS: dict[str, dict[str, Any]] = {
     "tools/desktop-studio.json": {
-        "name": "Zorin Desktop Studio",
+        "name": "Desktop Studio",
         "path_fn": lambda: Path.home() / ".config" / "zorin-icon-settings" / "settings.json",
         "allowed_keys": {"language", "theme", "scale", "startup_layout_key"},
     },

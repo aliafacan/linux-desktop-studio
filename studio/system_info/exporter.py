@@ -67,7 +67,7 @@ def export_system_report(
     if normalized == "markdown":
         lines.extend(
             [
-                "# Zorin Desktop Studio — System Report",
+                "# Desktop Studio — System Report",
                 "",
                 "## General",
                 f"- **Distro:** {snap.general.distro} ({snap.general.distro_version})",
@@ -84,7 +84,7 @@ def export_system_report(
     else:
         lines.extend(
             [
-                "Zorin Desktop Studio — System Report",
+                "Desktop Studio — System Report",
                 f"Distro: {snap.general.distro} ({snap.general.distro_version})",
                 f"Kernel: {snap.general.kernel} ({snap.general.arch})",
                 f"Hostname: {snap.general.hostname}",

@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="assets/zorin-desktop-studio.svg" alt="Zorin Desktop Studio Logosu" width="88" />
+  <img src="assets/zorin-desktop-studio.svg" alt="Desktop Studio Logosu" width="88" />
 </p>
 
-<h1 align="center">Zorin Desktop Studio</h1>
+<h1 align="center">Desktop Studio</h1>
 
 <p align="center">
-  Zorin OS ve GNOME tabanlı Linux dağıtımları için modüler Python &amp; GTK3 masaüstü, eklenti, güç, izin ve profil yönetim merkezi.
+  GNOME ve Ubuntu tabanlı Linux dağıtımları için geliştirilen açık kaynak masaüstü özelleştirme ve sistem yönetim merkezi.
 </p>
 
 <p align="center">
@@ -42,6 +42,11 @@
 | ![Masaüstü Ayarları](docs/screenshots/desktop_settings_light.png) | ![Flatpak İzinleri](docs/screenshots/permissions_light.png) |
 
 ## Özellikler
+
+Desktop Studio başlangıçta Zorin OS için geliştirildi; Zorin entegrasyonlarını
+korurken gerçek yetenek algılama üzerinden Linux GNOME sistemlerine genişler.
+Bağımsız MIT lisanslı bir projedir; paket yönetimi ayrı SourceDock uygulamasına
+aittir.
 
 - **Genel Bakış ve Navigasyon:** Paket içi **Zorin UI Kit** (`core`, `gtk3`, `_tokens`) ile oluşturulmuş daraltılabilir yan menü, canlı özet kartları ve işlem geçmişi.
 - **Masaüstü Özelleştirme:**

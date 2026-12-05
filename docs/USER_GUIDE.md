@@ -1,4 +1,4 @@
-# User Guide (Zorin Desktop Studio 3.0.0)
+# User Guide (Desktop Studio 3.0.0)
 
 - **Overview**: Live summary of installed apps, active startup entries, running/failed user services, diagnostics, saved layouts, and SourceDock availability.
 - **Desktop**: Tune icon size/spacing (when Zorin Desktop Icons extension is present), edit `.desktop` launchers, and save/restore/autoload icon layouts.

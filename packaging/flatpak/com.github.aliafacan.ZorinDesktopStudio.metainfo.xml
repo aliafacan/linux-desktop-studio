@@ -3,19 +3,18 @@
   <id>com.github.aliafacan.ZorinDesktopStudio</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <name>Zorin Desktop Studio</name>
-  <summary>Desktop icon tuning and launcher/layout manager for Zorin OS</summary>
+  <name>Desktop Studio</name>
+  <summary>Open-source Linux desktop customization and system management center</summary>
 
   <description>
     <p>
-      Zorin Desktop Studio is a GTK application for managing desktop icon behavior on Zorin OS.
-      It provides live icon size/spacing tuning, desktop launcher editing, and desktop layout save/restore.
+      Desktop Studio is an open-source GTK application for Linux desktop customization and system management,
+      designed first for GNOME and Ubuntu-based distributions while preserving first-class Zorin OS integration.
     </p>
     <ul>
-      <li>Live preview for icon size and spacing</li>
-      <li>Edit existing .desktop launchers from Desktop</li>
-      <li>Save and restore desktop icon layouts</li>
-      <li>Optional auto-load for a selected layout at login</li>
+      <li>Desktop settings, icon layouts, launchers, and GNOME extensions</li>
+      <li>Power, permissions, diagnostics, disk health, and workspace profiles</li>
+      <li>Optional SourceDock integration through a versioned CLI/JSON contract</li>
       <li>Turkish and English UI support</li>
     </ul>
   </description>

@@ -45,7 +45,7 @@ def scan_cleanup_candidates(
         candidates.append(
             CleanupCandidate(
                 candidate_id="studio_cache",
-                owner_app="Zorin Desktop Studio",
+                owner_app="Desktop Studio",
                 title="Desktop Studio temporary cache",
                 paths=files,
                 file_count=count,
@@ -63,7 +63,7 @@ def scan_cleanup_candidates(
             candidates.append(
                 CleanupCandidate(
                     candidate_id="stale_rollbacks",
-                    owner_app="Zorin Desktop Studio",
+                    owner_app="Desktop Studio",
                     title=f"Old profile rollback snapshots (keeping newest {keep_recent_rollbacks})",
                     paths=tuple(str(p) for p in stale),
                     file_count=len(stale),

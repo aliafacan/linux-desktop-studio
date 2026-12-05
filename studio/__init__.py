@@ -1,1 +1,1 @@
-"""Zorin Desktop Studio modular package."""
+"""Desktop Studio modular package."""

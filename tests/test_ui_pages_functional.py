@@ -164,7 +164,7 @@ def test_permissions_risky_confirm_cancel_and_maintenance_confirm(tmp_path: Path
     target_file.write_bytes(b"abc")
     m_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
     m_ctrl = MaintenancePageController(win, m_box, hist)
-    cand = CleanupCandidate("studio_cache", "Zorin Desktop Studio", "Cache", (str(target_file),), 1, 3, "low")
+    cand = CleanupCandidate("studio_cache", "Desktop Studio", "Cache", (str(target_file),), 1, 3, "low")
     m_ctrl._on_loaded([HealthCheckItem("disk_root", "ok", "Root 40%")], [cand])
     _FakeDialog.next_resp = Gtk.ResponseType.CANCEL
     m_ctrl._confirm_and_clean(cand)

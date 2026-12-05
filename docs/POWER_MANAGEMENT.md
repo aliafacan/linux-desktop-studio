@@ -1,4 +1,4 @@
-# Zorin Desktop Studio — Güç Yönetimi (Power Management) Modülü
+# Desktop Studio — Güç Yönetimi (Power Management) Modülü
 
 ## 1. Kapsam ve Yetenekler
 

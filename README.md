@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="assets/zorin-desktop-studio.svg" alt="Zorin Desktop Studio Logo" width="88" />
+  <img src="assets/zorin-desktop-studio.svg" alt="Desktop Studio Logo" width="88" />
 </p>
 
-<h1 align="center">Zorin Desktop Studio</h1>
+<h1 align="center">Desktop Studio</h1>
 
 <p align="center">
-  A modular Python &amp; GTK3 desktop, extension, power, permission, and profile management center for Zorin OS and GNOME-based Linux distributions.
+  An open-source desktop customization and system management center for Linux, designed for GNOME and Ubuntu-based distributions.
 </p>
 
 <p align="center">
@@ -42,6 +42,11 @@
 | ![Desktop Settings Light](docs/screenshots/desktop_settings_light.png) | ![Flatpak Permissions Light](docs/screenshots/permissions_light.png) |
 
 ## Features
+
+Desktop Studio was first developed for Zorin OS and keeps its first-class Zorin
+integrations while expanding toward capability-driven support for Linux GNOME
+systems. It is an independent MIT-licensed project; SourceDock remains the
+separate package-management application.
 
 - **Overview & Navigation:** Responsive collapsible sidebar built with vendored **Zorin UI Kit** (`core`, `gtk3`, `_tokens`), live metrics, quick actions, and action history.
 - **Desktop Customization:**

@@ -918,7 +918,7 @@ class IconSettingsWindow(Gtk.Window):
         image.set_pixel_size(48)
         identity.pack_start(image, False, False, 0)
         product = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        title = Gtk.Label(label="Zorin Desktop Studio", xalign=0)
+        title = Gtk.Label(label="Desktop Studio", xalign=0)
         title.get_style_context().add_class("ds-section-title")
         product.pack_start(title, False, False, 0)
         product.pack_start(Gtk.Label(label=f"{APP_VERSION} · MIT", xalign=0), False, False, 0)

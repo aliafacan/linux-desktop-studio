@@ -77,9 +77,9 @@ def test_anonymize_text_and_export_formats() -> None:
 
     snap = collect_system_snapshot()
     txt = export_system_report(snap, fmt="text", anonymize=True)
-    assert "Zorin Desktop Studio" in txt
+    assert "Desktop Studio" in txt
     md = export_system_report(snap, fmt="markdown", anonymize=True)
-    assert "# Zorin Desktop Studio" in md
+    assert "# Desktop Studio" in md
     js = json.loads(export_system_report(snap, fmt="json", anonymize=True))
     assert js["general"]["hostname"] == "[HOST]"
 

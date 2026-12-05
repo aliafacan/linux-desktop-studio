@@ -85,6 +85,7 @@ cat > "${PKGDIR}/usr/bin/${NAME}" << 'EOF'
 exec /usr/bin/python3 /usr/lib/zorin-icon-settings/main.py "$@"
 EOF
 chmod 755 "${PKGDIR}/usr/bin/${NAME}"
+install -m 755 "${PKGDIR}/usr/bin/${NAME}" "${PKGDIR}/usr/bin/desktop-studio"
 
 cat > "${PKGDIR}/usr/share/applications/${NAME}.desktop" << EOF
 [Desktop Entry]

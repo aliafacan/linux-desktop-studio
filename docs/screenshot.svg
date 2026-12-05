@@ -14,7 +14,7 @@
   <rect width="1200" height="720" fill="url(#bg)"/>
   <rect x="120" y="70" width="960" height="580" rx="22" fill="url(#panel)" stroke="#37506a"/>
   <rect x="120" y="70" width="960" height="44" rx="22" fill="#223647"/>
-  <text x="600" y="98" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="30" fill="#d5ecff" font-weight="700">Zorin Desktop Studio</text>
+<text x="600" y="98" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="30" fill="#d5ecff" font-weight="700">Desktop Studio</text>
 
   <rect x="160" y="150" width="880" height="60" rx="12" fill="#1d313f" stroke="#3a566d"/>
   <text x="210" y="188" font-family="DejaVu Sans, sans-serif" font-size="24" fill="#9fc2dc">Sections</text>
